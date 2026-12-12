@@ -18,6 +18,8 @@ MODELS: list[dict] = []
 LOADED: dict[str, dict] = {}      # name -> {"context_length": int}
 REQUESTS: list[dict] = []         # every /api/chat body, for assertions
 SCRIPT: list[list[dict]] = []     # queued chat turns
+LOADS: list[tuple[str, int]] = []  # every (re)load: a new model, or the same one at a different num_ctx
+CLASSIFY: dict = {"category": "debug"}  # reply to structured-output (format=...) requests, e.g. the router
 CAPABILITIES = {"qwen3.5:9b": ["completion", "tools", "thinking", "vision"],
                 "gemma4:12b-it-qat": ["completion", "tools", "thinking", "vision", "audio"],
                 "nothink:1b": ["completion"]}
@@ -29,6 +31,16 @@ def reset() -> None:
     LOADED.clear()
     REQUESTS.clear()
     SCRIPT.clear()
+    LOADS.clear()
+    CLASSIFY.clear()
+    CLASSIFY["category"] = "debug"
+
+
+
+def _load(name: str, num_ctx: int) -> None:
+    if LOADED.get(name, {}).get("context_length") != num_ctx:
+        LOADS.append((name, num_ctx))
+    LOADED[name] = {"context_length": num_ctx}
 
 
 reset()
@@ -74,7 +86,7 @@ async def generate(req: Request):
     if body.get("keep_alive") == 0:
         LOADED.pop(name, None)
         return {"model": name, "done": True, "done_reason": "unload"}
-    LOADED[name] = {"context_length": (body.get("options") or {}).get("num_ctx", 4096)}
+    _load(name, (body.get("options") or {}).get("num_ctx", 4096))
     return {"model": name, "done": True, "done_reason": "load"}
 
 
@@ -110,10 +122,13 @@ async def chat(req: Request):
         return _missing(name)
     if body.get("think") and "thinking" not in CAPABILITIES.get(name, []):
         return JSONResponse({"error": f'"{name}" does not support thinking'}, status_code=400)
-    LOADED[name] = {"context_length": (body.get("options") or {}).get("num_ctx", 4096)}
+    _load(name, (body.get("options") or {}).get("num_ctx", 4096))
 
-    scripted = bool(SCRIPT)
-    turn = SCRIPT.pop(0) if scripted else [{"content": "Hello "}, {"content": "**world**"}]
+    if body.get("format"):     # structured output: answer without consuming a scripted turn
+        scripted, turn = True, [{"content": json.dumps(CLASSIFY)}]
+    else:
+        scripted = bool(SCRIPT)
+        turn = SCRIPT.pop(0) if scripted else [{"content": "Hello "}, {"content": "**world**"}]
 
     async def gen():
         if body.get("think") and not scripted:

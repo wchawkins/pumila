@@ -1,0 +1,365 @@
+"""The agent loop: model -> tool calls -> results -> model, until the task is done.
+
+`Agent.run(task)` is an async generator of events (see events.py). Every
+interface consumes the same stream. Approvals are requested through the
+`approver` callback, which each interface implements (a terminal prompt, a
+browser button, an IDE dialog). To stop a run, stop iterating: call
+`aclose()` on the generator, or cancel the task that is consuming it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
+
+import httpx
+
+from ..config import DEFAULT_MODEL, Config
+from ..llm.ollama import OllamaBackend, OllamaError
+from ..models.manager import ModelManager
+from ..prompts import load as load_prompt
+from ..prompts import render_system_prompt
+from ..router import Router
+from ..text import estimate_tokens
+from ..tools.base import Tool, ToolContext, ToolRegistry
+from ..tools.builtin import ToolFailure, default_registry, run_tool
+from ..tools.checkpoint import Checkpointer, CheckpointError
+from ..tools.permissions import Permissions
+from ..tools.sandbox import SandboxError, Workspace
+from .context import budget_for, elide_old_tool_outputs, message_tokens, render_for_summary, split_for_summary
+from .events import (
+    ApprovalRequest,
+    Content,
+    Decision,
+    Done,
+    Error,
+    Event,
+    Notice,
+    Route,
+    Thinking,
+    ToolCall,
+    ToolResult,
+)
+
+Approver = Callable[[ApprovalRequest], Awaitable[Decision]]
+
+MAX_INVALID_STREAK = 3   # consecutive steps with only invalid calls before giving up
+
+
+class Agent:
+    def __init__(self, backend: OllamaBackend, models: ModelManager, workspace: Workspace,
+                 config: Config, approver: Approver | None = None, registry: ToolRegistry | None = None):
+        self.backend = backend
+        self.models = models
+        self.workspace = workspace
+        self.config = config
+        self.approver = approver
+        self.registry = registry or default_registry()
+        self.permissions = Permissions(config.mode)  # type: ignore[arg-type]
+        self.checkpoints = Checkpointer(workspace.root)
+        # "auto": the router picks a model at the start of each task; self.model is the last pick.
+        self.auto = config.model == "auto"
+        self.model = DEFAULT_MODEL if self.auto else config.model
+        rcfg = config.router or {}
+        self.router = Router(backend, roles=rcfg.get("roles"), switch_margin=float(rcfg.get("switch_margin", 0.2)),
+                             classifier_model=rcfg.get("model"))
+        self.messages: list[dict[str, Any]] = []
+        self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0}
+        self._model_info: dict[str, dict] = {}
+        self._call_seq = 0
+        self._pending: list[str] = []      # tool calls not yet answered (kept for clean stops)
+        self._last_call_valid = True
+
+    # ------------------------------------------------------------ settings
+
+    def set_model(self, name: str) -> None:
+        """Choose a model, or "auto" to let the router choose for each task."""
+        self.auto = name == "auto"
+        if not self.auto:
+            self.model = name
+
+    def set_mode(self, mode: str) -> None:
+        self.permissions = Permissions(mode)  # type: ignore[arg-type]
+
+    @property
+    def mode(self) -> str:
+        return self.permissions.mode
+
+    def reset(self) -> None:
+        """Forget the conversation (checkpoints are kept, so /undo still works)."""
+        self.messages.clear()
+
+    def context_usage(self) -> tuple[int, int]:
+        """(estimated tokens used, budget) for the current conversation."""
+        tools_tokens = estimate_tokens(json.dumps(self._tool_schemas()))
+        return message_tokens(self.messages), budget_for(self.config.num_ctx, tools_tokens)
+
+    async def model_info(self, name: str | None = None) -> dict:
+        name = name or self.model
+        if name not in self._model_info:
+            info = await self.backend.show(name)
+            self._model_info[name] = {"capabilities": info.get("capabilities") or [],
+                                      "family": (info.get("details") or {}).get("family")}
+        return self._model_info[name]
+
+    # ------------------------------------------------------------ main loop
+
+    def _tool_schemas(self) -> list[dict]:
+        risks = {"read"} if self.permissions.mode == "read-only" else None
+        return self.registry.schemas(risks)  # type: ignore[arg-type]
+
+    def _options(self) -> dict[str, Any]:
+        return {"temperature": self.config.temperature, "num_ctx": self.config.num_ctx}
+
+    async def run(self, task: str) -> AsyncIterator[Event]:
+        steps = 0
+        self._pending = []
+        try:
+            try:
+                if self.auto:
+                    running = {m["name"]: m for m in await self.backend.running_models()}
+                    loaded = self.model if self.model in running else next(iter(running), None)
+                    loaded_ctx = running[loaded].get("context_length") if loaded else None
+                    decision = await self.router.route(task, loaded, self.model, self.config.num_ctx,
+                                                       loaded_ctx=loaded_ctx)
+                    self.model = decision.model
+                    yield Route(decision.model, decision.reason)
+                info = await self.model_info()
+                await self.models.ensure_only(self.model)
+            except OllamaError as e:
+                hint = f" Install it with: ollama pull {self.model}" if e.status == 404 else ""
+                yield Error(f"{e.message}.{hint}")
+                yield Done("error")
+                return
+            except httpx.HTTPError as e:
+                yield Error(f"Can't reach Ollama at {self.backend.host}: {e}")
+                yield Done("error")
+                return
+            if "tools" not in info["capabilities"]:
+                yield Error(f"{self.model} doesn't support tool calling, so it can't act as an agent. "
+                            "Choose a model with tool support (for example qwen3.5:9b).")
+                yield Done("error")
+                return
+
+            system = render_system_prompt(root=self.workspace.root, model=self.model, mode=self.mode,
+                                          test_command=self.config.test_command, details_family=info["family"])
+            if self.messages and self.messages[0].get("role") == "system":
+                self.messages[0] = {"role": "system", "content": system}
+            else:
+                self.messages.insert(0, {"role": "system", "content": system})
+            self.messages.append({"role": "user", "content": task})
+
+            think = self.config.think and "thinking" in info["capabilities"]
+            invalid_streak = 0
+
+            while True:
+                if steps >= self.config.max_steps:
+                    yield Notice(f"Stopped after {steps} steps (the step limit). "
+                                 "Say 'continue' to keep going, or raise max_steps.")
+                    yield Done("step_limit", steps, dict(self.stats))
+                    return
+                steps += 1
+                self.stats["steps"] += 1
+
+                async for ev in self._fit_context():
+                    yield ev
+
+                content: list[str] = []
+                calls: list[dict] = []
+                error = None
+                async for chunk in self.backend.chat_stream(self.model, self.messages, self._options(),
+                                                            think, self._tool_schemas()):
+                    if "error" in chunk:
+                        error = chunk["error"]
+                        break
+                    msg = chunk.get("message") or {}
+                    if msg.get("thinking"):
+                        yield Thinking(msg["thinking"])
+                    if msg.get("content"):
+                        content.append(msg["content"])
+                        yield Content(msg["content"])
+                    if msg.get("tool_calls"):
+                        calls.extend(msg["tool_calls"])
+                    if chunk.get("done"):
+                        self.stats["eval_count"] += chunk.get("eval_count") or 0
+                        self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
+                if error:
+                    yield Error(str(error))
+                    yield Done("error", steps, dict(self.stats))
+                    return
+
+                text = "".join(content)
+                if not calls:
+                    calls = parse_text_tool_calls(text, self.registry)
+                assistant: dict[str, Any] = {"role": "assistant", "content": text}
+                if calls:
+                    assistant["tool_calls"] = [{"function": {"name": (c.get("function") or {}).get("name"),
+                                                             "arguments": (c.get("function") or {}).get("arguments")}}
+                                               for c in calls]
+                self.messages.append(assistant)
+
+                if not calls:
+                    yield Done("complete", steps, dict(self.stats))
+                    return
+
+                self._pending = [str((c.get("function") or {}).get("name")) for c in calls]
+                all_invalid = True
+                for call in calls:
+                    async for ev in self._handle_call(call):
+                        yield ev
+                    all_invalid = all_invalid and not self._last_call_valid
+                invalid_streak = invalid_streak + 1 if all_invalid else 0
+                if invalid_streak >= MAX_INVALID_STREAK:
+                    yield Error(f"{self.model} kept making invalid tool calls. Try rephrasing the task, "
+                                "or use a larger model.")
+                    yield Done("error", steps, dict(self.stats))
+                    return
+        finally:
+            # A stop in the middle of tool calls: answer the calls that never ran,
+            # so the conversation stays well-formed for the next turn.
+            for name in self._pending:
+                self.messages.append({"role": "tool", "tool_name": name, "content": "Stopped by the user."})
+            self._pending = []
+            self.checkpoints.end_turn()
+
+    # ------------------------------------------------------------ one tool call
+
+    async def _handle_call(self, call: dict) -> AsyncIterator[Event]:
+        fn = call.get("function") or {}
+        name = str(fn.get("name") or "")
+        args = fn.get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except ValueError:
+                args = None
+        self._call_seq += 1
+        call_id = f"call_{self._call_seq}"
+        self._last_call_valid = True
+
+        def result(ok: bool, text: str) -> ToolResult:
+            self.messages.append({"role": "tool", "tool_name": name, "content": text})
+            if self._pending:
+                self._pending.pop(0)
+            return ToolResult(call_id, name, ok, text)
+
+        tool = self.registry.get(name)
+        if tool is None:
+            self._last_call_valid = False
+            yield ToolCall(call_id, name, args if isinstance(args, dict) else {})
+            yield result(False, f"Unknown tool '{name}'. Available tools: {', '.join(self.registry.names())}.")
+            return
+        problem = tool.validate(args)
+        if problem:
+            self._last_call_valid = False
+            yield ToolCall(call_id, name, args if isinstance(args, dict) else {})
+            yield result(False, problem)
+            return
+        assert isinstance(args, dict)
+        yield ToolCall(call_id, name, args)
+
+        ctx = ToolContext(self.workspace, self.config.command_timeout)
+        verdict = self.permissions.check(name, tool.risk)
+        if verdict == "deny":
+            yield result(False, f"{name} isn't allowed in {self.mode} mode. Use the read tools, "
+                                "then answer or describe the change you would make.")
+            return
+
+        if tool.risk != "read":
+            try:
+                preview = await tool.preview(args, ctx) if tool.preview else ""
+            except (ToolFailure, SandboxError, OSError) as e:
+                yield result(False, str(e))           # e.g. old_text not found: no need to ask the user
+                return
+            if verdict == "ask":
+                if self.approver is None:
+                    yield result(False, "No one is available to approve this action, so it was not run.")
+                    return
+                # Announce the request first so the interface can show the diff, then wait.
+                req = ApprovalRequest(call_id, tool.name, args, tool.summary(args), preview)
+                yield req
+                decision = await self.approver(req)
+                if not decision.allow:
+                    note = f" Their feedback: {decision.feedback}" if decision.feedback else ""
+                    yield result(False, f"The user declined this {name} call.{note} "
+                                        "Adjust your approach or ask what they'd like.")
+                    return
+                if decision.always:
+                    self.permissions.allow_always(name)
+            async for ev in self._checkpoint(tool, args):
+                yield ev
+
+        out = await run_tool(tool, args, ctx)
+        yield result(out.ok, out.text)
+
+    async def _checkpoint(self, tool: Tool, args: dict) -> AsyncIterator[Event]:
+        try:
+            await asyncio.to_thread(self.checkpoints.begin)
+            if tool.risk == "write" and "path" in args:
+                rel = self.workspace.rel(self.workspace.resolve(args["path"], for_write=True))
+                await asyncio.to_thread(self.checkpoints.record, rel)
+        except (CheckpointError, SandboxError, OSError) as e:
+            yield Notice(f"Couldn't save an undo checkpoint ({e}); /undo won't cover this change.")
+
+    # ------------------------------------------------------------ context window
+
+    async def _fit_context(self) -> AsyncIterator[Event]:
+        tools_tokens = estimate_tokens(json.dumps(self._tool_schemas()))
+        budget = budget_for(self.config.num_ctx, tools_tokens)
+        if message_tokens(self.messages) <= budget:
+            return
+        n = elide_old_tool_outputs(self.messages)
+        if message_tokens(self.messages) <= budget:
+            yield Notice(f"Trimmed {n} old tool outputs to stay within the {self.config.num_ctx}-token context.")
+            return
+        head, middle, tail = split_for_summary(self.messages)
+        if not middle:
+            yield Notice("The conversation is close to the context limit. Use /clear to start fresh.")
+            return
+        yield Notice("Summarising earlier steps to stay within the context window…")
+        summary = await self._summarise(middle)
+        self.messages[:] = head + [{"role": "user", "content": f"[Summary of earlier work]\n{summary}"}] + tail
+
+    async def _summarise(self, messages: list[dict]) -> str:
+        prompt = [{"role": "system", "content": load_prompt("compact.md")},
+                  {"role": "user", "content": render_for_summary(messages)}]
+        parts: list[str] = []
+        async for chunk in self.backend.chat_stream(self.model, prompt, self._options(), False):
+            if "error" in chunk:
+                return "(summary unavailable)"
+            parts.append((chunk.get("message") or {}).get("content") or "")
+        return "".join(parts).strip() or "(summary unavailable)"
+
+
+# ---------------------------------------------------------------- text fallback
+
+_TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+
+def parse_text_tool_calls(text: str, registry: ToolRegistry) -> list[dict]:
+    """Recover tool calls a model wrote as text instead of using native tool calling.
+
+    Only accepts calls to known tools, written as <tool_call>{...}</tool_call>
+    or as a fenced JSON block with "name" and "arguments" (or "parameters").
+    """
+    if not text or ("{" not in text):
+        return []
+    candidates = _TOOL_TAG.findall(text) or _JSON_BLOCK.findall(text)
+    if not candidates and text.strip().startswith("{") and text.strip().endswith("}"):
+        candidates = [text.strip()]
+    calls = []
+    for raw in candidates:
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        name = obj.get("name")
+        args = obj.get("arguments", obj.get("parameters", {}))
+        if isinstance(name, str) and registry.get(name) is not None:
+            calls.append({"function": {"name": name, "arguments": args}})
+    return calls

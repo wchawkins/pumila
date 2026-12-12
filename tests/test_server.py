@@ -9,10 +9,13 @@ from fastapi.testclient import TestClient
 from smolcoder.core.llm import OllamaBackend
 from smolcoder.server.app import create_app
 
+TOKEN = "t" * 43
+
 
 @pytest.fixture
 def client(mock_ollama_host):
-    with TestClient(create_app(OllamaBackend(mock_ollama_host))) as c:
+    app = create_app(OllamaBackend(mock_ollama_host), token=TOKEN, extra_hosts=("testserver",))
+    with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as c:
         yield c
 
 
@@ -27,7 +30,8 @@ def test_health_and_models(client):
 
 
 def test_health_when_ollama_down():
-    with TestClient(create_app(OllamaBackend("http://127.0.0.1:9"))) as c:
+    app = create_app(OllamaBackend("http://127.0.0.1:9"), token=TOKEN, extra_hosts=("testserver",))
+    with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as c:
         h = c.get("/api/health").json()
         assert h["ok"] is False
         assert c.get("/api/models").status_code == 503

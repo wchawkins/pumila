@@ -9,7 +9,7 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phase 1 (scaffold) is done. The agent loop, tools, router and evals are next.
+- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Next: evals, GitHub.
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -26,13 +26,14 @@ The phased roadmap is in the README's Roadmap section.
 .venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
+.venv/bin/smolcoder run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
-- **macOS gotcha:** new files can get the `hidden` flag, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
-  - `run.sh` clears the flag after each install.
-  - pytest doesn't depend on it, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
-  - Manual fix: `chflags nohidden .venv/lib/python3*/site-packages/*.pth`.
+- **iCloud gotcha (this machine):** the project lives on an iCloud-synced Desktop. iCloud marks synced files `hidden`, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
+  - The real venv is therefore `.venv.nosync/` (iCloud never syncs `*.nosync`), and `.venv` is a symlink to it. `run.sh` sets it up this way on macOS.
+  - pytest doesn't depend on the `.pth`, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
+  - If imports break again: `chflags -R nohidden .venv.nosync`.
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
   - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
@@ -57,7 +58,29 @@ The phased roadmap is in the README's Roadmap section.
   - It opens a new connection per call and uses `ON DELETE CASCADE`.
   - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.
   - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
-- `server/app.py` uses `create_app(backend)` as a factory, so tests inject a backend that points at the mock.
+- `server/app.py` uses `create_app(backend, token, extra_hosts)` as a factory, so tests inject a backend that points at the mock and pass `extra_hosts=("testserver",)` and a Bearer token.
+- `server/agent_api.py`: in-memory `WebSession`s. A run is an asyncio task that pushes event dicts into a queue, and `POST /api/agent/sessions/{id}/run` streams them. Approvals are futures keyed by `call_id`, resolved by `POST .../approve`. Closing the stream or `POST .../stop` cancels the run. **Starlette's TestClient buffers streams**, so mid-stream tests (approvals) run a real uvicorn in a thread (`tests/test_agent_api.py`).
+- `server/static/agent.js` renders the event stream; `app.js` handles chat and models. They share the helpers in `app.js` (`api`, `esc`, `renderMarkdown`, `readNdjson`).
+
+**Agent engine (`core/agent`, `core/tools`):**
+- `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
+- Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
+- Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
+- Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
+- `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
+- `tools/sandbox.py: Workspace.resolve()` is the single gate for model-supplied paths: it follows symlinks, keeps paths inside the root, refuses secrets (`.env`, keys), and makes `.git/` read-only. Listings skip symlinks that point outside. Commands run with a scrubbed env (anything named `*KEY*`, `*TOKEN*`, … is dropped), their own process group (killed on timeout or stop), and an output cap.
+- `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/smolcoder/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`).
+- `tools/permissions.py` modes: read-only, ask, auto-edit, full-auto. In read-only mode, only read tools are even offered to the model.
+- `core/config.py` layers defaults, user config, project config (`.smolcoder/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted.
+- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Measure changes with evals once they exist.
+- `core/router.py` (`model = "auto"`): `Agent.run` routes once at the start of each task and yields a `Route` event; `self.model` holds the last pick.
+  - Rules first (`@model`, images → vision, keywords). The classifier runs only when the rules are unsure **and** the per-category winners differ. It uses only the already-loaded model (or `router.model`), with Ollama `format`, and **must pass the agent's `num_ctx`**, or Ollama reloads the model.
+  - It keeps the loaded model unless another one's score beats it by more than `switch_margin`.
+  - Roles come from the user config's `[router]` table; a project config can't set it.
+  - In tests, the mock answers `format` requests from `mock_ollama.CLASSIFY` without consuming `SCRIPT`; `LOADS` records every (re)load.
+- `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
+
+**Known weakness (for the evals):** with search/replace edits, small models confuse escape sequences. A live run of qwen3.5:9b wrote a real newline for a literal `\n` in `old_text`, then fell back to `write_file`. A line-range edit tool is a candidate fix.
 
 **Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
@@ -81,7 +104,12 @@ The agent's event protocol will extend this shape. Change both ends together.
 ## Security rules
 
 - `smolcoder serve` refuses to bind anywhere but localhost.
-- **Before any agent capability (file writes, commands) reaches the web UI, add a startup token plus `Host`/`Origin` checks.** Without them, any website the user visits could drive the agent through CSRF or DNS rebinding.
+- `server/auth.py: LocalOnlyAuth` is a pure ASGI middleware. `BaseHTTPMiddleware` would interfere with streaming and disconnect detection.
+  - Every request needs the token: the HttpOnly `SameSite=Strict` cookie set by visiting `/?token=…`, or `Authorization: Bearer`.
+  - The `Host` header must be loopback, which blocks DNS rebinding.
+  - Writes with a foreign `Origin` are refused, which blocks CSRF.
+  - The token is stored in `<data dir>/server_token` with mode 0600.
+  - **Every new route gets this protection automatically. Don't add routes outside the app.**
 - Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it.
 - Writes and commands require approval by default.
 - Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.

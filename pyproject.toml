@@ -55,13 +55,16 @@ asyncio_mode = "auto"
 markers = ["live: needs a running Ollama with qwen3.5:9b (skipped unless SMOLCODER_LIVE=1)"]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "A"]
-ignore = ["S101"]  # assert is fine in tests
+ignore = [
+  "S101",  # assert is fine
+  "S607",  # running git from PATH is intended
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]

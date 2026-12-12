@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+from smolcoder.core.tools import Workspace, default_registry, run_tool
+from smolcoder.core.tools.base import ToolContext
+
+REG = default_registry()
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "core.py").write_text(
+        "import os\n\n\nclass Engine:\n    def __init__(self, n):\n        self.n = n\n\n"
+        "    def run(self, *args, **kw):\n        return self.n\n\n    def _private(self):\n        pass\n\n\n"
+        "def helper(x, y=2):\n    return x * y\n"
+    )
+    (root / "web.ts").write_text("export function render(el: Element) {}\nexport class Widget {}\n")
+    (root / "notes.txt").write_text("\n".join(f"line {i}" for i in range(1, 401)) + "\n")
+    (root / ".env").write_text("TOKEN=abc\n")
+    (root / "node_modules" / "dep").mkdir(parents=True)
+    (root / "node_modules" / "dep" / "index.js").write_text("function hidden() {}\n")
+    return ToolContext(Workspace(root), command_timeout=10)
+
+
+async def call(ctx, name, **args):
+    tool = REG.get(name)
+    assert tool.validate(args) is None, tool.validate(args)
+    return await run_tool(tool, args, ctx)
+
+
+async def test_read_file_windows_and_line_numbers(ctx):
+    out = await call(ctx, "read_file", path="notes.txt")
+    assert out.ok and "(lines 1-250 of 400)" in out.text and "  250| line 250" in out.text
+    assert "start_line=251" in out.text
+    out = await call(ctx, "read_file", path="notes.txt", start_line=399)
+    assert "  400| line 400" in out.text and "more lines" not in out.text
+
+
+async def test_read_file_errors(ctx):
+    assert "directory" in (await call(ctx, "read_file", path="pkg")).text
+    assert "does not exist" in (await call(ctx, "read_file", path="nope.py")).text
+    out = await call(ctx, "read_file", path=".env")
+    assert not out.ok and "secrets" in out.text
+    out = await call(ctx, "read_file", path="../../etc/passwd")
+    assert not out.ok and "outside the workspace" in out.text
+
+
+async def test_list_dir_skips_build_dirs_and_secrets(ctx):
+    out = await call(ctx, "list_dir")
+    assert "pkg/" in out.text and "pkg/core.py" in out.text and "web.ts" in out.text
+    assert "node_modules" not in out.text and ".env" not in out.text
+
+
+async def test_list_dir_respects_gitignore(ctx):
+    root = ctx.workspace.root
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / ".gitignore").write_text("notes.txt\n")
+    out = await call(ctx, "list_dir")
+    assert "notes.txt" not in out.text and "pkg/core.py" in out.text
+
+
+async def test_search(ctx):
+    out = await call(ctx, "search", pattern=r"def \w+\(", glob="*.py")
+    assert "pkg/core.py:15: def helper(x, y=2):" in out.text
+    assert "node_modules" not in (await call(ctx, "search", pattern="hidden")).text
+    assert ".env" not in (await call(ctx, "search", pattern="TOKEN")).text
+    bad = await call(ctx, "search", pattern="(")
+    assert not bad.ok and "Invalid regex" in bad.text
+
+
+async def test_repo_map(ctx):
+    out = await call(ctx, "repo_map")
+    assert "pkg/core.py\n  class Engine\n    def __init__(self, n)\n    def run(self, *args, **kw)" in out.text
+    assert "_private" not in out.text
+    assert "  def helper(x, y)" in out.text
+    assert "export function render" in out.text and "export class Widget" in out.text
+
+
+async def test_edit_and_write(ctx):
+    out = await call(ctx, "edit_file", path="pkg/core.py", old_text="return x * y", new_text="return x * y + 1")
+    assert out.ok and out.changed_files == ["pkg/core.py"] and "+    return x * y + 1" in out.text
+    assert "x * y + 1" in (ctx.workspace.root / "pkg" / "core.py").read_text()
+
+    miss = await call(ctx, "edit_file", path="pkg/core.py", old_text="return x / y", new_text="z")
+    assert not miss.ok and "not found" in miss.text
+
+    out = await call(ctx, "write_file", path="pkg/new/mod.py", content="X = 1\n")
+    assert out.ok and "Created pkg/new/mod.py" in out.text
+    assert (ctx.workspace.root / "pkg" / "new" / "mod.py").read_text() == "X = 1\n"
+
+    no = await call(ctx, "write_file", path=".git/config", content="x")
+    assert not no.ok
+
+
+async def test_previews(ctx):
+    edit = REG.get("edit_file")
+    diff = await edit.preview({"path": "pkg/core.py", "old_text": "self.n = n", "new_text": "self.n = n * 2"}, ctx)
+    assert "-        self.n = n" in diff and "+        self.n = n * 2" in diff
+    assert "self.n = n\n" in (ctx.workspace.root / "pkg" / "core.py").read_text(), "preview must not write"
+    cmd = REG.get("run_command")
+    assert await cmd.preview({"command": "pytest -q"}, ctx) == "$ pytest -q"
+
+
+async def test_run_command(ctx):
+    out = await call(ctx, "run_command", command="echo hello && exit 1")
+    assert not out.ok and out.text.startswith("exit code 1") and "hello" in out.text
+    out = await call(ctx, "run_command", command="sleep 5", timeout_seconds=1)
+    assert not out.ok and "Timed out" in out.text
+
+
+def test_validation_messages_are_model_readable():
+    err = REG.get("edit_file").validate({"path": "a.py", "old_text": "x"})
+    assert "new_text" in err and "takes: path*, old_text*, new_text*, replace_all" in err
+    assert "must be a JSON object" in REG.get("read_file").validate(None)
+    assert REG.get("read_file").validate({"path": "a", "start_line": 0}) is not None

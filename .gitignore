@@ -1,4 +1,5 @@
 # Python
+.venv
 .venv/
 __pycache__/
 *.py[cod]
@@ -19,3 +20,4 @@ data/
 .DS_Store
 .idea/
 .vscode/
+.venv.nosync/

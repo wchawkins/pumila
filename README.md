@@ -6,11 +6,12 @@ smolcoder runs entirely on your own hardware through [Ollama](https://ollama.com
 It's designed around what small models (roughly 4–14B parameters) and modest machines (a 16 GB laptop or mini PC) can do reliably:
 
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
+- **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
+- **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it. *(planned)*
-- **Edits small models get right:** search/replace blocks, line-windowed file reads, trimmed tool output, a cheap repo map. *(planned)*
 - **Prompts measured with evals**, not guesswork. *(planned)*
 
-> **Status: pre-alpha.** Today smolcoder is a local chat UI with model management. The agent engine, the CLI and the router are being built. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice. The eval suite is next. See [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -28,15 +29,44 @@ cd smolcoder
 
 Or, inside a virtual environment: `pip install -e ".[dev]"`, then `smolcoder serve`.
 
-## Web UI (today)
+## Using the agent (CLI)
 
-- Streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
+```bash
+cd your-project
+smolcoder                                   # interactive session
+smolcoder run "add a --version flag and a test for it"
+smolcoder run --mode read-only "explain how auth works here"
+```
+
+In a session, describe a task. The agent reads and searches the code, proposes edits and commands, and asks before running them:
+`y` yes · `n` no · `a` always (this session) · `s` stop · or type feedback to decline with a reason. Ctrl+C stops a run.
+
+| Command | |
+|---|---|
+| `/model [name]` | show or switch the model (unloads the current one); `/model auto` lets the router choose |
+| `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
+| `/think` | toggle thinking |
+| `/undo` | restore files to before the agent's last turn |
+| `/context` · `/clear` · `/help` · `/exit` | |
+
+**Undo:** in a git repo, smolcoder snapshots the working tree before the agent's first change in each turn (under `refs/smolcoder/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
+
+**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions).
+
+**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted.
+
+## Web UI
+
+`smolcoder serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
+
+- **Agent tab:** open a project folder, describe a task, and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop and Undo are one click.
+- **Chat tab:** streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
 - Saved conversations, stored locally in SQLite (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`).
 - Download, list and delete models, with a progress bar.
 - Per-chat system prompt, temperature and context length.
 - A "Think" toggle for reasoning models, shown in a collapsible block.
 
-The server listens only on `127.0.0.1` and refuses other addresses.
+The server listens only on `127.0.0.1`, requires the token on every request, refuses unknown `Host` headers (DNS rebinding) and cross-origin writes (CSRF), so other websites you visit can't drive the agent.
 
 ## Which models fit in 16 GB?
 
@@ -53,6 +83,25 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s a
 
 ## Configuration
 
+Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux) → the project's `.smolcoder/config.toml` → command-line flags.
+
+```toml
+model = "qwen3.5:9b"      # or "auto"
+mode = "ask"
+num_ctx = 16384
+max_steps = 30
+test_command = "pytest -q"
+
+[router]                  # only used when model = "auto"
+switch_margin = 0.2       # how much better another model must rank before it's worth a ~5 s swap
+roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per category
+# model = "qwen3.5:0.8b"  # optional tiny classifier (briefly shares memory with the main model)
+```
+
+**Auto model choice.** With `model = "auto"` (or `--model auto`, `/model auto`, or *Auto* in the web picker), smolcoder picks a model once at the start of each task, never between steps, because only one model fits in memory and swapping costs about 5 s. It tries cheap rules first: an `@model` mention, attached images, and keywords (debug, code edit, explain, plan, quick question). Only if the rules are unsure, and the answer could change the choice, does it ask the model that's already loaded to classify the task, which takes about 1 s. It keeps the loaded model unless another ranks higher by more than `switch_margin`, and it always says why it chose. Categories: `code_edit`, `debug`, `explain`, `plan`, `quick`. A project config can set `model = "auto"`, but only your own config can set `[router]`.
+
+> The built-in rankings put `qwen3.5:9b` first for every category, so until you set `roles` (or the eval suite seeds better defaults), Auto keeps whatever model is loaded, or picks `qwen3.5:9b` when nothing suitable is loaded.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
@@ -62,9 +111,9 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s a
 ## Roadmap
 
 1. ~~Package layout, one-model-in-memory manager~~
-2. Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo
-3. Agent mode in the web UI, protected by a startup token
-4. Model router: Auto or manual choice
+2. ~~Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo~~
+3. ~~Agent mode in the web UI, protected by a startup token~~
+4. ~~Model router: Auto or manual choice~~
 5. Eval suite and tuned system prompts
 6. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension
 
