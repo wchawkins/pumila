@@ -176,6 +176,9 @@ def _eval(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         console.print(f"Stopped. Results so far are in {out / 'results.jsonl'}")
         return 130
+    except evals.TaskError as e:
+        print(e, file=sys.stderr)
+        return 2
     if not results:
         return 1
     (out / "summary.md").write_text(report(results))

@@ -146,3 +146,33 @@ def test_cli_rejects_unknown_tasks(tmp_path, capsys):
     make_task(tmp_path / "tasks")
     assert main(["eval", "--tasks", str(tmp_path / "tasks"), "--only", "missing"]) == 2
     assert "Unknown task" in capsys.readouterr().err
+
+
+async def test_relative_paths_and_a_replaced_results_file(mock_ollama_host, mock, tmp_path, monkeypatch):
+    """Regressions from the first live run: a relative --out hid ANSWER_FILE from check.sh, and iCloud
+    replaced results.jsonl under the open file handle, so every later write was lost."""
+    monkeypatch.chdir(tmp_path)
+    make_task(tmp_path / "tasks", tid="where", category="explain", check='unchanged\nanswer_has "calc\\.py"')
+    make_task(tmp_path / "tasks", tid="where2", category="explain", check='unchanged\nanswer_has "calc\\.py"')
+    tasks = evals.load_tasks(Path("tasks"))
+    mock.SCRIPT[:] = [say("It's in calc.py."), say("Also calc.py.")]
+    out = Path("results")
+
+    swapped: list[bool] = []
+
+    def swap_file(_res):             # what a sync client does: a new, empty file at the same path, once
+        if not swapped:
+            f = tmp_path / "results" / "results.jsonl"
+            f.unlink()
+            f.write_text("")
+            swapped.append(True)
+
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    results = await evals.run_suite(tasks, opts, out, LIB, lambda s: None, swap_file)
+    assert [r.passed for r in results] == [True, True], [r.check_output for r in results]
+    assert evals.load_results(tmp_path / "results" / "results.jsonl") == results   # the next write restored it
+    assert (tmp_path / "results" / "transcripts" / "where--qwen3.5_9b--0.jsonl").read_text().strip()
+
+    with pytest.raises(evals.TaskError, match="already has results"):
+        (tmp_path / "results" / "results.jsonl").write_text("{}\n")
+        await evals.run_suite(tasks, opts, out, LIB, lambda s: None, lambda r: None)

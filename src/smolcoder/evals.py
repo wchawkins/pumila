@@ -74,6 +74,7 @@ class EvalTask:
 
 
 def load_task(d: Path) -> EvalTask:
+    d = d.resolve()     # check.sh runs in the working copy, so every path it gets must be absolute
     for name in ("task.md", "meta.toml", "check.sh"):
         if not (d / name).is_file():
             raise TaskError(f"{d.name}: missing {name}")
@@ -135,11 +136,15 @@ class EvalResult:
 
 
 class Transcript:
-    """Events as JSONL, with streamed thinking/content chunks merged into one line each."""
+    """Events as JSONL, with streamed thinking/content chunks merged into one line each.
+
+    Kept in memory and written once on close: a file held open for minutes on a
+    synced folder (iCloud Desktop) can be swapped out underneath the writer.
+    """
 
     def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.f = path.open("w", encoding="utf-8")
+        self.path = path
+        self.lines: list[str] = []
         self.kind: str | None = None
         self.parts: list[str] = []
 
@@ -151,16 +156,24 @@ class Transcript:
             self.parts.append(ev.text)  # type: ignore[attr-defined]
             return
         self.flush()
-        self.f.write(json.dumps(ev.to_dict()) + "\n")
+        self.lines.append(json.dumps(ev.to_dict()))
 
     def flush(self) -> None:
         if self.parts:
-            self.f.write(json.dumps({"type": self.kind, "text": "".join(self.parts)}) + "\n")
+            self.lines.append(json.dumps({"type": self.kind, "text": "".join(self.parts)}))
         self.kind, self.parts = None, []
 
     def close(self) -> None:
         self.flush()
-        self.f.close()
+        _write_atomic(self.path, "".join(line + "\n" for line in self.lines))
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write a whole file via a temp file and rename, so readers never see a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _git(work: Path, *args: str) -> str:
@@ -217,6 +230,7 @@ def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -
 
 async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend, models: ModelManager,
                   base: Config, work_root: Path, out_dir: Path, lib: Path | None) -> EvalResult:
+    out_dir = out_dir.resolve()
     slug = f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}"
     work = work_root / slug
     prepare_workdir(task, work)
@@ -318,35 +332,38 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     models = ModelManager(backend)
     base = Config(mode="full-auto", num_ctx=opts.num_ctx, think=opts.think, temperature=opts.temperature,
                   seed=opts.seed, ollama_host=opts.ollama_host)
+    out_dir = out_dir.resolve()   # ANSWER_FILE is read from inside each working copy
+    results_file = out_dir / "results.jsonl"
+    if results_file.exists() and results_file.stat().st_size:
+        raise TaskError(f"{out_dir} already has results; choose another --out")
     out_dir.mkdir(parents=True, exist_ok=True)
     header = {"smolcoder": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
               "options": asdict(opts), "tasks": [t.id for t in tasks]}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n")
     work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
     results: list[EvalResult] = []
-    with (out_dir / "results.jsonl").open("a", encoding="utf-8") as f:
-        for model in opts.models:
-            try:
-                info = await backend.show(model)
-                if "tools" not in (info.get("capabilities") or []):
-                    say(f"Skipping {model}: it doesn't support tool calling.")
-                    continue
-                say(f"Loading {model}…")
-                loaded = await models.activate(model, opts.num_ctx)
-                say(f"Loaded {model} in {loaded.get('load_seconds', '?')} s.")
-            except OllamaError as e:
-                say(f"Skipping {model}: {e.message}")
+    for model in opts.models:
+        try:
+            info = await backend.show(model)
+            if "tools" not in (info.get("capabilities") or []):
+                say(f"Skipping {model}: it doesn't support tool calling.")
                 continue
-            for trial in range(opts.trials):
-                for task in tasks:
-                    res = await run_one(task, model, trial, backend, models, base, work_root, out_dir, lib)
-                    f.write(json.dumps(asdict(res)) + "\n")
-                    f.flush()
-                    results.append(res)
-                    on_result(res)
-                    if res.passed:
-                        shutil.rmtree(work_root / f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}",
-                                      ignore_errors=True)
+            say(f"Loading {model}…")
+            loaded = await models.activate(model, opts.num_ctx)
+            say(f"Loaded {model} in {loaded.get('load_seconds', '?')} s.")
+        except OllamaError as e:
+            say(f"Skipping {model}: {e.message}")
+            continue
+        for trial in range(opts.trials):
+            for task in tasks:
+                res = await run_one(task, model, trial, backend, models, base, work_root, out_dir, lib)
+                results.append(res)
+                # Rewrite the whole file each time: robust to a sync client replacing it mid-run.
+                _write_atomic(results_file, "".join(json.dumps(asdict(r)) + "\n" for r in results))
+                on_result(res)
+                if res.passed:
+                    shutil.rmtree(work_root / f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}",
+                                  ignore_errors=True)
     if any(not r.passed for r in results):
         say(f"Working copies of failed runs are in {work_root}")
     else:
