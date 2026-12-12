@@ -174,6 +174,7 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
     def delete_session(sid: str):
         s = get(sid)
         s.stop()
+        s.agent.workspace.kill_jobs_now()        # dev servers it started end with the session
         sessions.pop(sid, None)
         return {"ok": True}
 

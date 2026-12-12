@@ -12,11 +12,14 @@ user can. Approvals are the real control for commands.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import fnmatch
 import os
 import re
 import signal
-from dataclasses import dataclass
+import time
+import weakref
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Files the agent may not read or write unless the user explicitly allows them.
@@ -45,12 +48,113 @@ class CommandResult:
     left_running: bool = False     # it started processes that outlived it; they were stopped
 
 
+MAX_JOBS = 3                  # background commands running at once, per workspace
+JOB_HEAD_BYTES = 4096         # a job's first output (the startup banner, with its URL) is kept...
+JOB_TAIL_BYTES = 16384        # ...and its latest output; the rest is drained and dropped
+STOP_GRACE_SECONDS = 2.0      # SIGTERM, then SIGKILL
+_URL = re.compile(r"https?://[^\s'\"<>)\]]+")
+
+
+@dataclass
+class BackgroundJob:
+    """A command that keeps running after run_command returns: a dev server or a watcher.
+
+    Its output is read continuously, so a chatty server never blocks on a full pipe; only the first and
+    the latest bytes are kept. It runs in its own process group, and stopping it stops the whole group
+    (e.g. Flask's reloader child, which holds the port).
+    """
+    id: int
+    command: str
+    proc: asyncio.subprocess.Process
+    started: float = field(default_factory=time.monotonic)
+    head: bytearray = field(default_factory=bytearray)
+    tail: bytearray = field(default_factory=bytearray)
+    received: int = 0             # bytes of output so far
+    reported: int = 0             # bytes already shown to the model
+    reported_exit: bool = False
+    reader: asyncio.Task | None = None
+
+    @property
+    def pid(self) -> int:
+        return self.proc.pid
+
+    @property
+    def running(self) -> bool:
+        return self.proc.returncode is None
+
+    def _feed(self, data: bytes) -> None:
+        if len(self.head) < JOB_HEAD_BYTES:
+            self.head += data[: JOB_HEAD_BYTES - len(self.head)]
+        self.tail += data
+        del self.tail[:-JOB_TAIL_BYTES]
+        self.received += len(data)
+
+    def output(self) -> str:
+        """The first output, and the latest if there's been more since."""
+        if self.received <= len(self.head):
+            return self.head.decode(errors="replace")
+        latest = bytes(self.tail[-(self.received - len(self.head)):])
+        gap = self.received - len(self.head) - len(latest)
+        return (self.head.decode(errors="replace") + (f"\n[... {gap} bytes ...]\n" if gap else "")
+                + latest.decode(errors="replace"))
+
+    def url(self) -> str | None:
+        """The address it printed, preferring a local one (a server on 0.0.0.0 prints several)."""
+        urls = [u.rstrip(".,;") for u in _URL.findall(self.head.decode(errors="replace"))]
+        local = [u for u in urls if "127.0.0.1" in u or "localhost" in u]
+        return (local or urls or [None])[0]
+
+    def news(self, max_chars: int = 1500) -> str:
+        """Output since the model last saw this job, and whether it has stopped; "" if nothing new."""
+        parts = []
+        new = self.received - self.reported
+        if new > 0:
+            text = bytes(self.tail[-min(new, len(self.tail)):]).decode(errors="replace").strip()
+            if len(text) > max_chars:
+                text = "…" + text[-max_chars:]
+            if text:
+                parts.append(text)
+            self.reported = self.received
+        if not self.running and not self.reported_exit:
+            parts.append(f"(job {self.id} has stopped: exit code {self.proc.returncode})")
+            self.reported_exit = True
+        return "\n".join(parts)
+
+
+# Workspaces with background jobs, so they can be stopped when the process exits or its terminal closes.
+_LIVE: weakref.WeakSet[Workspace] = weakref.WeakSet()
+
+
+def kill_all_jobs_now() -> None:
+    """Kill every background job of every workspace, synchronously: for atexit and signal handlers."""
+    for ws in list(_LIVE):
+        ws.kill_jobs_now()
+
+
+atexit.register(kill_all_jobs_now)
+
+
+def stop_jobs_on_hangup() -> None:
+    """Closing the terminal sends SIGHUP, whose default action skips atexit; background jobs run in their
+    own sessions, so they'd survive it. Kill them first, then end the way SIGHUP normally would."""
+    def handler(signum, frame):
+        kill_all_jobs_now()
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGHUP)
+    try:
+        signal.signal(signal.SIGHUP, handler)
+    except (ValueError, OSError):      # not the main thread, or no SIGHUP on this platform
+        pass
+
+
 class Workspace:
     def __init__(self, root: str | os.PathLike, allow_secrets: bool = False):
         self.root = Path(root).resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError(f"Workspace root is not a directory: {self.root}")
         self.allow_secrets = allow_secrets
+        self.jobs: dict[int, BackgroundJob] = {}
+        self._next_job = 1
 
     # ---- paths ----
 
@@ -142,6 +246,88 @@ class Workspace:
         return CommandResult(None if timed_out else proc.returncode, output, timed_out, left_running)
 
 
+    # ---- background jobs ----
+
+    async def start_background(self, command: str, wait: float = 5.0) -> tuple[BackgroundJob | None,
+                                                                              CommandResult | None]:
+        """Start a command that keeps running. Waits up to `wait` seconds for it to start (less once it
+        prints a URL). Returns (job, None) if it's still running, or (None, result) if it already exited,
+        e.g. on a port in use or an import error, so the model sees that as a normal failure."""
+        if sum(j.running for j in self.jobs.values()) >= MAX_JOBS:
+            raise SandboxError(f"{MAX_JOBS} background commands are already running. Stop one first "
+                               "(the user can with /jobs), or reuse one that's running.")
+        proc = await asyncio.create_subprocess_exec(
+            "/bin/sh", "-c", command,
+            cwd=self.root, env=self.command_env(),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        job = BackgroundJob(self._next_job, command, proc)
+
+        async def drain() -> None:
+            assert proc.stdout is not None
+            while data := await proc.stdout.read(65536):
+                job._feed(data)
+        job.reader = asyncio.create_task(drain())
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait
+        while loop.time() < deadline and job.running:
+            try:
+                await asyncio.wait_for(asyncio.shield(proc.wait()), 0.2)
+            except TimeoutError:
+                if job.url():
+                    await asyncio.sleep(0.3)          # let it finish printing its banner
+                    break
+        if not job.running:
+            await asyncio.wait({job.reader}, timeout=1.0)
+            _kill_group(proc.pid)                     # anything it left behind in its group
+            return None, CommandResult(proc.returncode, job.output())
+        self._next_job += 1
+        self.jobs[job.id] = job
+        job.reported = job.received                   # the caller shows this output
+        _LIVE.add(self)
+        return job, None
+
+    async def stop_job(self, job: BackgroundJob) -> None:
+        """Stop a job and everything it started: SIGTERM to its process group, then SIGKILL."""
+        _signal_group(job.pid, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(asyncio.shield(job.proc.wait()), STOP_GRACE_SECONDS)
+        except TimeoutError:
+            pass
+        _kill_group(job.pid)                          # stragglers, even after the leader exited
+        try:                                          # proc.wait() also waits for the pipe (Python 3.12+),
+            await asyncio.wait_for(asyncio.shield(job.proc.wait()), 2)   # which a process that left
+        except TimeoutError:                          # the group could hold open
+            pass
+        if job.reader is not None:
+            await asyncio.wait({job.reader}, timeout=1.0)
+        self.jobs.pop(job.id, None)
+
+    async def stop_all_jobs(self) -> list[BackgroundJob]:
+        """Stop every background job. Returns the ones that were still running."""
+        running = [j for j in self.jobs.values() if j.running]
+        for job in list(self.jobs.values()):
+            await self.stop_job(job)
+        return running
+
+    def kill_jobs_now(self) -> None:
+        """SIGKILL every job's process group without waiting: for exits that can't await."""
+        for job in self.jobs.values():
+            _kill_group(job.pid)
+
+    def job_news(self) -> str:
+        """New output from background jobs (e.g. a server's traceback after a request), for the model."""
+        notes = []
+        for job in self.jobs.values():
+            text = job.news()
+            if text:
+                notes.append(f"[background job {job.id} ({job.command[:60]}):]\n{text}")
+        return "\n".join(notes)
+
+
 def _group_alive(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
@@ -150,8 +336,12 @@ def _group_alive(pgid: int) -> bool:
         return False
 
 
-def _kill_group(pgid: int) -> None:
+def _signal_group(pid: int, sig: int) -> None:
     try:
-        os.killpg(pgid, signal.SIGKILL)
+        os.killpg(pid, sig)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def _kill_group(pid: int) -> None:
+    _signal_group(pid, signal.SIGKILL)

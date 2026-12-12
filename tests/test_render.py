@@ -283,3 +283,16 @@ async def test_lines_from_the_real_tools(tmp_path):
     assert await line("run_command", command="echo hi; echo done") == "Ran echo hi; echo done: done"
     assert await line("run_command", command="echo oops; exit 3") == \
         "Ran echo oops; exit 3, which failed (exit code 3): oops"
+    assert await line("run_command", command="echo ' * Running on http://127.0.0.1:8765'; sleep 30",
+                      background=True) == \
+        "Started echo ' * Running on http://127.0.0.1:8765'; sleep 30 in the background: http://127.0.0.1:8765"
+    assert await line("run_command", command="echo 'Address already in use'; exit 1", background=True) == \
+        "Couldn't start echo 'Address already in use'; exit 1: Address already in use"
+    await ctx.workspace.stop_all_jobs()
+
+
+def test_starting_in_the_background_says_it_keeps_running():
+    from smolcoder.cli.render import approval_question, working_label
+    req = ApprovalRequest("c1", "run_command", {"command": "python3 app.py", "background": True}, "Run: python3 app.py")
+    assert approval_question(req) == "Start this in the background? It keeps running until you stop it or quit."
+    assert working_label("run_command", {"command": "python3 app.py", "background": True}) == "Starting python3 app.py"
