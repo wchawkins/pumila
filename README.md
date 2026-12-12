@@ -44,17 +44,22 @@ In a session, describe a task. The agent reads and searches the code, proposes e
 
 `smolcoder run` exits with 0 when the task completed, 1 on an error, 2 at the step limit, 3 if actions were declined because no one could approve them (no terminal, for example in CI), and 130 when stopped. With piped input it still asks for approvals on your terminal, as long as its output isn't redirected to a file.
 
+Type `/` to see the commands as you go; after a command, its options (modes, installed models) are suggested too.
+
 | Command | |
 |---|---|
 | `/model [name]` | show or switch the model (unloads the current one); `/model auto` lets the router choose |
 | `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
 | `/think` | toggle thinking |
 | `/undo` | restore files to before the agent's last turn |
-| `/context` · `/clear` · `/help` · `/exit` | |
+| `/context` | what fills the context window: instructions, project file, tool definitions, messages, tool results, and the largest single items |
+| `/compact [focus]` | summarise the conversation now to free space, optionally saying what to keep (`/compact keep the failing test names`) |
+| `/init` | draft an `AGENTS.md` for the project: commands and layout from your files, a short overview from the model; you see it before it's written |
+| `/clear` · `/help` · `/exit` | |
 
 **Undo:** in a git repo, smolcoder snapshots the working tree before the agent's first change in each turn (under `refs/smolcoder/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
 
-**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions).
+**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
 
 **Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted.
 

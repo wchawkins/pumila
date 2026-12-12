@@ -110,6 +110,9 @@ The phased roadmap is in the README's Roadmap section.
   - Roles come from the user config's `[router]` table; a project config can't set it.
   - In tests, the mock answers `format` requests from `mock_ollama.CLASSIFY` without consuming `SCRIPT`; `LOADS` records every (re)load.
 - `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
+  - `/compact [focus]` calls `Agent.compact()`: the same summary on demand, keeping the first request and the last reply. If the model fails, history is left untouched (`CompactError`).
+  - `/context` renders `Agent.context_report()`, estimated by category (3.5 characters a token).
+- `core/project_init.py` (`/init`): the facts in `AGENTS.md` (commands, layout, languages) come from scanning files, through `git ls-files` when it's a repo so ignored folders are skipped. The model writes only a 2–4 sentence overview (`prompts/init.md`), and the user confirms before anything is written. A 9B model asked to describe a whole project pads it with generic advice, and the file is sent with every request.
 
 **Evals (`src/smolcoder/evals.py`, `evals/`):**
 - Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.

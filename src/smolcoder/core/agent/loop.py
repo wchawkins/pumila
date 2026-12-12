@@ -13,6 +13,7 @@ import contextlib
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -21,7 +22,7 @@ from ..config import DEFAULT_MODEL, Config
 from ..llm.ollama import OllamaBackend, OllamaError
 from ..models.manager import ModelManager
 from ..prompts import load as load_prompt
-from ..prompts import render_system_prompt
+from ..prompts import project_instructions, render_system_prompt
 from ..router import Router
 from ..text import estimate_tokens
 from ..tools.base import Tool, ToolContext, ToolRegistry
@@ -55,6 +56,36 @@ REPEAT_STOP = 5          # ... and this many: stop the run
 # mistake to retry, like any other invalid call, not a reason to end the run.
 _TOOL_PARSE_ERROR = re.compile(r"invalid arguments in call to tool|failed to parse (json|tool)|"
                                r"repair failed to produce valid json", re.IGNORECASE)
+
+
+SUMMARY_PREFIX = "[Summary of earlier work]"
+
+
+class CompactError(Exception):
+    """The model couldn't summarise the conversation."""
+
+
+@dataclass
+class ContextReport:
+    """Where the context window goes, in estimated tokens."""
+    num_ctx: int
+    reserve: int                 # kept free for the model's reply
+    tools: int                   # tool definitions, sent with every request
+    budget: int = 0              # past this, old tool output is trimmed, then the middle is summarised
+    instructions: int = 0        # smolcoder's system prompt (without the project file)
+    project: int = 0             # AGENTS.md or SMOLCODER.md
+    project_file: str = ""
+    user: int = 0
+    replies: int = 0             # the model's text (and message overhead)
+    tool_calls: int = 0          # arguments of the model's tool calls (write_file content can be large)
+    tool_results: int = 0
+    summary: int = 0
+    items: list[tuple[str, int]] = field(default_factory=list)   # largest single items
+
+    @property
+    def used(self) -> int:
+        return (self.instructions + self.project + self.tools + self.user + self.replies + self.tool_calls
+                + self.tool_results + self.summary)
 
 
 class Agent:
@@ -111,6 +142,64 @@ class Agent:
         """(estimated tokens used, budget) for the current conversation."""
         tools_tokens = estimate_tokens(json.dumps(self._tool_schemas()))
         return message_tokens(self.messages), budget_for(self.config.num_ctx, tools_tokens)
+
+    async def context_report(self) -> ContextReport:
+        """Where the context window goes, by category, with the largest single items. Estimates."""
+        tools = estimate_tokens(json.dumps(self._tool_schemas()))
+        rep = ContextReport(num_ctx=self.config.num_ctx, reserve=self.config.num_ctx - tools
+                            - budget_for(self.config.num_ctx, tools), tools=tools)
+        rep.budget = budget_for(self.config.num_ctx, tools)
+        if self.messages and self.messages[0].get("role") == "system":
+            system = self.messages[0].get("content") or ""
+        else:                                  # before the first task: what the next request will carry
+            try:
+                family = (await self.model_info()).get("family")
+            except (OllamaError, httpx.HTTPError):
+                family = None
+            system = render_system_prompt(root=self.workspace.root, model=self.model, mode=self.mode,
+                                          test_command=self.config.test_command, details_family=family)
+        project = project_instructions(self.workspace.root)
+        if project:
+            rep.project_file, rep.project = project[0], estimate_tokens(project[1])
+        rep.instructions = 4 + estimate_tokens(system) - rep.project
+        for m in self.messages[1:] if self.messages[:1] and self.messages[0].get("role") == "system" \
+                else self.messages:
+            text = m.get("content") or ""
+            n = 4 + estimate_tokens(text)
+            role = m.get("role")
+            if role == "tool":
+                rep.tool_results += n
+                first = text.splitlines()[0][:70] if text else ""
+                rep.items.append((f"{m.get('tool_name', 'tool')} result: {first}", n))
+            elif role == "assistant":
+                rep.replies += n
+                for call in m.get("tool_calls") or []:
+                    fn = call.get("function") or {}
+                    k = estimate_tokens(str(fn.get("arguments", "")))
+                    rep.tool_calls += k
+                    rep.items.append((f"{fn.get('name')} call", k))
+            elif text.startswith(SUMMARY_PREFIX):
+                rep.summary += n
+            else:
+                rep.user += n
+                rep.items.append((f"your message: {text.splitlines()[0][:60] if text else ''}", n))
+        rep.items = sorted((i for i in rep.items if i[1] >= 50), key=lambda x: -x[1])[:5]
+        return rep
+
+    async def compact(self, focus: str = "") -> tuple[int, int] | None:
+        """Summarise the conversation now, keeping the system prompt, the first request and the latest
+        exchange. Returns (tokens before, tokens after), or None if there's too little to summarise.
+        Raises CompactError if the model couldn't summarise; the conversation is then unchanged."""
+        head, middle, tail = split_for_summary(self.messages, keep_last=2)
+        if not middle:
+            return None
+        before = message_tokens(self.messages)
+        await self.models.ensure_only(self.model)
+        summary = await self._summarise(middle, focus)
+        if summary is None:
+            raise CompactError(f"{self.model} couldn't summarise the conversation; nothing was changed.")
+        self.messages[:] = head + [{"role": "user", "content": f"{SUMMARY_PREFIX}\n{summary}"}] + tail
+        return before, message_tokens(self.messages)
 
     async def model_info(self, name: str | None = None) -> dict:
         name = name or self.model
@@ -403,18 +492,23 @@ class Agent:
             yield Notice("The conversation is close to the context limit. Use /clear to start fresh.")
             return
         yield Notice("Summarising earlier steps to stay within the context window…")
-        summary = await self._summarise(middle)
-        self.messages[:] = head + [{"role": "user", "content": f"[Summary of earlier work]\n{summary}"}] + tail
+        summary = await self._summarise(middle) or "(summary unavailable)"
+        self.messages[:] = head + [{"role": "user", "content": f"{SUMMARY_PREFIX}\n{summary}"}] + tail
 
-    async def _summarise(self, messages: list[dict]) -> str:
+    async def _summarise(self, messages: list[dict], focus: str = "") -> str | None:
+        """A summary of `messages` by the current model, or None if it failed."""
+        request = render_for_summary(messages)
+        if focus:
+            request += f"\n\nThe user asked the summary to keep in particular: {focus}"
         prompt = [{"role": "system", "content": load_prompt("compact.md")},
-                  {"role": "user", "content": render_for_summary(messages)}]
+                  {"role": "user", "content": request}]
         parts: list[str] = []
-        async for chunk in self.backend.chat_stream(self.model, prompt, self._options(), False):
-            if "error" in chunk:
-                return "(summary unavailable)"
-            parts.append((chunk.get("message") or {}).get("content") or "")
-        return "".join(parts).strip() or "(summary unavailable)"
+        async with contextlib.aclosing(self.backend.chat_stream(self.model, prompt, self._options(), False)) as s:
+            async for chunk in s:
+                if "error" in chunk:
+                    return None
+                parts.append((chunk.get("message") or {}).get("content") or "")
+        return "".join(parts).strip() or None
 
 
 # ---------------------------------------------------------------- looping replies

@@ -38,6 +38,10 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
   - `smolcoder run` adds piped input to the task (`pytest | smolcoder run "fix the failing test"`), and asks for approvals on the terminal when stdin is piped.
   - `smolcoder run` exits with 3, not 0, when actions were declined because no one could approve them.
   - The approval prompt says what "always" covers (every command, or every edit, for the rest of the session), and the summary line shows the elapsed time.
+  - Typing `/` suggests the commands, with a short description each, and then their options.
+  - While smolcoder works, a spinner says what it's doing ("Thinking", "Running pytest -q") and, after a few seconds, for how long.
+  - `/context` breaks the context window down by category and lists the largest items, instead of one total.
+  - New `/compact [focus]` summarises the conversation on demand, and `/init` drafts an `AGENTS.md` from the project's files.
 
 - `edit_file` forgives copied line numbers, indentation slips and collapsed blank lines, but only when the match is unique. In the evals, this cut gemma4:12b-it-qat's failed edits from 36 to 2.
 - The system prompt asks the model to check each requirement before finishing, and to act rather than announce what it will do next.
