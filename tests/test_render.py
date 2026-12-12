@@ -5,8 +5,8 @@ import io
 
 from rich.console import Console
 
-from smolcoder.cli.render import MarkdownBlocks, Renderer, TerminalApprover
-from smolcoder.core.agent.events import ApprovalRequest, Content, Done, ToolCall
+from smolcoder.cli.render import MarkdownBlocks, Renderer, TerminalApprover, Working, working_label
+from smolcoder.core.agent.events import ApprovalRequest, Content, Done, ToolCall, ToolResult
 
 
 def render(*events, markdown=True) -> str:
@@ -83,3 +83,43 @@ def test_one_blank_line_between_blocks():
     out = render(Content("Intro:\n\n1. first\n2. second\n\nEnd."), Done("complete"))
     lines = [line.rstrip() for line in out.splitlines()]
     assert lines[:6] == ["Intro:", "", " 1 first", " 2 second", "", "End."]
+
+
+def test_working_labels_say_what_is_happening():
+    assert working_label("run_command", {"command": "pytest -q"}) == "Running pytest -q"
+    assert working_label("read_file", {"path": "app.py"}) == "Reading app.py"
+    assert working_label("edit_file", {"path": "app.py"}) == "Editing app.py"
+    assert working_label("run_command", {"command": "x" * 80}).endswith("…")
+
+
+def test_working_shows_elapsed_seconds_after_a_moment():
+    w = Working("Thinking")
+    console = Console(file=io.StringIO(), width=100)
+    console.print(w)
+    assert "Thinking…" in console.file.getvalue() and "Ctrl+C to stop" in console.file.getvalue()
+    assert " s " not in console.file.getvalue()          # no counter in the first seconds
+    w.since -= 12
+    console.print(w)
+    assert "Thinking… 12 s · Ctrl+C to stop" in console.file.getvalue()
+
+
+def test_spinner_runs_while_waiting_and_stops_for_prompts():
+    console = Console(file=io.StringIO(), width=100, force_terminal=True)
+    r = Renderer(console, spinner=True)
+    r.start()
+    assert r._working.label == "Thinking"
+    r.event(ToolCall("call_1", "run_command", {"command": "pytest -q"}))
+    assert r._working.label == "Running pytest -q"
+    r.event(ApprovalRequest("call_1", "run_command", {"command": "pytest -q"}, "Run: pytest -q", "$ pytest -q"))
+    assert r._live is None                               # the approval prompt gets the terminal
+    r.working("Running pytest -q")                       # what the session does after "y"
+    r.event(ToolResult("call_1", "run_command", True, "exit code 0"))
+    assert r._working.label == "Thinking"
+    r.event(Done("complete", 1, {}))
+    assert r._live is None
+
+
+def test_no_spinner_when_output_is_piped():
+    r = Renderer(Console(file=io.StringIO(), width=100))
+    r.start()
+    assert r._live is None

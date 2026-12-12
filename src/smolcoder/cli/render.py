@@ -7,11 +7,14 @@ import time
 from typing import ClassVar
 
 from prompt_toolkit import PromptSession
-from rich.console import Console
+from rich.console import Console, ConsoleOptions, RenderResult
+from rich.live import Live
 from rich.markdown import Heading, Markdown
 from rich.markup import escape
 from rich.panel import Panel
+from rich.spinner import Spinner
 from rich.syntax import Syntax
+from rich.text import Text
 
 from ..core.agent.events import ApprovalRequest, Decision, Event
 from ..core.tools.edit import unified_diff
@@ -99,18 +102,58 @@ class MarkdownBlocks:
         return piece
 
 
+def working_label(name: str, args: dict) -> str:
+    """What the spinner says while a tool runs."""
+    path = str(args.get("path") or "")
+    if name == "run_command":
+        cmd = str(args.get("command") or "")
+        return f"Running {cmd if len(cmd) <= 50 else cmd[:47] + '…'}"
+    if name == "read_file":
+        return f"Reading {path}"
+    if name in ("edit_file", "write_file"):
+        return f"Editing {path}"
+    if name == "search":
+        return "Searching the code"
+    if name in ("list_dir", "repo_map"):
+        return "Looking around the project"
+    return f"Running {name}"
+
+
+class Working:
+    """A spinner, what's happening, and for how long; rendered afresh on every refresh, so the seconds tick."""
+
+    def __init__(self, label: str):
+        self.label = label
+        self.since = time.monotonic()
+        self._spinner = Spinner("dots", style="cyan")
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        secs = time.monotonic() - self.since
+        text = Text(f"{self.label}…", style="cyan")
+        if secs >= 3:
+            text.append(f" {_elapsed(secs)}", style="dim")
+        text.append(" · Ctrl+C to stop", style="dim")
+        self._spinner.update(text=text)
+        yield self._spinner.render(console.get_time())
+
+
 def _elapsed(seconds: float) -> str:
     return f"{seconds:.0f} s" if seconds < 60 else f"{int(seconds // 60)} min {seconds % 60:.0f} s"
 
 
 class Renderer:
     def __init__(self, console: Console | None = None, show_thinking: bool = True,
-                 workspace: Workspace | None = None, markdown: bool | None = None):
+                 workspace: Workspace | None = None, markdown: bool | None = None,
+                 spinner: bool | None = None):
         self.console = console or Console(highlight=False)
         self.show_thinking = show_thinking
         self.workspace = workspace             # lets auto-approved file writes show a diff
         # Render replies as markdown in a terminal; keep plain text when output is piped.
         self.markdown = self.console.is_terminal if markdown is None else markdown
+        # A spinner while waiting, so a slow model never looks stuck. Terminal only.
+        self.spinner = self.console.is_terminal if spinner is None else spinner
+        self._live: Live | None = None
+        self._working: Working | None = None
         self._stream: str | None = None       # "thinking" | "content" while streaming text
         self._md = MarkdownBlocks()
         self._md_blocks = 0
@@ -121,6 +164,26 @@ class Renderer:
     def start(self) -> None:
         """Call when a task starts, so the summary line can show the elapsed time."""
         self._started = time.monotonic()
+        self.working("Thinking")
+
+    def working(self, label: str) -> None:
+        """Show (or relabel) the spinner. Printing still works while it's shown: rich keeps it at the bottom."""
+        if not self.spinner:
+            return
+        if self._working is None or self._working.label != label:
+            self._working = Working(label)
+        if self._live is None:
+            self._live = Live(self._working, console=self.console, refresh_per_second=8, transient=True)
+            self._live.start()
+        else:
+            self._live.update(self._working)
+
+    def idle(self) -> None:
+        """Hide the spinner: before a prompt, raw streamed text, or the end of a run."""
+        if self._live is not None:
+            self._live.stop()
+            self._live = None
+            self._working = None
 
     def _end_stream(self) -> None:
         if self._stream == "content" and self.markdown:
@@ -182,6 +245,7 @@ class Renderer:
         if t == "thinking":
             if not self.show_thinking:
                 return
+            self.idle()                       # raw streamed text and a live spinner don't mix
             if self._stream != "thinking":
                 self._end_stream()
                 c.print("[dim]thinking…[/]")
@@ -192,28 +256,33 @@ class Renderer:
                 self._end_stream()
                 self._stream = "content"
             if self.markdown:
+                self.working("Writing")       # blocks appear when finished; keep showing progress meanwhile
                 for block, continues in self._md.feed(ev.text):
                     self._print_markdown(block, continues)
             else:
+                self.idle()
                 c.print(escape(ev.text), end="")
         elif t == "tool_call":
             self._end_stream()
             c.print(f"[bold cyan]●[/] [cyan]{ev.name}[/] {escape(_short_args(ev.name, ev.args))}")
             if ev.name == "write_file":
                 self._snapshot(ev.id, ev.args)
+            self.working(working_label(ev.name, ev.args))
         elif t == "tool_result":
             lines = ev.output.splitlines() or [""]
             diff = self._result_diff(ev)
             if diff:
                 self._diff_panel(lines[0], diff, border="green")
-                return
-            first = escape(lines[0][:160])
-            n = len(lines) - 1
-            more = f" [dim]({n} more line{'s' if n != 1 else ''})[/]" if n else ""
-            style = "dim" if ev.ok else "red"
-            c.print(f"  [dim]⎿[/] [{style}]{first}[/]{more}")
-            self._before.pop(ev.id, None)
+            else:
+                first = escape(lines[0][:160])
+                n = len(lines) - 1
+                more = f" [dim]({n} more line{'s' if n != 1 else ''})[/]" if n else ""
+                style = "dim" if ev.ok else "red"
+                c.print(f"  [dim]⎿[/] [{style}]{first}[/]{more}")
+                self._before.pop(ev.id, None)
+            self.working("Thinking")
         elif t == "approval_request":
+            self.idle()                       # the approval prompt needs the terminal
             self._end_stream()
             self._shown.add(ev.id)
             self.approval_panel(ev)
@@ -228,6 +297,7 @@ class Renderer:
             c.print(f"[bold red]✗ {escape(ev.message)}[/]")
         elif t == "done":
             self._end_stream()
+            self.idle()
             s = ev.stats or {}
             label = {"complete": "[green]✓ done[/]", "step_limit": "[yellow]■ step limit[/]",
                      "stopped": "[yellow]■ stopped[/]", "error": "[red]■ stopped on error[/]",

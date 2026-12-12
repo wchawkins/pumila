@@ -9,32 +9,61 @@ from pathlib import Path
 
 import httpx
 from prompt_toolkit import PromptSession
+from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 from rich.console import Console
 from rich.markup import escape
 
 from .. import __version__
 from ..core import store
-from ..core.agent import Agent, Approver, Done
+from ..core.agent import Agent, ApprovalRequest, Approver, Decision, Done
 from ..core.config import Config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
-from .render import AutoDeny, Renderer, StopRun, TerminalApprover
+from .render import AutoDeny, Renderer, StopRun, TerminalApprover, working_label
 
-HELP = """[bold]Commands[/]
-  /model [name]   show or switch the model (switching unloads the current one); /model auto lets the router choose
-  /mode [mode]    show or set approvals: read-only | ask | auto-edit | full-auto
-  /think          toggle thinking (slower, often better for tricky tasks)
-  /undo           restore files to before the agent's last turn
-  /context        show how full the context window is
-  /clear          start a new conversation (keeps undo history)
-  /help           this help
-  /exit           quit (or Ctrl+D)
-At an approval prompt: y = yes, n = no, a = always (that tool, for the rest of the session),
-  s = stop, or type a reason to decline with feedback for the model.
+# name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
+COMMANDS = {
+    "/model": ("[name]", "show or switch the model; /model auto lets the router choose"),
+    "/mode": ("[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"),
+    "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
+    "/undo": ("", "restore files to before the agent's last turn"),
+    "/context": ("", "show how full the context window is"),
+    "/clear": ("", "start a new conversation (keeps undo history)"),
+    "/help": ("", "list commands"),
+    "/exit": ("", "quit (or Ctrl+D)"),
+}
+
+HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
+    escape(f"  {name + (' ' + args if args else ''):<16}{desc}") for name, (args, desc) in COMMANDS.items()) + """
+[bold]Approvals[/]
+  y yes · n no · a always (that tool, rest of the session) · s stop
+  or type a reason to decline, and the model gets it as feedback
 While the agent works, Ctrl+C stops it."""
+
+
+class SlashCompleter(Completer):
+    """Suggests commands as soon as the line starts with "/", then their arguments (modes, models)."""
+
+    def __init__(self, models: list[str] | None = None):
+        self.models = models or []          # installed models, filled in by the startup check
+
+    def get_completions(self, document, complete_event):
+        text = document.text_before_cursor
+        if not text.startswith("/"):
+            return
+        cmd, space, arg = text.partition(" ")
+        if not space:
+            for name, (_args, desc) in COMMANDS.items():
+                if name.startswith(cmd):
+                    yield Completion(name, start_position=-len(cmd), display_meta=desc)
+            return
+        options = {"/mode": list(MODES), "/model": ["auto", *self.models]}.get(cmd, [])
+        for option in options:
+            if option.startswith(arg) and option != arg:
+                yield Completion(option, start_position=-len(arg))
 
 EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
 
@@ -57,18 +86,27 @@ class Session:
         self.models = ModelManager(self.backend)
         self.workspace = Workspace(root, allow_secrets=config.allow_secrets)
         self.prompt: PromptSession | None = None
+        self.completer: SlashCompleter | None = None
         self.approver: Approver
         if interactive:
             store.data_dir().mkdir(parents=True, exist_ok=True)
-            self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")))
+            self.completer = SlashCompleter()
+            self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")),
+                                        completer=self.completer, complete_while_typing=True)
             self.approver = TerminalApprover(self.prompt)
         elif approvals is not None:
             self.approver = TerminalApprover(approvals)
         else:
             self.approver = AutoDeny()
-        self.agent = Agent(self.backend, self.models, self.workspace, config, self.approver)
         self.renderer = Renderer(console, workspace=self.workspace)
+        self.agent = Agent(self.backend, self.models, self.workspace, config, self._approve)
         self._preload: asyncio.Task | None = None
+
+    async def _approve(self, req: ApprovalRequest) -> Decision:
+        decision = await self.approver(req)
+        if decision.allow:                    # the tool runs next: show the spinner again
+            self.renderer.working(working_label(req.name, req.args))
+        return decision
 
     @property
     def declined(self) -> int:
@@ -108,6 +146,7 @@ class Session:
                 current.uncancel()
             self.renderer.event(Done("stopped"))
         finally:
+            self.renderer.idle()
             with contextlib.suppress(NotImplementedError):
                 loop.remove_signal_handler(signal.SIGINT)
             await gen.aclose()
@@ -136,6 +175,8 @@ class Session:
         c = self.console
         try:
             installed = sorted(m["name"] for m in await self.backend.list_models())
+            if self.completer is not None:
+                self.completer.models = installed
         except httpx.HTTPError:
             c.print(f"[yellow]› Can't reach Ollama at {escape(self.backend.host)}. "
                     "Start the Ollama app, or run: ollama serve[/]")

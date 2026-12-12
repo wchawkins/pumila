@@ -4,9 +4,11 @@ from __future__ import annotations
 import io
 
 import pytest
+from prompt_toolkit.document import Document
 from rich.console import Console
 
-from smolcoder.cli.session import Session
+from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter
+from smolcoder.core.agent.events import ApprovalRequest, Decision
 from smolcoder.core.config import Config
 
 
@@ -96,3 +98,42 @@ async def test_preflight_ollama_not_running(tmp_path):
     s = Session(Config(ollama_host="http://127.0.0.1:9"), tmp_path, console, interactive=False)
     assert await s.preflight() is False
     assert "Can't reach Ollama" in output(s) and "ollama serve" in output(s)
+
+
+def completions(completer, text):
+    return [c.text for c in completer.get_completions(Document(text), None)]
+
+
+def test_slash_shows_every_command_with_a_description():
+    c = SlashCompleter()
+    assert completions(c, "/") == list(COMMANDS)
+    assert all(c_.display_meta_text for c_ in c.get_completions(Document("/"), None))
+    assert completions(c, "/mo") == ["/model", "/mode"]
+    assert completions(c, "fix the bug") == []
+    shown = Console(file=io.StringIO(), width=100)
+    shown.print(HELP)
+    assert "/model [name]" in shown.file.getvalue()      # rich markup didn't swallow the placeholder
+
+
+def test_arguments_are_suggested_too():
+    c = SlashCompleter(["gemma4:12b-it-qat", "qwen3.5:9b"])
+    assert completions(c, "/mode a") == ["ask", "auto-edit"]
+    assert completions(c, "/model ") == ["auto", "gemma4:12b-it-qat", "qwen3.5:9b"]
+    assert completions(c, "/model q") == ["qwen3.5:9b"]
+
+
+async def test_preflight_fills_in_the_installed_models(session):
+    session.completer = SlashCompleter()
+    await session.preflight()
+    assert "qwen3.5:9b" in session.completer.models
+
+
+async def test_spinner_comes_back_after_an_approval(session):
+    class Yes:
+        async def __call__(self, req):
+            return Decision(allow=True)
+    session.approver = Yes()
+    session.renderer.spinner = True
+    await session._approve(ApprovalRequest("call_1", "run_command", {"command": "ls"}, "Run: ls"))
+    assert session.renderer._working.label == "Running ls"
+    session.renderer.idle()
