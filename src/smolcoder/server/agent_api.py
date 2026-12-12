@@ -77,7 +77,7 @@ class WebSession:
     def info(self) -> dict:
         a = self.agent
         return {"id": self.id, "workspace": str(a.workspace.root), "name": a.workspace.root.name,
-                "model": a.model, "mode": a.mode, "think": a.config.think, "num_ctx": a.config.num_ctx,
+                "model": a.model, "auto": a.auto, "mode": a.mode, "think": a.config.think, "num_ctx": a.config.num_ctx,
                 "busy": self.busy,
                 "can_undo": a.checkpoints.can_undo(), "last_task": self.last_task,
                 "awaiting_approval": list(self.pending)}

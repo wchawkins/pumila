@@ -18,11 +18,12 @@ from typing import Any
 from platformdirs import user_config_dir
 
 PROJECT_KEYS = {"test_command", "num_ctx", "temperature", "think", "model"}
+DEFAULT_MODEL = "qwen3.5:9b"
 
 
 @dataclass(frozen=True)
 class Config:
-    model: str = "qwen3.5:9b"
+    model: str = DEFAULT_MODEL          # or "auto" to let the router choose per task
     mode: str = "ask"
     num_ctx: int = 16384
     temperature: float = 0.2
@@ -32,6 +33,8 @@ class Config:
     test_command: str | None = None
     allow_secrets: bool = False
     ollama_host: str | None = None
+    # [router] table: roles = {category = [models, best first]}, switch_margin, model (optional classifier)
+    router: dict[str, Any] = field(default_factory=dict, compare=False)
     notes: list[str] = field(default_factory=list, compare=False)   # where settings came from / what was ignored
 
 

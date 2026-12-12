@@ -9,7 +9,7 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–3 are done: scaffold, agent engine and CLI, web agent mode with token auth. Next: router, evals, GitHub.
+- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Next: evals, GitHub.
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -73,6 +73,11 @@ The phased roadmap is in the README's Roadmap section.
 - `tools/permissions.py` modes: read-only, ask, auto-edit, full-auto. In read-only mode, only read tools are even offered to the model.
 - `core/config.py` layers defaults, user config, project config (`.smolcoder/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted.
 - `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Measure changes with evals once they exist.
+- `core/router.py` (`model = "auto"`): `Agent.run` routes once at the start of each task and yields a `Route` event; `self.model` holds the last pick.
+  - Rules first (`@model`, images → vision, keywords). The classifier runs only when the rules are unsure **and** the per-category winners differ. It uses only the already-loaded model (or `router.model`), with Ollama `format`, and **must pass the agent's `num_ctx`**, or Ollama reloads the model.
+  - It keeps the loaded model unless another one's score beats it by more than `switch_margin`.
+  - Roles come from the user config's `[router]` table; a project config can't set it.
+  - In tests, the mock answers `format` requests from `mock_ollama.CLASSIFY` without consuming `SCRIPT`; `LOADS` records every (re)load.
 - `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
 
 **Known weakness (for the evals):** with search/replace edits, small models confuse escape sequences. A live run of qwen3.5:9b wrote a real newline for a literal `\n` in `old_text`, then fell back to `write_file`. A line-range edit tool is a candidate fix.

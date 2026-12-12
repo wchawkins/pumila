@@ -61,3 +61,11 @@ async def test_undo_think_context_clear_exit(session):
     assert await session.command("/exit") == "exit"
     await session.command("/nope")
     assert "Unknown command" in output(session)
+
+
+async def test_model_auto(session, mock):
+    await session.command("/model auto")
+    assert session.agent.auto and "router picks" in output(session)
+    assert mock.LOADED == {}          # choosing auto doesn't load anything by itself
+    await session.command("/model")
+    assert "auto, last pick qwen3.5:9b" in output(session)

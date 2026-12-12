@@ -16,11 +16,12 @@ from typing import Any
 
 import httpx
 
-from ..config import Config
+from ..config import DEFAULT_MODEL, Config
 from ..llm.ollama import OllamaBackend, OllamaError
 from ..models.manager import ModelManager
 from ..prompts import load as load_prompt
 from ..prompts import render_system_prompt
+from ..router import Router
 from ..text import estimate_tokens
 from ..tools.base import Tool, ToolContext, ToolRegistry
 from ..tools.builtin import ToolFailure, default_registry, run_tool
@@ -36,6 +37,7 @@ from .events import (
     Error,
     Event,
     Notice,
+    Route,
     Thinking,
     ToolCall,
     ToolResult,
@@ -57,7 +59,12 @@ class Agent:
         self.registry = registry or default_registry()
         self.permissions = Permissions(config.mode)  # type: ignore[arg-type]
         self.checkpoints = Checkpointer(workspace.root)
-        self.model = config.model
+        # "auto": the router picks a model at the start of each task; self.model is the last pick.
+        self.auto = config.model == "auto"
+        self.model = DEFAULT_MODEL if self.auto else config.model
+        rcfg = config.router or {}
+        self.router = Router(backend, roles=rcfg.get("roles"), switch_margin=float(rcfg.get("switch_margin", 0.2)),
+                             classifier_model=rcfg.get("model"))
         self.messages: list[dict[str, Any]] = []
         self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0}
         self._model_info: dict[str, dict] = {}
@@ -68,7 +75,10 @@ class Agent:
     # ------------------------------------------------------------ settings
 
     def set_model(self, name: str) -> None:
-        self.model = name
+        """Choose a model, or "auto" to let the router choose for each task."""
+        self.auto = name == "auto"
+        if not self.auto:
+            self.model = name
 
     def set_mode(self, mode: str) -> None:
         self.permissions = Permissions(mode)  # type: ignore[arg-type]
@@ -108,6 +118,12 @@ class Agent:
         self._pending = []
         try:
             try:
+                if self.auto:
+                    running = [m["name"] for m in await self.backend.running_models()]
+                    loaded = self.model if self.model in running else (running[0] if running else None)
+                    decision = await self.router.route(task, loaded, self.model, self.config.num_ctx)
+                    self.model = decision.model
+                    yield Route(decision.model, decision.reason)
                 info = await self.model_info()
                 await self.models.ensure_only(self.model)
             except OllamaError as e:

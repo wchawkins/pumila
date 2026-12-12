@@ -24,7 +24,7 @@ from ..core.tools.checkpoint import CheckpointError
 from .render import AutoDeny, Renderer, StopRun, TerminalApprover
 
 HELP = """[bold]Commands[/]
-  /model [name]   show or switch the model (switching unloads the current one)
+  /model [name]   show or switch the model (switching unloads the current one); /model auto lets the router choose
   /mode [mode]    show or set approvals: read-only | ask | auto-edit | full-auto
   /think          toggle thinking (slower, often better for tricky tasks)
   /undo           restore files to before the agent's last turn
@@ -105,7 +105,8 @@ class Session:
     def banner(self) -> None:
         c = self.console
         cfg = self.agent.config
-        c.print(f"[bold]smolcoder[/] {__version__} [dim]·[/] {escape(self.agent.model)} [dim]·[/] "
+        model = "auto (router picks per task)" if self.agent.auto else self.agent.model
+        c.print(f"[bold]smolcoder[/] {__version__} [dim]·[/] {escape(model)} [dim]·[/] "
                 f"mode: [bold]{self.agent.mode}[/] [dim]·[/] {escape(str(self.workspace.root))}")
         c.print("[dim]Describe a task, or /help. Ctrl+C stops the agent; Ctrl+D quits.[/]")
         for note in cfg.notes:
@@ -116,7 +117,8 @@ class Session:
     async def repl(self) -> int:
         assert self.prompt is not None
         self.banner()
-        self._preload = asyncio.create_task(self._activate(self.agent.model, quiet=True))
+        if not self.agent.auto:    # in auto mode the router keeps whatever is loaded, if it can
+            self._preload = asyncio.create_task(self._activate(self.agent.model, quiet=True))
         while True:
             try:
                 text = (await self.prompt.prompt_async("\n› ")).strip()
@@ -166,9 +168,12 @@ class Session:
                     names = sorted(m["name"] for m in await self.backend.list_models())
                 except (httpx.HTTPError, OllamaError):
                     names = []
-                c.print(f"Current: [bold]{escape(self.agent.model)}[/]")
+                c.print(f"Current: [bold]{'auto, last pick ' if self.agent.auto else ''}{escape(self.agent.model)}[/]")
                 if names:
                     c.print("Installed: " + ", ".join(escape(n) for n in names))
+            elif arg == "auto":
+                self.agent.set_model("auto")
+                c.print("Model: [bold]auto[/] (the router picks a model at the start of each task)")
             elif await self._activate(arg):
                 self.agent.set_model(arg)
                 c.print(f"Model: [bold]{escape(arg)}[/]")

@@ -66,7 +66,8 @@ async function createSession(e) {
   if (!workspace) return;
   $("agent-open-error").textContent = "";
   try {
-    const model = state.models.some((m) => m.name === localStorage.getItem("lastModel")) ? localStorage.getItem("lastModel") : null;
+    const last = localStorage.getItem("agentModel");
+    const model = last === "auto" || state.models.some((m) => m.name === last) ? last : null;
     const s = await api("/api/agent/sessions", { method: "POST", body: { workspace, model, mode: $("agent-open-mode").value } });
     const recent = [workspace, ...JSON.parse(localStorage.getItem("agentRecent") || "[]").filter((p) => p !== workspace)].slice(0, 5);
     localStorage.setItem("agentRecent", JSON.stringify(recent));
@@ -99,8 +100,9 @@ function renderBar() {
   sel.innerHTML = "";
   const names = state.models.map((m) => m.name);
   if (!names.includes(s.model)) names.unshift(s.model);
+  sel.insertAdjacentHTML("beforeend", `<option value="auto">Auto${s.auto ? ` (last: ${esc(s.model)})` : ""}</option>`);
   for (const n of names) sel.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`);
-  sel.value = s.model;
+  sel.value = s.auto ? "auto" : s.model;
   $("agent-mode").value = s.mode;
   $("agent-think").checked = s.think;
   $("agent-undo").disabled = !s.can_undo;
@@ -297,7 +299,8 @@ $("agent-stop").onclick = async () => {
 };
 $("agent-model").onchange = async (e) => {
   await patchSession({ model: e.target.value });
-  localStorage.setItem("lastModel", e.target.value);
+  if (e.target.value === "auto") { localStorage.setItem("agentModel", "auto"); return; }     // the router picks (and loads) a model when a task starts
+  localStorage.setItem("agentModel", e.target.value);
   const st = $("model-status");
   st.textContent = `Loading ${e.target.value}…`;
   try {

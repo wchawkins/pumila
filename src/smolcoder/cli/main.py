@@ -21,7 +21,8 @@ def _agent_options(p: argparse.ArgumentParser, sub: bool = False) -> None:
     # On subcommands, SUPPRESS keeps an option given before the subcommand from being reset to None.
     d = argparse.SUPPRESS if sub else None
     p.add_argument("-C", "--cwd", metavar="DIR", default=d, help="project folder (default: current folder)")
-    p.add_argument("-m", "--model", default=d, help="Ollama model (default from config, else qwen3.5:9b)")
+    p.add_argument("-m", "--model", default=d,
+                   help="Ollama model, or 'auto' to route each task (default from config, else qwen3.5:9b)")
     p.add_argument("--mode", choices=MODES, default=d,
                    help="approvals: read-only | ask (default) | auto-edit | full-auto")
     p.add_argument("--think", action=argparse.BooleanOptionalAction, default=d,

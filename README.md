@@ -11,7 +11,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it. *(planned)*
 - **Prompts measured with evals**, not guesswork. *(planned)*
 
-> **Status: pre-alpha.** The agent works in the terminal and in the web UI. The model router and the eval suite are next. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice. The eval suite is next. See [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -43,7 +43,7 @@ In a session, describe a task. The agent reads and searches the code, proposes e
 
 | Command | |
 |---|---|
-| `/model [name]` | show or switch the model (unloads the current one) |
+| `/model [name]` | show or switch the model (unloads the current one); `/model auto` lets the router choose |
 | `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
 | `/think` | toggle thinking |
 | `/undo` | restore files to before the agent's last turn |
@@ -86,12 +86,19 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s a
 Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux) → the project's `.smolcoder/config.toml` → command-line flags.
 
 ```toml
-model = "qwen3.5:9b"
+model = "qwen3.5:9b"      # or "auto"
 mode = "ask"
 num_ctx = 16384
 max_steps = 30
 test_command = "pytest -q"
+
+[router]                  # only used when model = "auto"
+switch_margin = 0.2       # how much better another model must rank before it's worth a ~5 s swap
+roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per category
+# model = "qwen3.5:0.8b"  # optional tiny classifier (briefly shares memory with the main model)
 ```
+
+**Auto model choice.** With `model = "auto"` (or `--model auto`, `/model auto`, or *Auto* in the web picker), smolcoder picks a model once at the start of each task, never between steps, because only one model fits in memory and swapping costs about 5 s. It tries cheap rules first: an `@model` mention, attached images, and keywords (debug, code edit, explain, plan, quick question). Only if the rules are unsure, and the answer could change the choice, does it ask the model that's already loaded to classify the task, which takes about 1 s. It keeps the loaded model unless another ranks higher by more than `switch_margin`, and it always says why it chose. Categories: `code_edit`, `debug`, `explain`, `plan`, `quick`. A project config can set `model = "auto"`, but only your own config can set `[router]`.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -104,7 +111,7 @@ test_command = "pytest -q"
 1. ~~Package layout, one-model-in-memory manager~~
 2. ~~Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo~~
 3. ~~Agent mode in the web UI, protected by a startup token~~
-4. Model router: Auto or manual choice
+4. ~~Model router: Auto or manual choice~~
 5. Eval suite and tuned system prompts
 6. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension
 
