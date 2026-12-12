@@ -100,6 +100,8 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 
 **Auto model choice.** With `model = "auto"` (or `--model auto`, `/model auto`, or *Auto* in the web picker), smolcoder picks a model once at the start of each task, never between steps, because only one model fits in memory and swapping costs about 5 s. It tries cheap rules first: an `@model` mention, attached images, and keywords (debug, code edit, explain, plan, quick question). Only if the rules are unsure, and the answer could change the choice, does it ask the model that's already loaded to classify the task, which takes about 1 s. It keeps the loaded model unless another ranks higher by more than `switch_margin`, and it always says why it chose. Categories: `code_edit`, `debug`, `explain`, `plan`, `quick`. A project config can set `model = "auto"`, but only your own config can set `[router]`.
 
+> The built-in rankings put `qwen3.5:9b` first for every category, so until you set `roles` (or the eval suite seeds better defaults), Auto keeps whatever model is loaded, or picks `qwen3.5:9b` when nothing suitable is loaded.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |

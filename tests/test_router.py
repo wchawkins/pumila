@@ -70,6 +70,21 @@ async def test_classifier_uses_loaded_model_at_same_num_ctx(backend, mock):
     assert mock.LOADS == []          # no reload, no swap
 
 
+async def test_no_classifier_if_it_would_reload(backend, mock):
+    d = await Router(backend, roles=SPLIT_ROLES).route("Make it nicer", "qwen3.5:9b", "qwen3.5:9b", CTX,
+                                                       loaded_ctx=8192)   # e.g. loaded by the chat tab at 8K
+    assert d.model == "qwen3.5:9b" and "reloading" in d.reason and classifier_calls(mock) == []
+
+
+async def test_dedicated_classifier_uses_small_context(backend, mock):
+    mock.CLASSIFY["category"] = "debug"
+    d = await Router(backend, roles=SPLIT_ROLES, classifier_model="nothink:1b").route(
+        "Make it nicer", "qwen3.5:9b", "qwen3.5:9b", CTX, loaded_ctx=CTX)
+    [call] = classifier_calls(mock)
+    assert call["model"] == "nothink:1b" and call["options"]["num_ctx"] == 2048
+    assert d.category == "debug" and d.model == "qwen3.5:9b"     # gemma ranks first, but within the margin
+
+
 async def test_no_classifier_when_nothing_is_loaded(backend, mock):
     d = await Router(backend, roles=SPLIT_ROLES).route("Make it nicer", None, "qwen3.5:9b", CTX)
     assert d.model == "qwen3.5:9b" and classifier_calls(mock) == []

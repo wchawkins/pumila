@@ -112,6 +112,8 @@ def test_one_run_at_a_time_and_settings(server, mock, proj):
     r = server.patch(f"/api/agent/sessions/{s['id']}", json={"mode": "auto-edit", "model": "gemma4:12b-it-qat",
                                                               "think": True})
     assert r.json()["mode"] == "auto-edit" and r.json()["model"] == "gemma4:12b-it-qat" and r.json()["think"]
+    r = server.patch(f"/api/agent/sessions/{s['id']}", json={"model": "auto"}).json()
+    assert r["auto"] is True and r["model"] == "gemma4:12b-it-qat"     # last concrete pick is kept
     assert server.patch(f"/api/agent/sessions/{s['id']}", json={"mode": "yolo"}).status_code == 400
     assert server.post(f"/api/agent/sessions/{s['id']}/run", json={"task": " "}).status_code == 400
     assert server.post(f"/api/agent/sessions/{s['id']}/approve",

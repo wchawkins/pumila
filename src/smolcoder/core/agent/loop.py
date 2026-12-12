@@ -119,9 +119,11 @@ class Agent:
         try:
             try:
                 if self.auto:
-                    running = [m["name"] for m in await self.backend.running_models()]
-                    loaded = self.model if self.model in running else (running[0] if running else None)
-                    decision = await self.router.route(task, loaded, self.model, self.config.num_ctx)
+                    running = {m["name"]: m for m in await self.backend.running_models()}
+                    loaded = self.model if self.model in running else next(iter(running), None)
+                    loaded_ctx = running[loaded].get("context_length") if loaded else None
+                    decision = await self.router.route(task, loaded, self.model, self.config.num_ctx,
+                                                       loaded_ctx=loaded_ctx)
                     self.model = decision.model
                     yield Route(decision.model, decision.reason)
                 info = await self.model_info()

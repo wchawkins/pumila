@@ -104,7 +104,8 @@ class Router:
         return max(candidates, key=lambda n: (self._score(category, n), n == loaded, n == fallback))
 
     async def route(self, task: str, loaded: str | None, fallback: str, num_ctx: int,
-                    has_images: bool = False) -> RouteDecision:
+                    has_images: bool = False, loaded_ctx: int | None = None) -> RouteDecision:
+        """`loaded`/`loaded_ctx`: the model in memory and the context size it was loaded with (from /api/ps)."""
         candidates = await self._candidates()
         if not candidates:
             return RouteDecision(fallback, "unknown", "no installed model supports tools; using the configured model")
@@ -125,13 +126,17 @@ class Router:
         category, why = rule_category(task)
         if category is None:
             winners = {self._pick(c, candidates, loaded, fallback) for c in CATEGORIES}
-            clf = self.classifier_model or (loaded if loaded in candidates else None)
+            # Classify only with a model that's already loaded at the agent's num_ctx (anything else reloads it),
+            # or with the optional tiny router.model at a small context, so it squeezes in beside the main model.
+            usable = loaded in candidates and loaded_ctx in (None, num_ctx)
+            clf = self.classifier_model or (loaded if usable else None)
             if len(winners) == 1:
                 category, why = "code_edit", "the same model ranks best for every kind of task"
             elif clf is None:
-                category, why = "code_edit", "unsure, and no model is loaded to classify it; assuming a code edit"
+                blocker = "classifying would mean reloading a model" if loaded else "no model is loaded to classify it"
+                category, why = "code_edit", f"unsure, and {blocker}; assuming a code edit"
             else:
-                category = await self._classify(task, clf, num_ctx)
+                category = await self._classify(task, clf, num_ctx if clf == loaded else 2048)
                 why = (f"{clf} classified it as {category.replace('_', ' ')}" if category
                        else "unsure; assuming a code edit")
                 category = category or "code_edit"
