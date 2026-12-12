@@ -47,6 +47,12 @@ Approver = Callable[[ApprovalRequest], Awaitable[Decision]]
 
 MAX_INVALID_STREAK = 3   # consecutive steps with only invalid calls before giving up
 
+# Ollama's message when a model's tool call isn't valid JSON (e.g. 'invalid arguments in call to tool
+# "list_dir": invalid character ...; repair failed to produce valid JSON arguments'). That's a model
+# mistake to retry, like any other invalid call, not a reason to end the run.
+_TOOL_PARSE_ERROR = re.compile(r"invalid arguments in call to tool|failed to parse (json|tool)|"
+                               r"repair failed to produce valid json", re.IGNORECASE)
+
 
 class Agent:
     def __init__(self, backend: OllamaBackend, models: ModelManager, workspace: Workspace,
@@ -192,6 +198,20 @@ class Agent:
                         self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
                         self.stats["prompt_eval_count"] += chunk.get("prompt_eval_count") or 0
                         self.stats["prompt_eval_seconds"] += (chunk.get("prompt_eval_duration") or 0) / 1e9
+                if error and _TOOL_PARSE_ERROR.search(str(error)):
+                    self.stats["invalid_calls"] += 1
+                    invalid_streak += 1
+                    if invalid_streak >= MAX_INVALID_STREAK:
+                        yield Error(f"{self.model} kept making tool calls that aren't valid JSON. "
+                                    "Try rephrasing the task, or use a larger model.")
+                        yield Done("error", steps, dict(self.stats))
+                        return
+                    yield Notice("The model's tool call wasn't valid JSON; asking it to try again.")
+                    self.messages.append({"role": "assistant", "content": "".join(content)})
+                    self.messages.append({"role": "user", "content": (
+                        f"Your last tool call could not be parsed ({error}). Call the tool again, "
+                        "with the arguments as a valid JSON object.")})
+                    continue
                 if error:
                     yield Error(str(error))
                     yield Done("error", steps, dict(self.stats))

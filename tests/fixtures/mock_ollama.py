@@ -136,6 +136,9 @@ async def chat(req: Request):
                               "done": False}) + "\n"
         for part in turn:
             await asyncio.sleep(0)
+            if "error" in part:            # Ollama reports some failures mid-stream, e.g. unparseable tool calls
+                yield json.dumps({"error": part["error"]}) + "\n"
+                return
             yield json.dumps({"message": {"role": "assistant", "content": "", **part}, "done": False}) + "\n"
         yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True,
                           "eval_count": 3, "eval_duration": 100_000_000, "total_duration": 1}) + "\n"

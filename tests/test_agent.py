@@ -221,3 +221,31 @@ async def test_approval_request_is_shown_before_waiting(mock_ollama_host, mock, 
     async for ev in make_agent(mock_ollama_host, proj, approver=approve).run("t"):
         seen.append(ev.type)
     assert (proj / "x.py").exists()
+
+
+PARSE_ERROR = ('invalid arguments in call to tool "list_dir": invalid character \'p\' looking for beginning '
+               "of object key string\nrepair failed to produce valid JSON arguments")
+
+
+async def test_unparseable_tool_call_is_retried(mock_ollama_host, mock, proj):
+    """Seen in the evals: Ollama rejects a tool call whose arguments aren't JSON. The model should retry."""
+    mock.SCRIPT[:] = [[{"error": PARSE_ERROR}], tc("list_dir", path="."), say("Done.")]
+    agent = make_agent(mock_ollama_host, proj, mode="read-only")
+    events = await collect(agent, "list the files")
+    assert types(events) == ["notice", "tool_call", "tool_result", "content", "done"]
+    assert events[-1].reason == "complete" and agent.stats["invalid_calls"] == 1
+    retry_prompt = mock.REQUESTS[1]["messages"][-1]
+    assert retry_prompt["role"] == "user" and "could not be parsed" in retry_prompt["content"]
+
+
+async def test_repeated_unparseable_tool_calls_stop_the_run(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [[{"error": PARSE_ERROR}]] * 3
+    agent = make_agent(mock_ollama_host, proj, mode="read-only")
+    events = await collect(agent, "list the files")
+    assert types(events) == ["notice", "notice", "error", "done"] and events[-1].reason == "error"
+
+
+async def test_other_stream_errors_still_end_the_run(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [[{"error": "model runner has unexpectedly stopped"}]]
+    events = await collect(make_agent(mock_ollama_host, proj, mode="read-only"), "list the files")
+    assert types(events) == ["error", "done"] and "unexpectedly stopped" in events[0].message
