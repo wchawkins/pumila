@@ -39,6 +39,8 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
   - `smolcoder run` exits with 3, not 0, when actions were declined because no one could approve them.
   - Approvals are a question with a short menu ("Run this command?" Yes / Yes, and don't ask again for commands this session / No, and tell it what to do instead / Stop the task), answered with the arrow keys, a number, or y, a, n and s. Once answered, it shrinks to one line ("Run this command? Yes"). The summary line shows the elapsed time.
   - Typing `/` suggests the commands, with a short description each, and then their options.
+  - Each action is one line in plain words once it's done ("Read app.py (40 lines)", "Searched for "timeout": 3 matches in 2 files", "Ran pytest -q: 3 passed in 0.02s"), instead of the tool's name and arguments followed by its raw output.
+  - A finished task ends with "✓ Done in 12 s". A reply that ends with a question has no closing line, since it's waiting for you. Steps, tokens and speed moved to the new `/stats`.
   - While smolcoder works, a spinner says what it's doing ("Thinking", "Running pytest -q") and, after a few seconds, for how long.
   - `/context` breaks the context window down by category and lists the largest items, instead of one total.
   - New `/compact [focus]` summarises the conversation on demand, and `/init` drafts an `AGENTS.md` from the project's files.

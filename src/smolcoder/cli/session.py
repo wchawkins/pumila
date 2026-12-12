@@ -38,6 +38,7 @@ COMMANDS = {
     "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
     "/undo": ("", "restore files to before the agent's last turn"),
     "/context": ("", "show what fills the context window"),
+    "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
     "/compact": ("[focus]", "summarise the conversation so far to free space"),
     "/clear": ("", "start a new conversation (keeps undo history)"),
     "/init": ("", "draft an AGENTS.md with this project's commands and layout"),
@@ -296,6 +297,8 @@ class Session:
                         if changed else "Nothing had changed since that checkpoint.")
             except CheckpointError as e:
                 c.print(f"[yellow]{escape(str(e))}[/]")
+        elif cmd == "/stats":
+            render_stats(c, self.renderer.last_stats)
         elif cmd == "/context":
             render_context(c, await self.agent.context_report())
         elif cmd == "/compact":
@@ -425,3 +428,30 @@ def render_context(c: Console, rep: ContextReport) -> None:
             c.print(f"  {n:>6,}  {escape(label)}")
     c.print("[dim]When free space runs out, smolcoder trims old tool output, then summarises older steps. "
             "/compact does that now; /clear starts over. Counts are estimates (about 3.5 characters a token).[/]")
+
+
+_ENDINGS = {"complete": "finished", "step_limit": "hit the step limit", "stopped": "stopped by you",
+            "error": "stopped on an error", "denied": "stopped: approvals needed"}
+
+
+def render_stats(c: Console, st: dict | None) -> None:
+    """The numbers the summary line used to carry, on request."""
+    if not st:
+        c.print("No task yet in this session.")
+        return
+    secs = st.get("seconds")
+    took = f", {secs:.0f} s" if secs is not None else ""
+    c.print(f"[bold]Last task[/]: {_ENDINGS.get(st.get('reason'), st.get('reason'))}{took}, "
+            f"{st.get('steps', 0)} model step{'s' if st.get('steps') != 1 else ''}")
+    out, out_s = st.get("eval_count", 0), st.get("eval_seconds", 0)
+    read, read_s = st.get("prompt_eval_count", 0), st.get("prompt_eval_seconds", 0)
+    if out:
+        speed = f" at {out / out_s:.0f} tokens/s" if out_s else ""
+        c.print(f"  Wrote {out:,} tokens{speed}")
+    if read:
+        c.print(f"  Read {read:,} prompt tokens" + (f" in {read_s:.0f} s" if read_s else ""))
+    hiccups = [f"{st[k]} {label}" for k, label in (("invalid_calls", "malformed tool calls"),
+               ("text_calls", "tool calls written as text"), ("loops", "repeating replies cut off"),
+               ("repeats", "repeated calls flagged")) if st.get(k)]
+    if hiccups:
+        c.print("  [dim]" + ", ".join(hiccups) + "[/]")

@@ -231,3 +231,13 @@ async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, t
     await session.command("/init")
     assert not outside.exists()
     assert "AGENTS.md already exists" in output(session)
+
+
+async def test_stats_show_the_last_tasks_numbers(session, mock):
+    await session.command("/stats")
+    assert "No task yet" in output(session)
+    mock.SCRIPT[:] = [tc("read_file", path="a.txt"), [{"content": "It says v1."}]]
+    await session.run_task("What is in a.txt?")
+    await session.command("/stats")
+    out = output(session)
+    assert "Last task: finished" in out and "2 model steps" in out

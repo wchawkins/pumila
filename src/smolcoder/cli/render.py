@@ -1,7 +1,6 @@
 """Terminal rendering of agent events, and the terminal approval prompt."""
 from __future__ import annotations
 
-import json
 import re
 import time
 from typing import ClassVar
@@ -30,18 +29,82 @@ class StopRun(Exception):  # noqa: N818 - it's a control-flow signal, not an err
     """The user chose to stop the current run (Ctrl+C or 's' at an approval prompt)."""
 
 
-def _short_args(name: str, args: dict) -> str:
-    if name == "run_command":
-        return args.get("command", "")
-    if name in ("edit_file", "write_file", "read_file"):
-        extra = ""
-        if name == "read_file" and args.get("start_line"):
-            extra = f" :{args.get('start_line')}-{args.get('end_line', '')}"
-        return f"{args.get('path', '')}{extra}"
+def _shorten(text: str, n: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}{'es' if word.endswith(('ch', 's', 'sh', 'x')) else 's'}"
+
+
+_READ_HEADER = re.compile(r".* \(lines (\d+)-(\d+) of (\d+)\)$")
+
+
+def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, str]:
+    """A finished tool call as one line in plain words, and its style. The output is written for the model
+    ("Use list_dir or search to find the file."), so only facts are taken from it."""
+    lines = output.splitlines() or [""]
+    first = lines[0]
+    path = str(args.get("path") or "")
+    malformed = (first.startswith(("Unknown tool", "Arguments for ")) or "isn't allowed in" in first
+                 or (first.startswith("Invalid ") and " takes: " in first))      # see Tool.validate
+    if malformed:
+        return "The model made a malformed request and was asked to try again", "dim"
+    if name == "read_file":
+        if not ok:
+            why = " (not found)" if "does not exist" in first else " (it's a folder)" if "directory" in first else ""
+            return f"Couldn't read {path}{why}", "yellow"
+        if first.endswith("is empty."):
+            return f"Read {path} (empty)", "dim"
+        m = _READ_HEADER.match(first)
+        if m:
+            a, b, total = (int(x) for x in m.groups())
+            whole = a == 1 and b == total
+            return (f"Read {path} ({_plural(total, 'line')})" if whole
+                    else f"Read lines {a}–{b} of {path} ({total} in all)"), "dim"
+        return f"Read {path}", "dim"
+    if name == "list_dir":
+        where = "the project folder" if path in ("", ".", "./") else f"{path.rstrip('/')}/"
+        if not ok:
+            return f"Couldn't look in {where}", "yellow"
+        m = re.search(r"\((\d+) files?\)", first)
+        return f"Looked in {where}" + (f" ({_plural(int(m.group(1)), 'file')})" if m else ""), "dim"
     if name == "search":
-        return f"/{args.get('pattern', '')}/" + (f" in {args['path']}" if args.get("path") else "")
-    text = json.dumps(args, ensure_ascii=False)
-    return text if len(text) < 100 else text[:97] + "..."
+        what = f'"{_shorten(str(args.get("pattern", "")), 40)}"' + (f" in {path}" if path else "")
+        if not ok:
+            return f"Searched for {what}, but the pattern was invalid", "yellow"
+        if first.startswith("No matches"):
+            return f"Searched for {what}: nothing found", "dim"
+        hits = [ln for ln in lines if ln and not ln.startswith("[")]
+        files = {ln.split(":", 1)[0] for ln in hits}
+        more = " or more" if any(ln.startswith("[more matches") for ln in lines) else ""
+        return f"Searched for {what}: {_plural(len(hits), 'match')}{more} in {_plural(len(files), 'file')}", "dim"
+    if name == "repo_map":
+        return ("Mapped the code" + (f" in {path}" if path not in ("", ".") else "")) if ok \
+            else "Couldn't map the code", "dim" if ok else "yellow"
+    if name == "edit_file":
+        if not ok:
+            return f"An edit to {path} didn't match the file, so it wasn't made", "yellow"
+        loose = " (the text matched only loosely, so check the change)" if "matched loosely" in first else ""
+        return f"Edited {path}{loose}", "dim"
+    if name == "write_file":
+        if not ok:
+            return f"Couldn't write {path}", "yellow"
+        return first.rstrip(".").replace("Overwrote", "Rewrote"), "dim"
+    if name == "run_command":
+        cmd = _shorten(str(args.get("command", "")), 60)
+        if first.startswith("Timed out"):
+            return f"Ran {cmd}, but it took too long and was stopped", "yellow"
+        m = re.match(r"exit code (-?\d+)", first)
+        if not m:
+            return f"Couldn't run {cmd}" + (f": {_shorten(first, 60)}" if first else ""), "yellow"
+        rest = [ln for ln in lines[1:] if ln.strip() and not ln.startswith(("[... ", "[You have made"))]
+        last = f": {_shorten(rest[-1], 70)}" if rest else ""
+        if ok:
+            return f"Ran {cmd}{last}", "dim"
+        return f"Ran {cmd}, which failed (exit code {m.group(1)}){last}", "yellow"
+    return f"Used {name}" + ("" if ok else f": {_shorten(first, 70)}"), "dim" if ok else "yellow"
 
 
 class _LeftHeading(Heading):
@@ -160,11 +223,15 @@ class Renderer:
         self._shown: set[str] = set()          # calls whose diff was shown in an approval panel
         self._declined: set[str] = set()       # calls the user said no to in the menu
         self._before: dict[str, tuple[str, str]] = {}   # write_file call id -> (path, text before)
+        self._calls: dict[str, tuple[str, dict]] = {}    # call id -> (tool, args), for the result's line
+        self._reply = ""                      # the model's text since its last tool call
         self._started: float | None = None
+        self.last_stats: dict | None = None   # numbers for the last task, shown by /stats
 
     def start(self) -> None:
         """Call when a task starts, so the summary line can show the elapsed time."""
         self._started = time.monotonic()
+        self._reply = ""
         self.working("Thinking")
 
     def working(self, label: str) -> None:
@@ -253,6 +320,7 @@ class Renderer:
                 self._stream = "thinking"
             c.print(escape(ev.text), style="dim italic", end="")
         elif t == "content":
+            self._reply += ev.text
             if self._stream != "content":
                 self._end_stream()
                 self._stream = "content"
@@ -264,26 +332,26 @@ class Renderer:
                 self.idle()
                 c.print(escape(ev.text), end="")
         elif t == "tool_call":
-            self._end_stream()
-            c.print(f"[bold cyan]●[/] [cyan]{ev.name}[/] {escape(_short_args(ev.name, ev.args))}")
+            self._end_stream()                # what it's doing shows in the spinner; the line comes with the result
+            self._reply = ""
+            self._calls[ev.id] = (ev.name, ev.args)
             if ev.name == "write_file":
                 self._snapshot(ev.id, ev.args)
             self.working(working_label(ev.name, ev.args))
         elif t == "tool_result":
-            lines = ev.output.splitlines() or [""]
+            self._end_stream()
+            name, args = self._calls.pop(ev.id, (ev.name, {}))
             diff = self._result_diff(ev)
             if ev.id in self._declined:       # the menu already recorded the answer; the model's note isn't for you
                 self._declined.discard(ev.id)
                 self._before.pop(ev.id, None)
-                c.print("  [dim]⎿ Skipped[/]")
-            elif diff:
-                self._diff_panel(lines[0], diff, border="green")
+                c.print("  [dim]Skipped[/]")
             else:
-                first = escape(lines[0][:160])
-                n = len(lines) - 1
-                more = f" [dim]({n} more line{'s' if n != 1 else ''})[/]" if n else ""
-                style = "dim" if ev.ok else "red"
-                c.print(f"  [dim]⎿[/] [{style}]{first}[/]{more}")
+                line, style = activity_line(name, args, ev.ok, ev.output)
+                if diff:                      # a change made without asking: show what changed
+                    self._diff_panel(line, diff, border="green")
+                else:
+                    c.print(f"  [{style}]{escape(line)}[/]")
                 self._before.pop(ev.id, None)
             self.working("Thinking")
         elif t == "approval_request":
@@ -296,27 +364,29 @@ class Renderer:
             c.print(f"[yellow]› {escape(ev.text)}[/]")
         elif t == "route":
             self._end_stream()
-            c.print(f"[magenta]→ {escape(ev.model)}[/] [dim]{escape(ev.reason)}[/]")
+            c.print(f"[dim]Using [magenta]{escape(ev.model)}[/magenta] ({escape(ev.reason)})[/]")
         elif t == "error":
             self._end_stream()
             c.print(f"[bold red]✗ {escape(ev.message)}[/]")
         elif t == "done":
             self._end_stream()
             self.idle()
-            s = ev.stats or {}
-            label = {"complete": "[green]✓ done[/]", "step_limit": "[yellow]■ step limit[/]",
-                     "stopped": "[yellow]■ stopped[/]", "error": "[red]■ stopped on error[/]",
-                     "denied": "[yellow]■ stopped[/]"}.get(ev.reason, ev.reason)
-            parts = []
-            if self._started is not None:
-                parts.append(_elapsed(time.monotonic() - self._started))
-                self._started = None
-            if ev.steps:
-                parts.append(f"{ev.steps} step{'s' if ev.steps != 1 else ''}")
-                parts.append(f"{s.get('eval_count', 0):,} tokens")
-                if s.get("eval_seconds"):
-                    parts.append(f"{s['eval_count'] / s['eval_seconds']:.0f} tok/s")
-            c.print(label + (f" [dim]· {' · '.join(parts)}[/]" if parts else ""))
+            elapsed = time.monotonic() - self._started if self._started is not None else None
+            self._started = None
+            self.last_stats = {"reason": ev.reason, "steps": ev.steps, "seconds": elapsed, **(ev.stats or {})}
+            took = f" in {_elapsed(elapsed)}" if elapsed is not None else ""
+            asked = self._reply.strip().endswith("?")
+            if ev.reason == "complete":
+                if not asked:                 # a question waits for your answer: no "done" after it
+                    c.print(f"[green]✓[/] [dim]Done{took}[/]")
+            elif ev.reason == "step_limit":
+                c.print(f"[yellow]Stopped after {_plural(ev.steps, 'step')} without finishing.[/] "
+                        '[dim]Say "continue" to let it keep going.[/]')
+            elif ev.reason == "denied":
+                c.print("[yellow]Stopped: some actions needed approval, and there was no one to ask.[/]")
+            elif ev.reason == "stopped":
+                c.print("[yellow]Stopped.[/]")
+            # "error": the error itself was just printed; nothing to add
 
     def declined(self, call_id: str) -> None:
         """The user said no in the menu: show a short line instead of the note sent to the model."""
@@ -329,7 +399,8 @@ class Renderer:
             preview = "\n".join(lines[:PREVIEW_MAX_LINES]) + f"\n… {len(lines) - PREVIEW_MAX_LINES} more lines"
         body = Syntax(preview, "diff" if req.name != "run_command" else "bash", theme="ansi_dark",
                       word_wrap=True) if preview else ""
-        self.console.print(Panel(body, title=f"[bold]{escape(req.summary)}[/]", title_align="left",
+        title = "Command" if req.name == "run_command" else req.summary   # the body already shows the command
+        self.console.print(Panel(body, title=f"[bold]{escape(title)}[/]", title_align="left",
                                  border_style="yellow"))
 
 

@@ -57,18 +57,71 @@ def test_plain_text_when_output_is_piped():
     assert "Added **farewell()**." in out
 
 
-def test_summary_line():
-    r_out = render(ToolCall("call_1", "list_dir", {}), Done("complete", 1, {"eval_count": 1200}))
-    assert "1 step ·" in r_out and "1,200 tokens" in r_out
-    assert "0 steps" not in render(Done("error"))
-
-
-def test_summary_line_shows_elapsed_time():
+def test_done_line_is_short_and_keeps_numbers_for_stats():
     console = Console(file=io.StringIO(), width=100, highlight=False)
     r = Renderer(console)
     r.start()
-    r.event(Done("complete", 2, {}))
-    assert "✓ done · 0 s · 2 steps" in console.file.getvalue()
+    r.event(Done("complete", 2, {"eval_count": 1200}))
+    out = console.file.getvalue()
+    assert "✓ Done in 0 s" in out and "tokens" not in out and "steps" not in out
+    assert r.last_stats["eval_count"] == 1200 and r.last_stats["steps"] == 2
+
+
+def test_no_done_line_after_a_question():
+    out = render(Content("I found two timeouts. Which one should I raise?"), Done("complete", 1))
+    assert "Done" not in out
+
+
+def test_step_limit_says_how_to_continue():
+    out = render(Done("step_limit", 30))
+    assert "Stopped after 30 steps without finishing" in out and '"continue"' in out
+
+
+def test_tool_calls_show_as_one_plain_line():
+    out = render(ToolCall("c1", "read_file", {"path": "app.py"}),
+                 ToolResult("c1", "read_file", True, "app.py (lines 1-2 of 2)\n    1| a\n    2| b"),
+                 Done("complete", 1))
+    assert "Read app.py (2 lines)" in out
+    assert "read_file" not in out and "⎿" not in out and "●" not in out
+
+
+ACTIVITY = [
+    ("read_file", {"path": "a.py"}, True, "a.py (lines 1-250 of 360)\n...",
+     "Read lines 1–250 of a.py (360 in all)"),
+    ("read_file", {"path": "x.py"}, False, "x.py does not exist. Use list_dir or search.",
+     "Couldn't read x.py (not found)"),
+    ("list_dir", {}, True, "./ (1 files)\napp.py", "Looked in the project folder (1 file)"),
+    ("search", {"pattern": "timeout"}, True, "a.py:1: x\na.py:5: y\nb.py:2: z",
+     'Searched for "timeout": 3 matches in 2 files'),
+    ("search", {"pattern": "nope"}, True, "No matches for /nope/.", 'Searched for "nope": nothing found'),
+    ("edit_file", {"path": "a.py"}, True, "Edited a.py.\n--- a/a.py", "Edited a.py"),
+    ("edit_file", {"path": "a.py"}, False, "old_text not found",
+     "An edit to a.py didn't match the file, so it wasn't made"),
+    ("write_file", {"path": "n.md"}, True, "Created n.md (3 lines).", "Created n.md (3 lines)"),
+    ("run_command", {"command": "pytest -q"}, True, "exit code 0\n...\n3 passed in 0.02s",
+     "Ran pytest -q: 3 passed in 0.02s"),
+    ("run_command", {"command": "pytest -q"}, False, "exit code 1\n1 failed, 2 passed",
+     "Ran pytest -q, which failed (exit code 1): 1 failed, 2 passed"),
+    ("run_command", {"command": "sleep 999"}, False, "Timed out after 120s and was stopped.\n",
+     "Ran sleep 999, but it took too long and was stopped"),
+    ("edit_file", {}, False, "Invalid arguments: 'path' is a required property. edit_file takes: path* (* = required).",
+     "The model made a malformed request and was asked to try again"),
+    ("search", {"pattern": "("}, False, "Invalid regex: missing ). Escape special characters like ( ) [ ] . *",
+     'Searched for "(", but the pattern was invalid'),
+]
+
+
+def test_a_malformed_call_from_the_real_validator_is_recognised():
+    from smolcoder.cli.render import activity_line
+    from smolcoder.core.tools import default_registry
+    problem = default_registry().get("edit_file").validate({})
+    assert activity_line("edit_file", {}, False, problem)[0].startswith("The model made a malformed request")
+
+
+@pytest.mark.parametrize("name,args,ok,output,expected", ACTIVITY)
+def test_activity_lines(name, args, ok, output, expected):
+    from smolcoder.cli.render import activity_line
+    assert activity_line(name, args, ok, output)[0] == expected
 
 
 class FakeApprover(TerminalApprover):

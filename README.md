@@ -52,6 +52,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
 | `/think` | toggle thinking |
 | `/undo` | restore files to before the agent's last turn |
+| `/stats` | numbers for the last task: time, steps, tokens and speed |
 | `/context` | what fills the context window: instructions, project file, tool definitions, messages, tool results, and the largest single items |
 | `/compact [focus]` | summarise the conversation now to free space, optionally saying what to keep (`/compact keep the failing test names`) |
 | `/init` | draft an `AGENTS.md` for the project: commands and layout from your files, a short overview from the model; you see it before it's written |
