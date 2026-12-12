@@ -48,8 +48,8 @@ COMMANDS = {
 HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
     escape(f"  {name + (' ' + args if args else ''):<16}{desc}") for name, (args, desc) in COMMANDS.items()) + """
 [bold]Approvals[/]
-  y yes · n no · a always (that tool, rest of the session) · s stop
-  or type a reason to decline, and the model gets it as feedback
+  Choose with ↑↓ and Enter, or press 1–4 (y, a, n and s work too).
+  "No" lets you tell the model what to do instead.
 While the agent works, Ctrl+C stops it."""
 
 
@@ -115,6 +115,8 @@ class Session:
         decision = await self.approver(req)
         if decision.allow:                    # the tool runs next: show the spinner again
             self.renderer.working(working_label(req.name, req.args))
+        elif isinstance(self.approver, TerminalApprover):     # AutoDeny's reason should still show
+            self.renderer.declined(req.id)
         return decision
 
     @property

@@ -3,9 +3,17 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from rich.console import Console
 
-from smolcoder.cli.render import MarkdownBlocks, Renderer, TerminalApprover, Working, working_label
+from smolcoder.cli.render import (
+    MarkdownBlocks,
+    Renderer,
+    StopRun,
+    TerminalApprover,
+    Working,
+    working_label,
+)
 from smolcoder.core.agent.events import ApprovalRequest, Content, Done, ToolCall, ToolResult
 
 
@@ -63,20 +71,71 @@ def test_summary_line_shows_elapsed_time():
     assert "✓ done · 0 s · 2 steps" in console.file.getvalue()
 
 
-class FakePrompt:
-    def __init__(self, answer):
-        self.answer, self.asked = answer, []
+class FakeApprover(TerminalApprover):
+    """The real approver with the menu and the follow-up question scripted."""
 
-    async def prompt_async(self, message):
-        self.asked.append(message)
-        return self.answer
+    def __init__(self, pick, feedback=""):
+        self.pick, self.feedback, self.shown, self.echoed = pick, feedback, [], []
+
+    async def _choose(self, question, options):
+        self.shown.append((question, options))
+        return self.pick
+
+    def _echo(self, question, answer):
+        self.echoed.append(f"{question} {answer}")
+
+    @property
+    def session(self):
+        outer = self
+
+        class Prompt:
+            async def prompt_async(self, message):
+                return outer.feedback
+        return Prompt()
 
 
-async def test_always_says_what_it_covers():
-    prompt = FakePrompt("a")
-    decision = await TerminalApprover(prompt)(ApprovalRequest("call_1", "run_command", {"command": "ls"}, "Run: ls"))
+RUN_LS = ApprovalRequest("call_1", "run_command", {"command": "ls"}, "Run: ls")
+
+
+async def test_approval_reads_like_a_question():
+    a = FakeApprover("always")
+    decision = await a(RUN_LS)
     assert decision.allow and decision.always
-    assert "[a]lways (every command, this session)" in prompt.asked[0]
+    question, options = a.shown[0]
+    assert question == "Run this command?"
+    assert [label for _, label in options] == ["Yes", "Yes, and don't ask again for commands this session",
+                                                "No, and tell it what to do instead", "Stop the task"]
+    assert a.echoed == ["Run this command? Yes, and don't ask again"]
+    edit = ApprovalRequest("call_2", "edit_file", {"path": "app.py"}, "Edit app.py")
+    b = FakeApprover("yes")
+    await b(edit)
+    assert b.shown[0][0] == "Make this change to app.py?" and "for edits" in b.shown[0][1][1][1]
+
+
+async def test_no_asks_what_to_do_instead():
+    decision = await FakeApprover("no", feedback="use pytest -x instead")(RUN_LS)
+    assert not decision.allow and decision.feedback == "use pytest -x instead"
+    decision = await FakeApprover("no")(RUN_LS)
+    assert not decision.allow and decision.feedback == ""
+
+
+async def test_stop_ends_the_run():
+    with pytest.raises(StopRun):
+        await FakeApprover("stop")(RUN_LS)
+
+
+@pytest.mark.parametrize("keys,expected", [("1", "yes"), ("2", "always"), ("a", "always"), ("n", "no"),
+                                           ("s", "stop"), ("\r", "yes"), ("\x1b[B\x1b[B\r", "no"),
+                                           ("\x1b[A\r", "stop")])
+async def test_menu_keys(keys, expected):
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+
+    from smolcoder.cli.render import approval_options, choose
+    with create_pipe_input() as inp:
+        inp.send_text(keys)
+        assert await choose("Run this command?", approval_options(RUN_LS), tty_in=inp,
+                            tty_out=DummyOutput()) == expected
 
 
 def test_one_blank_line_between_blocks():
@@ -123,3 +182,12 @@ def test_no_spinner_when_output_is_piped():
     r = Renderer(Console(file=io.StringIO(), width=100))
     r.start()
     assert r._live is None
+
+
+def test_a_declined_call_shows_a_short_line():
+    console = Console(file=io.StringIO(), width=100)
+    r = Renderer(console)
+    r.declined("call_1")
+    r.event(ToolResult("call_1", "run_command", False, "The user declined this run_command call."))
+    out = console.file.getvalue()
+    assert "Skipped" in out and "declined" not in out

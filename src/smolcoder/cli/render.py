@@ -158,6 +158,7 @@ class Renderer:
         self._md = MarkdownBlocks()
         self._md_blocks = 0
         self._shown: set[str] = set()          # calls whose diff was shown in an approval panel
+        self._declined: set[str] = set()       # calls the user said no to in the menu
         self._before: dict[str, tuple[str, str]] = {}   # write_file call id -> (path, text before)
         self._started: float | None = None
 
@@ -271,7 +272,11 @@ class Renderer:
         elif t == "tool_result":
             lines = ev.output.splitlines() or [""]
             diff = self._result_diff(ev)
-            if diff:
+            if ev.id in self._declined:       # the menu already recorded the answer; the model's note isn't for you
+                self._declined.discard(ev.id)
+                self._before.pop(ev.id, None)
+                c.print("  [dim]⎿ Skipped[/]")
+            elif diff:
                 self._diff_panel(lines[0], diff, border="green")
             else:
                 first = escape(lines[0][:160])
@@ -313,6 +318,10 @@ class Renderer:
                     parts.append(f"{s['eval_count'] / s['eval_seconds']:.0f} tok/s")
             c.print(label + (f" [dim]· {' · '.join(parts)}[/]" if parts else ""))
 
+    def declined(self, call_id: str) -> None:
+        """The user said no in the menu: show a short line instead of the note sent to the model."""
+        self._declined.add(call_id)
+
     def approval_panel(self, req: ApprovalRequest) -> None:
         preview = req.preview or ""
         lines = preview.splitlines()
@@ -324,37 +333,110 @@ class Renderer:
                                  border_style="yellow"))
 
 
-# What "always" covers: every later call of that tool in this session, not just this one.
-_ALWAYS = {"run_command": "every command", "edit_file": "every edit", "write_file": "every file write"}
+# What "don't ask again" covers: every later call of that tool in this session, not just this one.
+_ALWAYS = {"run_command": "commands", "edit_file": "edits", "write_file": "file writes"}
+
+
+def approval_question(req: ApprovalRequest) -> str:
+    path = req.args.get("path", "")
+    return {"run_command": "Run this command?", "edit_file": f"Make this change to {path}?",
+            "write_file": f"Write {path}?"}.get(req.name, f"Allow {req.name}?")
+
+
+def approval_options(req: ApprovalRequest) -> list[tuple[str, str]]:
+    kind = _ALWAYS.get(req.name, f"{req.name} calls")
+    return [("yes", "Yes"), ("always", f"Yes, and don't ask again for {kind} this session"),
+            ("no", "No, and tell it what to do instead"), ("stop", "Stop the task")]
+
+
+async def choose(question: str, options: list[tuple[str, str]], *, tty_in=None, tty_out=None) -> str:
+    """A small menu: arrows and Enter, a number, or the first letter of y(es), a(lways), n(o), s(top).
+    It erases itself when done, so the caller can leave a one-line record of the answer."""
+    from prompt_toolkit.application import Application
+    from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.layout import FormattedTextControl, Layout, Window
+
+    sel = [0]
+
+    def text():
+        out = [("bold", f"{question}\n")]
+        for i, (_, label) in enumerate(options):
+            here = i == sel[0]
+            out.append(("fg:ansicyan bold" if here else "", f" {'›' if here else ' '} {i + 1}. {label}\n"))
+        out.append(("fg:ansibrightblack", "   ↑↓ and Enter, or press a number"))
+        return out
+
+    kb = KeyBindings()
+
+    def pick(value):
+        return lambda event: event.app.exit(result=value)
+
+    for i, (value, _) in enumerate(options):
+        kb.add(str(i + 1), eager=True)(pick(value))
+    for key, value in (("y", "yes"), ("a", "always"), ("n", "no"), ("s", "stop")):
+        if any(v == value for v, _ in options):
+            kb.add(key, eager=True)(pick(value))
+
+    @kb.add("up")
+    def _up(event):
+        sel[0] = (sel[0] - 1) % len(options)
+
+    @kb.add("down")
+    def _down(event):
+        sel[0] = (sel[0] + 1) % len(options)
+
+    @kb.add("enter", eager=True)
+    def _enter(event):
+        event.app.exit(result=options[sel[0]][0])
+
+    @kb.add("c-c", eager=True)
+    def _interrupt(event):
+        event.app.exit(exception=KeyboardInterrupt())
+
+    @kb.add("c-d", eager=True)
+    def _eof(event):
+        event.app.exit(exception=EOFError())
+
+    app = Application(layout=Layout(Window(FormattedTextControl(text, show_cursor=False), dont_extend_height=True)),
+                      key_bindings=kb, full_screen=False, erase_when_done=True, input=tty_in, output=tty_out)
+    return await app.run_async()
 
 
 class TerminalApprover:
-    """Asks in the terminal: y = yes, n = no, a = always (this tool, this session), s = stop;
-    other text = deny with feedback."""
+    """Asks with a short menu ("Run this command?" Yes / Yes, and don't ask again / No, and say what to do
+    instead / Stop). Choosing No asks what to do instead; the answer goes to the model as feedback."""
 
     def __init__(self, session: PromptSession | None = None):
         self.session = session or PromptSession()
 
+    async def _choose(self, question: str, options: list[tuple[str, str]]) -> str:
+        return await choose(question, options, tty_in=self.session.app.input, tty_out=self.session.app.output)
+
+    def _echo(self, question: str, answer: str) -> None:
+        from prompt_toolkit import print_formatted_text
+        from prompt_toolkit.formatted_text import FormattedText
+        print_formatted_text(FormattedText([("", f"{question} "), ("bold", answer)]),
+                             output=self.session.app.output)
+
     async def __call__(self, req: ApprovalRequest) -> Decision:
-        always = _ALWAYS.get(req.name, f"every {req.name} call")
-        while True:
-            try:
-                # Kept under 80 columns; typing anything else declines with that text as feedback (see /help).
-                answer = (await self.session.prompt_async(
-                    f"Allow? [y]es [n]o [a]lways ({always}, this session) [s]top: ")).strip()
-            except (KeyboardInterrupt, EOFError) as e:
-                raise StopRun from e
-            low = answer.lower()
-            if low in ("y", "yes"):
-                return Decision(allow=True)
-            if low in ("a", "always"):
-                return Decision(allow=True, always=True)
-            if low in ("s", "stop"):
-                raise StopRun
-            if low in ("n", "no"):
-                return Decision(allow=False)
-            if answer:
-                return Decision(allow=False, feedback=answer)
+        question, options = approval_question(req), approval_options(req)
+        try:
+            pick = await self._choose(question, options)
+        except (KeyboardInterrupt, EOFError) as e:
+            raise StopRun from e
+        self._echo(question, {"yes": "Yes", "always": "Yes, and don't ask again", "no": "No",
+                              "stop": "Stop"}[pick])
+        if pick == "yes":
+            return Decision(allow=True)
+        if pick == "always":
+            return Decision(allow=True, always=True)
+        if pick == "stop":
+            raise StopRun
+        try:
+            feedback = (await self.session.prompt_async("What should it do instead? (Enter to skip) ")).strip()
+        except (KeyboardInterrupt, EOFError) as e:
+            raise StopRun from e
+        return Decision(allow=False, feedback=feedback)
 
 
 class AutoDeny:
