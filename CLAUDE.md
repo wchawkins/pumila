@@ -11,9 +11,8 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **License:** Apache-2.0.
 - **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is in progress: the baseline run is in `evals/results/baseline/` (gitignored).
 - **GitHub:** the repo is private, `wchawkins/smolcoder`.
-  - `main` holds only the scaffold commit.
-  - PR #1 (`agent-harness`) holds phases 2–4.
-  - The eval work is on the local `evals` branch, which hasn't been pushed.
+  - Work goes to `main` through pull requests from feature branches. The user merges them with merge commits.
+  - Phases 2–4 came in through PR #1; the eval suite through PR #2.
   - **Push, open PRs or change the GitHub repo only when the user asks.**
 
 The phased roadmap is in the README's Roadmap section.
