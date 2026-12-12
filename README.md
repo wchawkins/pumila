@@ -112,14 +112,19 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 
 `smolcoder eval` runs the agent on 17 small, realistic tasks: bug fixes, features, renames, tests, questions and a prompt-injection canary. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](evals/README.md).
 
-Results on a Mac Mini M4 with 16 GB, with thinking off, a 16K context, and one trial with seed 1:
+Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three trials of each task, seeds 1–3.
 
-| Model | Passed | Time for all 17 tasks | Failed edits | Timeouts |
+| Model | Passed | Time for all 17 tasks (mean) | Failed edits | Timeouts |
 |---|---|---|---|---|
-| `qwen3.5:9b` | 16/17 | 11 min | 0 | 0 |
-| `gemma4:12b-it-qat` | 16/17 | 24 min | 2 | 1 |
+| `qwen3.5:9b` | 48/51 (94%) | 13 min | 1 | 1 |
+| `gemma4:12b-it-qat` | 46/51 (90%) | 25 min | 3 | 3 |
 
-Before the current edit matching and prompt rules, the scores were 14/17 and 12/17, and gemma4 had 36 failed edits.
+- `qwen3.5:9b` passed every trial of 15 tasks. It's the default: the two are about as accurate (two tasks apart is within noise), and qwen is twice as fast.
+- **What still fails:**
+  - `qwen3.5:9b` drops an existing `int()` conversion in `traceback-keyerror` (passed 1 of 3).
+  - `gemma4:12b-it-qat` sometimes plans without reading the code first (`plan-cache`, 1 of 3).
+  - Both models found `regex-phone` hardest (qwen 2 of 3, gemma 1 of 3): they repeated themselves until the time ran out. smolcoder now stops replies that repeat the same line and calls that keep returning the same result; that change hasn't been measured on real models yet.
+- Before the current edit matching and prompt rules, one trial scored 14/17 and 12/17, and gemma4 had 36 failed edits.
 
 ## Roadmap
 

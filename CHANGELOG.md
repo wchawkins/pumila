@@ -37,3 +37,6 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 ### Fixed
 
 - A tool call that Ollama can't parse as JSON now goes back to the model as a retry, instead of ending the run.
+- A reply that keeps repeating the same line is cut off, and the model is asked to act. Before, a model could talk in circles for minutes without calling a tool.
+- A model that makes the same tool call and gets the same result several times in a row is told so; after five, the run stops. Before, it could repeat the call until the step limit.
+- Stopping a reply early now closes the connection, so Ollama stops generating it.
