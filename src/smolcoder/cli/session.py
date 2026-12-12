@@ -12,6 +12,7 @@ import httpx
 from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
+from prompt_toolkit.styles import Style
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
@@ -52,6 +53,20 @@ HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
   Choose with ↑↓ and Enter, or press 1–4 (y, a, n and s work too).
   "No" lets you tell the model what to do instead.
 While the agent works, Ctrl+C stops it."""
+
+
+# The "/" suggestions. prompt_toolkit's default is grey blocks; instead: the terminal's own background, the
+# highlighted command in bold cyan like the approval menu, descriptions dimmed until highlighted. Named ANSI
+# colours, so it follows the terminal's light or dark theme. ("noreverse" undoes the default's reverse video.)
+MENU_STYLE = Style.from_dict({
+    "completion-menu": "bg:default",
+    "completion-menu.completion": "bg:default fg:default",
+    "completion-menu.completion.current": "noreverse bg:default fg:ansicyan bold",
+    "completion-menu.meta.completion": "bg:default fg:ansibrightblack",
+    "completion-menu.meta.completion.current": "noreverse bg:default fg:default",
+    "scrollbar.background": "bg:default",
+    "scrollbar.button": "bg:default",          # all commands fit, so the bar would only be noise
+})
 
 
 class SlashCompleter(Completer):
@@ -102,7 +117,8 @@ class Session:
             store.data_dir().mkdir(parents=True, exist_ok=True)
             self.completer = SlashCompleter()
             self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")),
-                                        completer=self.completer, complete_while_typing=True)
+                                        completer=self.completer, complete_while_typing=True,
+                                        style=MENU_STYLE, reserve_space_for_menu=len(COMMANDS) + 1)
             self.approver = TerminalApprover(self.prompt)
         elif approvals is not None:
             self.approver = TerminalApprover(approvals)
