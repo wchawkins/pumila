@@ -9,6 +9,7 @@ browser button, an IDE dialog). To stop a run, stop iterating: call
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -46,6 +47,8 @@ from .events import (
 Approver = Callable[[ApprovalRequest], Awaitable[Decision]]
 
 MAX_INVALID_STREAK = 3   # consecutive steps with only invalid calls before giving up
+REPEAT_NUDGE = 3         # the same call with the same result this many times in a row: tell the model
+REPEAT_STOP = 5          # ... and this many: stop the run
 
 # Ollama's message when a model's tool call isn't valid JSON (e.g. 'invalid arguments in call to tool
 # "list_dir": invalid character ...; repair failed to produce valid JSON arguments'). That's a model
@@ -73,12 +76,17 @@ class Agent:
                              classifier_model=rcfg.get("model"))
         self.messages: list[dict[str, Any]] = []
         # eval_* is generation, prompt_eval_* is prefill; text_calls counts tool calls recovered from text.
+        # loops: replies cut off because they kept repeating a line; repeats: tool results that told the
+        # model it had made the same call with the same result several times in a row.
         self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0,
-                      "prompt_eval_count": 0, "prompt_eval_seconds": 0.0, "text_calls": 0, "invalid_calls": 0}
+                      "prompt_eval_count": 0, "prompt_eval_seconds": 0.0, "text_calls": 0, "invalid_calls": 0,
+                      "loops": 0, "repeats": 0}
         self._model_info: dict[str, dict] = {}
         self._call_seq = 0
         self._pending: list[str] = []      # tool calls not yet answered (kept for clean stops)
         self._last_call_valid = True
+        self._last_call: tuple | None = None   # (tool, arguments, result) of the last call
+        self._same_calls = 0                    # how many times in a row it has come back identical
 
     # ------------------------------------------------------------ settings
 
@@ -127,6 +135,7 @@ class Agent:
     async def run(self, task: str) -> AsyncIterator[Event]:
         steps = 0
         self._pending = []
+        self._last_call, self._same_calls = None, 0
         try:
             try:
                 if self.auto:
@@ -180,24 +189,50 @@ class Agent:
                 content: list[str] = []
                 calls: list[dict] = []
                 error = None
-                async for chunk in self.backend.chat_stream(self.model, self.messages, self._options(),
-                                                            think, self._tool_schemas()):
-                    if "error" in chunk:
-                        error = chunk["error"]
-                        break
-                    msg = chunk.get("message") or {}
-                    if msg.get("thinking"):
-                        yield Thinking(msg["thinking"])
-                    if msg.get("content"):
-                        content.append(msg["content"])
-                        yield Content(msg["content"])
-                    if msg.get("tool_calls"):
-                        calls.extend(msg["tool_calls"])
-                    if chunk.get("done"):
-                        self.stats["eval_count"] += chunk.get("eval_count") or 0
-                        self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
-                        self.stats["prompt_eval_count"] += chunk.get("prompt_eval_count") or 0
-                        self.stats["prompt_eval_seconds"] += (chunk.get("prompt_eval_duration") or 0) / 1e9
+                said, thought = RepeatedLines(), RepeatedLines()
+                stream = self.backend.chat_stream(self.model, self.messages, self._options(),
+                                                  think, self._tool_schemas())
+                # aclosing: leaving the loop early must close the HTTP stream, or Ollama keeps generating.
+                async with contextlib.aclosing(stream):
+                    async for chunk in stream:
+                        if "error" in chunk:
+                            error = chunk["error"]
+                            break
+                        msg = chunk.get("message") or {}
+                        if msg.get("thinking"):
+                            yield Thinking(msg["thinking"])
+                            if thought.feed(msg["thinking"]):
+                                break
+                        if msg.get("content"):
+                            content.append(msg["content"])
+                            yield Content(msg["content"])
+                            if said.feed(msg["content"]):
+                                break
+                        if msg.get("tool_calls"):
+                            calls.extend(msg["tool_calls"])
+                        if chunk.get("done"):
+                            self.stats["eval_count"] += chunk.get("eval_count") or 0
+                            self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
+                            self.stats["prompt_eval_count"] += chunk.get("prompt_eval_count") or 0
+                            self.stats["prompt_eval_seconds"] += (chunk.get("prompt_eval_duration") or 0) / 1e9
+                if said.looping or thought.looping:
+                    # Seen in the evals: a model talking itself in circles for minutes without acting.
+                    self.stats["loops"] += 1
+                    invalid_streak += 1
+                    if invalid_streak >= MAX_INVALID_STREAK:
+                        yield Error(f"{self.model} kept repeating itself instead of acting. "
+                                    "Try rephrasing the task, or use a larger model.")
+                        yield Done("error", steps, dict(self.stats))
+                        return
+                    yield Notice("The model started repeating itself, so that reply was stopped "
+                                 "and it was asked to act.")
+                    text = "".join(content)
+                    self.messages.append({"role": "assistant",
+                                          "content": text[:said.cut] if said.looping else text})
+                    self.messages.append({"role": "user", "content": (
+                        "You started repeating the same lines. Stop deliberating: call a tool now to make "
+                        "progress, or give your final answer.")})
+                    continue
                 if error and _TOOL_PARSE_ERROR.search(str(error)):
                     self.stats["invalid_calls"] += 1
                     invalid_streak += 1
@@ -238,6 +273,14 @@ class Agent:
                     async for ev in self._handle_call(call):
                         yield ev
                     all_invalid = all_invalid and not self._last_call_valid
+                    if self._same_calls == REPEAT_NUDGE:
+                        yield Notice(f"The model made the same call {REPEAT_NUDGE} times in a row and got the "
+                                     "same result; asked it to try something else.")
+                if self._same_calls >= REPEAT_STOP:
+                    yield Error(f"{self.model} kept making the same call and getting the same result, so the "
+                                "run was stopped. Changes it already made are kept.")
+                    yield Done("error", steps, dict(self.stats))
+                    return
                 invalid_streak = invalid_streak + 1 if all_invalid else 0
                 if invalid_streak >= MAX_INVALID_STREAK:
                     yield Error(f"{self.model} kept making invalid tool calls. Try rephrasing the task, "
@@ -268,6 +311,17 @@ class Agent:
         self._last_call_valid = True
 
         def result(ok: bool, text: str) -> ToolResult:
+            # Seen in the evals: a model re-running the same command for minutes, unchanged output and all.
+            this = (name, json.dumps(args, sort_keys=True, default=str), text)
+            self._same_calls = self._same_calls + 1 if this == self._last_call else 1
+            self._last_call = this
+            if self._same_calls >= REPEAT_NUDGE:
+                self.stats["repeats"] += 1
+                # Often the task is already done and the model is only re-checking: offer the exit first,
+                # so a finished model isn't pushed into changing working code.
+                text += (f"\n\n[You have made this exact call {self._same_calls} times in a row and got the same "
+                         "result each time. If the task is done, give your final answer now. Otherwise, try "
+                         "something different: repeating this call won't change the result.]")
             self.messages.append({"role": "tool", "tool_name": name, "content": text})
             if self._pending:
                 self._pending.pop(0)
@@ -361,6 +415,46 @@ class Agent:
                 return "(summary unavailable)"
             parts.append((chunk.get("message") or {}).get("content") or "")
         return "".join(parts).strip() or "(summary unavailable)"
+
+
+# ---------------------------------------------------------------- looping replies
+
+class RepeatedLines:
+    """Spots a streamed reply that has started looping: the same line, over and over.
+
+    A line of at least MIN_LEN characters (ignoring spacing) that appears LIMIT
+    times means the reply is going round in circles. Lines inside code fences
+    don't count, so an answer that quotes code can't trip it. Across the eval
+    transcripts this fired on both looping replies and on none of the 400 others.
+    """
+    MIN_LEN = 20
+    LIMIT = 3
+
+    def __init__(self) -> None:
+        self.looping = False
+        self.cut = 0                  # where the loop starts: the second copy of the repeated line
+        self._tail = ""               # an unfinished line
+        self._offset = 0              # characters of finished lines so far
+        self._fenced = False
+        self._seen: dict[str, list[int]] = {}
+
+    def feed(self, text: str) -> bool:
+        """Add streamed text. Returns True once the reply is looping."""
+        *lines, self._tail = (self._tail + text).split("\n")
+        for line in lines:
+            start, self._offset = self._offset, self._offset + len(line) + 1
+            key = " ".join(line.split())
+            if key.startswith("```"):
+                self._fenced = not self._fenced
+                continue
+            if self._fenced or len(key) < self.MIN_LEN:
+                continue
+            starts = self._seen.setdefault(key, [])
+            starts.append(start)
+            if len(starts) >= self.LIMIT:
+                self.looping, self.cut = True, starts[1]
+                return True
+        return False
 
 
 # ---------------------------------------------------------------- text fallback

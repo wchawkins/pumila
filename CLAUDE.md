@@ -88,6 +88,12 @@ The phased roadmap is in the README's Roadmap section.
   3. Blank lines are ignored too.
   - A loose match is accepted only if it finds exactly one place. The tool's reply says that it matched loosely.
   - When nothing matches, the error quotes the closest lines.
+- **Loop guards** (`loop.py`), both from eval transcripts:
+  - `RepeatedLines` watches streamed content and thinking. The same line of 20+ characters (outside code fences) 3 times means the reply is looping. The stream is closed (`contextlib.aclosing`; a bare `break` leaves Ollama generating), history keeps the reply up to the loop, and the model is asked to act. It counts as an invalid step.
+  - The same tool call with the same result `REPEAT_NUDGE` (3) times in a row: the tool result says so. At `REPEAT_STOP` (5) the run ends with an error. A different call or result in between resets the count.
+  - Live check (`evals/results/guards-check`: `regex-phone`, `json-output-flag`, `traceback-keyerror`, both models, seeds 2–3): gemma4 4/6 → 6/6 and 20.5 → 13.5 min; qwen 4/6 → 5/6 with no guard firing (so that's run-to-run variance: the same seed doesn't reproduce a run exactly). The line check fired 3 times, each on a genuine loop, and gemma made the edit right after; the call guard nudged and stopped one finished run 70 s sooner, still passing.
+  - Both were checked against all recorded transcripts for false positives. Re-check if you change the thresholds. Those runs all had thinking off (the default), so the thinking side of `RepeatedLines` hasn't been checked on real reasoning traces.
+  - A reply cut off for looping never gets Ollama's `done` chunk, so its tokens are missing from `eval_*` and `prompt_eval_*`. Runs with loops look cheaper than they were.
 - `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
 - `tools/sandbox.py: Workspace.resolve()` is the single gate for model-supplied paths: it follows symlinks, keeps paths inside the root, refuses secrets (`.env`, keys), and makes `.git/` read-only. Listings skip symlinks that point outside. Commands run with a scrubbed env (anything named `*KEY*`, `*TOKEN*`, … is dropped), their own process group (killed on timeout or stop), and an output cap.
 - `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/smolcoder/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`).
@@ -113,16 +119,20 @@ The phased roadmap is in the README's Roadmap section.
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks`, because the fixtures contain deliberate bugs.
 - **Don't edit prompts while an eval is running.** They're read at run time, so the results would mix two versions.
 
-**What the evals showed (17 tasks, seed 1, thinking off).** "Tuned" means with the loose edit matching and the two prompt rules ("check each requirement before finishing" and "act, don't announce"); its run is in `evals/results/tuned-1`.
+**What the evals showed (17 tasks, thinking off).** "Tuned" means with the loose edit matching and the two prompt rules ("check each requirement before finishing" and "act, don't announce"). The tuned runs are `evals/results/tuned-1` (seed 1) and `evals/results/confirm-seeds2-3` (seeds 2 and 3); the baseline is one trial, seed 1.
 
-| | Passed: baseline → tuned | Time for all 17: baseline → tuned | Failed edits | Timeouts |
-|---|---|---|---|---|
-| qwen3.5:9b | 14 → 16/17 | 10.9 → 11.0 min | 1 → 0 | 0 → 0 |
-| gemma4:12b-it-qat | 12 → 16/17 | 37.1 → 24.0 min | 36 → 2 | 5 → 1 |
+| | Baseline (1 trial) | Tuned (3 trials) | Time for all 17, tuned (mean) | Failed edits, tuned | Timeouts, tuned |
+|---|---|---|---|---|---|
+| qwen3.5:9b | 14/17 | 48/51 (16, 17, 15) | 12.9 min | 1 | 1 |
+| gemma4:12b-it-qat | 12/17 | 46/51 (16, 15, 15) | 25.2 min | 3 | 3 |
 
-What still failed after tuning:
-- qwen3.5:9b: `traceback-keyerror`. It drops an existing `int()` conversion, in both runs.
-- gemma4:12b-it-qat: `fix-pagination`. Ollama couldn't parse its tool call, and the run ended. That's now retried instead.
+What still fails after tuning (passes out of 3):
+- qwen3.5:9b: `traceback-keyerror` 1/3. It drops an existing `int()` conversion; the "check each requirement" rule doesn't catch it.
+- gemma4:12b-it-qat: `plan-cache` 1/3. It writes a generic plan ("File: to be identified") without reading the code.
+- Both: `regex-phone` (qwen 2/3, gemma 1/3). qwen re-ran one identical command 9 times; gemma talked in circles about escaping for minutes, after writing the right regex near the start. The loop guards target these.
+- Several "passes" spent their last ~20 steps repeating an identical call until the step limit (the task was already done). The repeat guard ends those early.
+- The parse-error retry never fired in the 3-trial run (0 invalid calls), so it's still untested on real models.
+- gemma4 occasionally leaks channel markers (`<channel|>`, `thought`) into its content with thinking off: 6 of its 68 transcripts, 3 of them `regex-phone`. Probably its Ollama chat template; not investigated.
 
 What the baseline showed:
 
@@ -139,7 +149,7 @@ What the baseline showed:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
 - `{"done": true, "stats": {...}}`
 
-Agent runs stream a different shape: one `Event.to_dict()` per line, each with a `type` field, which `static/agent.js` renders. `Done.stats` carries `steps`, `eval_*`, `prompt_eval_*`, `invalid_calls` and `text_calls`. Change both ends together.
+Agent runs stream a different shape: one `Event.to_dict()` per line, each with a `type` field, which `static/agent.js` renders. `Done.stats` carries `steps`, `eval_*`, `prompt_eval_*`, `invalid_calls`, `text_calls`, `loops` and `repeats`. Change both ends together.
 
 **Chat semantics:**
 - The server owns the history; the client sends only the new message.
