@@ -36,10 +36,13 @@ cd your-project
 smolcoder                                   # interactive session
 smolcoder run "add a --version flag and a test for it"
 smolcoder run --mode read-only "explain how auth works here"
+pytest 2>&1 | smolcoder run "fix the failing test"   # piped text is added to the task
 ```
 
 In a session, describe a task. The agent reads and searches the code, proposes edits and commands, and asks before running them:
-`y` yes · `n` no · `a` always (this session) · `s` stop · or type feedback to decline with a reason. Ctrl+C stops a run.
+`y` yes · `n` no · `a` always (every call of that tool, for the rest of the session) · `s` stop · or type feedback to decline with a reason. Ctrl+C stops a run. Changes that didn't need approval, in `auto-edit` or `full-auto`, are shown as diffs after they're made.
+
+`smolcoder run` exits with 0 when the task completed, 1 on an error, 2 at the step limit, 3 if actions were declined because no one could approve them (no terminal, for example in CI), and 130 when stopped. With piped input it still asks for approvals on your terminal, as long as its output isn't redirected to a file.
 
 | Command | |
 |---|---|

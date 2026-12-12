@@ -80,6 +80,10 @@ The phased roadmap is in the README's Roadmap section.
 **Agent engine (`core/agent`, `core/tools`):**
 - `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
 - Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
+- **CLI terminal details (`cli/main.py`):**
+  - `run` reads stdin only when it's a pipe or a file (`_stdin_is_piped`). A socket or an open-but-silent stdin (as some tools and agents provide) would block forever.
+  - With piped stdin, approvals go to stdout's terminal, opened by its device name (`_tty_prompt`): on macOS asyncio's kqueue can't watch `/dev/tty` itself, and prompt_toolkit then raises EOFError. Tests stub `_tty_prompt`, or a run in a real terminal would wait for an answer.
+  - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `smolcoder` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
 - Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run; Ollama's "invalid arguments in call to tool" stream error, when a model's tool call isn't JSON, counts as an invalid step and gets a retry prompt rather than ending the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
 - `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:

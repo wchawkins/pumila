@@ -2,16 +2,25 @@
 from __future__ import annotations
 
 import json
+import re
+import time
+from typing import ClassVar
 
 from prompt_toolkit import PromptSession
 from rich.console import Console
+from rich.markdown import Heading, Markdown
 from rich.markup import escape
 from rich.panel import Panel
 from rich.syntax import Syntax
 
 from ..core.agent.events import ApprovalRequest, Decision, Event
+from ..core.tools.edit import unified_diff
+from ..core.tools.sandbox import SandboxError, Workspace
 
 PREVIEW_MAX_LINES = 80
+WRITE_TOOLS = ("edit_file", "write_file")
+_SNAPSHOT_MAX_BYTES = 200_000         # don't diff huge files in the terminal
+_LIST_START = re.compile(r"\s*([-*+]|\d+[.)])\s")
 
 
 class StopRun(Exception):  # noqa: N818 - it's a control-flow signal, not an error
@@ -32,16 +41,140 @@ def _short_args(name: str, args: dict) -> str:
     return text if len(text) < 100 else text[:97] + "..."
 
 
+class _LeftHeading(Heading):
+    LEVEL_ALIGN: ClassVar = dict.fromkeys(("h1", "h2", "h3", "h4", "h5", "h6"), "left")
+
+
+class _Markdown(Markdown):
+    elements: ClassVar = {**Markdown.elements, "heading_open": _LeftHeading}
+
+
+def _in_fence(text: str) -> bool:
+    return sum(line.lstrip().startswith("```") for line in text.splitlines()) % 2 == 1
+
+
+class MarkdownBlocks:
+    """Splits streamed markdown into finished blocks (paragraphs, lists, whole code fences).
+
+    Each block is rendered once, when it's complete. Nothing is redrawn, so a reply
+    taller than the terminal can't garble the output. A long block outside a code fence
+    is let out early at a line break (a "continuation"), so a slow model's long paragraph
+    doesn't leave the screen blank: in the evals, gemma4 once went 2,000 characters
+    (about 45 s) without a blank line.
+    """
+
+    EARLY = 300     # characters of an unfinished block before part of it is shown
+
+    def __init__(self) -> None:
+        self._buf = ""
+        self._continuing = False    # the next piece continues a block already partly shown
+
+    def feed(self, text: str) -> list[tuple[str, bool]]:
+        """Returns (text, continues_previous) pieces that are ready to render."""
+        self._buf += text
+        pieces: list[tuple[str, bool]] = []
+        start = 0
+        while (end := self._buf.find("\n\n", start)) != -1:
+            block = self._buf[:end]
+            if _in_fence(block):        # a blank line inside a code fence doesn't end the block
+                start = end + 2
+                continue
+            if block.strip():
+                pieces.append((block, self._continuing))
+            self._continuing = False
+            self._buf = self._buf[end + 2:].lstrip("\n")
+            start = 0
+        if len(self._buf) >= self.EARLY and "\n" in self._buf and not _in_fence(self._buf):
+            cut = self._buf.rindex("\n")
+            if self._buf[:cut].strip():
+                pieces.append((self._buf[:cut], self._continuing))
+                self._continuing = True
+            self._buf = self._buf[cut + 1:]
+        return pieces
+
+    def flush(self) -> tuple[str, bool]:
+        rest, self._buf = self._buf, ""
+        piece = (rest, self._continuing)
+        self._continuing = False
+        return piece
+
+
+def _elapsed(seconds: float) -> str:
+    return f"{seconds:.0f} s" if seconds < 60 else f"{int(seconds // 60)} min {seconds % 60:.0f} s"
+
+
 class Renderer:
-    def __init__(self, console: Console | None = None, show_thinking: bool = True):
+    def __init__(self, console: Console | None = None, show_thinking: bool = True,
+                 workspace: Workspace | None = None, markdown: bool | None = None):
         self.console = console or Console(highlight=False)
         self.show_thinking = show_thinking
+        self.workspace = workspace             # lets auto-approved file writes show a diff
+        # Render replies as markdown in a terminal; keep plain text when output is piped.
+        self.markdown = self.console.is_terminal if markdown is None else markdown
         self._stream: str | None = None       # "thinking" | "content" while streaming text
+        self._md = MarkdownBlocks()
+        self._md_blocks = 0
+        self._shown: set[str] = set()          # calls whose diff was shown in an approval panel
+        self._before: dict[str, tuple[str, str]] = {}   # write_file call id -> (path, text before)
+        self._started: float | None = None
+
+    def start(self) -> None:
+        """Call when a task starts, so the summary line can show the elapsed time."""
+        self._started = time.monotonic()
 
     def _end_stream(self) -> None:
-        if self._stream:
+        if self._stream == "content" and self.markdown:
+            self._print_markdown(*self._md.flush())
+        elif self._stream:
             self.console.print()
-            self._stream = None
+        self._stream = None
+        self._md_blocks = 0
+
+    def _print_markdown(self, block: str, continues: bool = False) -> None:
+        if not block.strip():
+            return
+        # One blank line between blocks; none inside a block shown in pieces; rich adds its own before lists.
+        if self._md_blocks and not continues and not _LIST_START.match(block):
+            self.console.print()
+        self.console.print(_Markdown(block))
+        self._md_blocks += 1
+
+    def _snapshot(self, call_id: str, args: dict) -> None:
+        """Before a write_file runs, remember the file, so the result can show what changed."""
+        if self.workspace is None:
+            return
+        try:
+            path = self.workspace.resolve(args.get("path", ""), for_write=True)
+            before = ""
+            if path.is_file():
+                if path.stat().st_size > _SNAPSHOT_MAX_BYTES:
+                    return
+                before = path.read_text(encoding="utf-8", errors="replace")
+            self._before[call_id] = (self.workspace.rel(path), before)
+        except (SandboxError, OSError, ValueError):
+            pass
+
+    def _result_diff(self, ev: Event) -> str:
+        """The diff of a file change that the user hasn't seen in an approval panel."""
+        if ev.id in self._shown or not ev.ok or ev.name not in WRITE_TOOLS:
+            return ""
+        if ev.name == "edit_file":
+            return "\n".join(ev.output.splitlines()[1:])     # edit results carry their own diff
+        rel, before = self._before.pop(ev.id, (None, ""))
+        if rel is None or self.workspace is None:
+            return ""
+        try:
+            after = (self.workspace.root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        return unified_diff(rel, before, after)
+
+    def _diff_panel(self, title: str, diff: str, border: str) -> None:
+        lines = diff.splitlines()
+        if len(lines) > PREVIEW_MAX_LINES:
+            diff = "\n".join(lines[:PREVIEW_MAX_LINES]) + f"\n… {len(lines) - PREVIEW_MAX_LINES} more lines"
+        self.console.print(Panel(Syntax(diff, "diff", theme="ansi_dark", word_wrap=True),
+                                 title=f"[bold]{escape(title)}[/]", title_align="left", border_style=border))
 
     def event(self, ev: Event) -> None:
         c = self.console
@@ -58,18 +191,31 @@ class Renderer:
             if self._stream != "content":
                 self._end_stream()
                 self._stream = "content"
-            c.print(escape(ev.text), end="")
+            if self.markdown:
+                for block, continues in self._md.feed(ev.text):
+                    self._print_markdown(block, continues)
+            else:
+                c.print(escape(ev.text), end="")
         elif t == "tool_call":
             self._end_stream()
             c.print(f"[bold cyan]●[/] [cyan]{ev.name}[/] {escape(_short_args(ev.name, ev.args))}")
+            if ev.name == "write_file":
+                self._snapshot(ev.id, ev.args)
         elif t == "tool_result":
             lines = ev.output.splitlines() or [""]
+            diff = self._result_diff(ev)
+            if diff:
+                self._diff_panel(lines[0], diff, border="green")
+                return
             first = escape(lines[0][:160])
-            more = f" [dim](+{len(lines) - 1} lines)[/]" if len(lines) > 1 else ""
+            n = len(lines) - 1
+            more = f" [dim]({n} more line{'s' if n != 1 else ''})[/]" if n else ""
             style = "dim" if ev.ok else "red"
             c.print(f"  [dim]⎿[/] [{style}]{first}[/]{more}")
+            self._before.pop(ev.id, None)
         elif t == "approval_request":
             self._end_stream()
+            self._shown.add(ev.id)
             self.approval_panel(ev)
         elif t == "notice":
             self._end_stream()
@@ -83,13 +229,19 @@ class Renderer:
         elif t == "done":
             self._end_stream()
             s = ev.stats or {}
-            rate = ""
-            if s.get("eval_seconds"):
-                rate = f" · {s['eval_count'] / s['eval_seconds']:.0f} tok/s"
             label = {"complete": "[green]✓ done[/]", "step_limit": "[yellow]■ step limit[/]",
                      "stopped": "[yellow]■ stopped[/]", "error": "[red]■ stopped on error[/]",
                      "denied": "[yellow]■ stopped[/]"}.get(ev.reason, ev.reason)
-            c.print(f"{label} [dim]· {ev.steps} steps · {s.get('eval_count', 0)} tokens{rate}[/]")
+            parts = []
+            if self._started is not None:
+                parts.append(_elapsed(time.monotonic() - self._started))
+                self._started = None
+            if ev.steps:
+                parts.append(f"{ev.steps} step{'s' if ev.steps != 1 else ''}")
+                parts.append(f"{s.get('eval_count', 0):,} tokens")
+                if s.get("eval_seconds"):
+                    parts.append(f"{s['eval_count'] / s['eval_seconds']:.0f} tok/s")
+            c.print(label + (f" [dim]· {' · '.join(parts)}[/]" if parts else ""))
 
     def approval_panel(self, req: ApprovalRequest) -> None:
         preview = req.preview or ""
@@ -102,17 +254,24 @@ class Renderer:
                                  border_style="yellow"))
 
 
+# What "always" covers: every later call of that tool in this session, not just this one.
+_ALWAYS = {"run_command": "every command", "edit_file": "every edit", "write_file": "every file write"}
+
+
 class TerminalApprover:
-    """Asks in the terminal: y = yes, n = no, a = always (this session), s = stop; other text = deny with feedback."""
+    """Asks in the terminal: y = yes, n = no, a = always (this tool, this session), s = stop;
+    other text = deny with feedback."""
 
     def __init__(self, session: PromptSession | None = None):
         self.session = session or PromptSession()
 
     async def __call__(self, req: ApprovalRequest) -> Decision:
+        always = _ALWAYS.get(req.name, f"every {req.name} call")
         while True:
             try:
+                # Kept under 80 columns; typing anything else declines with that text as feedback (see /help).
                 answer = (await self.session.prompt_async(
-                    "Allow? [y]es  [n]o  [a]lways  [s]top  (or type feedback to decline): ")).strip()
+                    f"Allow? [y]es [n]o [a]lways ({always}, this session) [s]top: ")).strip()
             except (KeyboardInterrupt, EOFError) as e:
                 raise StopRun from e
             low = answer.lower()
@@ -129,7 +288,11 @@ class TerminalApprover:
 
 
 class AutoDeny:
-    """Used when there's no terminal to ask (piped input): every approval is declined."""
+    """Used when there's no terminal to ask: every approval is declined, and counted."""
+
+    def __init__(self) -> None:
+        self.declined = 0
 
     async def __call__(self, req: ApprovalRequest) -> Decision:
+        self.declined += 1
         return Decision(allow=False, feedback="No one is available to approve actions in this session.")

@@ -69,3 +69,30 @@ async def test_model_auto(session, mock):
     assert mock.LOADED == {}          # choosing auto doesn't load anything by itself
     await session.command("/model")
     assert "auto, last pick qwen3.5:9b" in output(session)
+
+
+async def test_preflight_ok(session):
+    assert await session.preflight() is True
+    assert output(session) == ""
+
+
+async def test_preflight_missing_model_says_how_to_fix(tmp_path, mock_ollama_host):
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    s = Session(Config(ollama_host=mock_ollama_host, model="ghost:1b"), tmp_path, console, interactive=False)
+    assert await s.preflight() is False
+    out = output(s)
+    assert "ghost:1b isn't installed" in out and "ollama pull ghost:1b" in out and "qwen3.5:9b" in out
+
+
+async def test_preflight_model_without_tools(tmp_path, mock_ollama_host):
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    s = Session(Config(ollama_host=mock_ollama_host, model="nothink:1b"), tmp_path, console, interactive=False)
+    assert await s.preflight() is False
+    assert "doesn't support tool calling" in output(s)
+
+
+async def test_preflight_ollama_not_running(tmp_path):
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    s = Session(Config(ollama_host="http://127.0.0.1:9"), tmp_path, console, interactive=False)
+    assert await s.preflight() is False
+    assert "Can't reach Ollama" in output(s) and "ollama serve" in output(s)
