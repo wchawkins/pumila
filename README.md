@@ -132,7 +132,7 @@ Before the current edit matching and prompt rules, the scores were 14/17 and 12/
 
 ## Contributing
 
-Contributions are welcome once the repository is public. Run the tests with `pytest` and the linter with `ruff check src tests`.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
