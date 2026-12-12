@@ -95,8 +95,14 @@ ACTIVITY = [
      'Searched for "timeout": 3 matches in 2 files'),
     ("search", {"pattern": "nope"}, True, "No matches for /nope/.", 'Searched for "nope": nothing found'),
     ("edit_file", {"path": "a.py"}, True, "Edited a.py.\n--- a/a.py", "Edited a.py"),
-    ("edit_file", {"path": "a.py"}, False, "old_text not found",
+    ("edit_file", {"path": "a.py"}, False, "old_text was not found in the file. Closest lines: …",
      "An edit to a.py didn't match the file, so it wasn't made"),
+    ("edit_file", {"path": "b.py"}, False, "b.py does not exist. Use write_file to create a new file.",
+     "Couldn't edit b.py: there's no such file"),
+    ("edit_file", {"path": ".env"}, False, "'.env' looks like a secrets file; smolcoder won't open it.",
+     "Couldn't edit .env: '.env' looks like a secrets file; smolcoder won't open it."),
+    ("run_command", {"command": "make"}, False, "No one is available to approve this action, so it was not run.",
+     "Didn't run make: it needed approval, and there was no one to ask"),
     ("write_file", {"path": "n.md"}, True, "Created n.md (3 lines).", "Created n.md (3 lines)"),
     ("run_command", {"command": "pytest -q"}, True, "exit code 0\n...\n3 passed in 0.02s",
      "Ran pytest -q: 3 passed in 0.02s"),
@@ -137,14 +143,8 @@ class FakeApprover(TerminalApprover):
     def _echo(self, question, answer):
         self.echoed.append(f"{question} {answer}")
 
-    @property
-    def session(self):
-        outer = self
-
-        class Prompt:
-            async def prompt_async(self, message):
-                return outer.feedback
-        return Prompt()
+    async def _feedback(self):
+        return self.feedback
 
 
 RUN_LS = ApprovalRequest("call_1", "run_command", {"command": "ls"}, "Run: ls")
@@ -244,3 +244,42 @@ def test_a_declined_call_shows_a_short_line():
     r.event(ToolResult("call_1", "run_command", False, "The user declined this run_command call."))
     out = console.file.getvalue()
     assert "Skipped" in out and "declined" not in out
+
+
+async def test_stray_enter_does_not_answer_the_next_question():
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+
+    from smolcoder.cli.render import approval_options, choose
+    with create_pipe_input() as inp:
+        inp.send_text("y\r")                 # the old habit: y, then Enter
+        assert await choose("Make this change?", approval_options(RUN_LS), tty_in=inp, tty_out=DummyOutput()) == "yes"
+        inp.send_text("n")                   # the next question is answered by a key pressed after it appeared
+        assert await choose("Run this command?", approval_options(RUN_LS), tty_in=inp, tty_out=DummyOutput()) == "no"
+
+
+async def test_lines_from_the_real_tools(tmp_path):
+    """activity_line reads the tools' own wording: run the real tools so a change there shows up here."""
+    from smolcoder.cli.render import activity_line
+    from smolcoder.core.tools import Workspace, default_registry, run_tool
+    from smolcoder.core.tools.base import ToolContext
+    (tmp_path / "app.py").write_text("def greet():\n    return 'hi'\n")
+    ctx, reg = ToolContext(Workspace(tmp_path), command_timeout=10), default_registry()
+
+    async def line(name, **args):
+        out = await run_tool(reg.get(name), args, ctx)
+        return activity_line(name, args, out.ok, out.text)[0]
+
+    assert await line("read_file", path="app.py") == "Read app.py (2 lines)"
+    assert await line("read_file", path="nope.py") == "Couldn't read nope.py (not found)"
+    assert await line("list_dir") == "Looked in the project folder (1 file)"
+    assert await line("search", pattern="greet") == 'Searched for "greet": 1 match in 1 file'
+    assert await line("search", pattern="zzz") == 'Searched for "zzz": nothing found'
+    assert await line("search", pattern="(") == 'Searched for "(", but the pattern was invalid'
+    assert await line("edit_file", path="app.py", old_text="'hi'", new_text="'hello'") == "Edited app.py"
+    assert await line("edit_file", path="app.py", old_text="'nope'", new_text="'x'") == \
+        "An edit to app.py didn't match the file, so it wasn't made"
+    assert await line("write_file", path="notes.md", content="a\nb\n") == "Created notes.md (2 lines)"
+    assert await line("run_command", command="echo hi; echo done") == "Ran echo hi; echo done: done"
+    assert await line("run_command", command="echo oops; exit 3") == \
+        "Ran echo oops; exit 3, which failed (exit code 3): oops"

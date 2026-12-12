@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import termios
 import time
 from typing import ClassVar
 
@@ -51,6 +52,12 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
                  or (first.startswith("Invalid ") and " takes: " in first))      # see Tool.validate
     if malformed:
         return "The model made a malformed request and was asked to try again", "dim"
+    target = {"run_command": _shorten(str(args.get("command", "")), 60)}.get(name, path or name)
+    verb = {"run_command": "run", "edit_file": "edit", "write_file": "write"}.get(name, f"use {name} on")
+    if "No one is available to approve" in output:          # agent/loop.py and AutoDeny
+        return f"Didn't {verb} {target}: it needed approval, and there was no one to ask", "yellow"
+    if first.startswith("The user declined"):
+        return f"Skipped: {target}", "dim"
     if name == "read_file":
         if not ok:
             why = " (not found)" if "does not exist" in first else " (it's a folder)" if "directory" in first else ""
@@ -84,13 +91,19 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
         return ("Mapped the code" + (f" in {path}" if path not in ("", ".") else "")) if ok \
             else "Couldn't map the code", "dim" if ok else "yellow"
     if name == "edit_file":
-        if not ok:
-            return f"An edit to {path} didn't match the file, so it wasn't made", "yellow"
+        if not ok:                            # tools/edit.py (EditError), tools/builtin.py (_plan_edit), sandbox
+            if first.startswith(("old_text was not found", "old_text matches")):
+                return f"An edit to {path} didn't match the file, so it wasn't made", "yellow"
+            if "identical" in first:
+                return f"An edit to {path} wouldn't have changed anything, so it was skipped", "dim"
+            if "does not exist" in first:
+                return f"Couldn't edit {path}: there's no such file", "yellow"
+            return f"Couldn't edit {path}: {_shorten(first, 70)}", "yellow"
         loose = " (the text matched only loosely, so check the change)" if "matched loosely" in first else ""
         return f"Edited {path}{loose}", "dim"
     if name == "write_file":
         if not ok:
-            return f"Couldn't write {path}", "yellow"
+            return f"Couldn't write {path}: {_shorten(first, 70)}", "yellow"
         return first.rstrip(".").replace("Overwrote", "Rewrote"), "dim"
     if name == "run_command":
         cmd = _shorten(str(args.get("command", "")), 60)
@@ -420,6 +433,20 @@ def approval_options(req: ApprovalRequest) -> list[tuple[str, str]]:
             ("no", "No, and tell it what to do instead"), ("stop", "Stop the task")]
 
 
+def drop_pending_keys(tty_in=None) -> None:
+    """Forget keys typed before a question appeared, so only a key pressed after seeing it can answer.
+    Without this, the Enter of a habitual "y⏎" stays queued and picks "Yes" in the next approval menu,
+    approving an action the user hasn't seen."""
+    from prompt_toolkit.application.current import get_app_session
+    from prompt_toolkit.input.typeahead import clear_typeahead
+    tty_in = tty_in or get_app_session().input
+    clear_typeahead(tty_in)                   # keys prompt_toolkit read but didn't use
+    try:
+        termios.tcflush(tty_in.fileno(), termios.TCIFLUSH)    # keys still waiting in the terminal
+    except (OSError, ValueError, AttributeError, NotImplementedError, termios.error):
+        pass                                  # not a terminal (tests, pipes)
+
+
 async def choose(question: str, options: list[tuple[str, str]], *, tty_in=None, tty_out=None) -> str:
     """A small menu: arrows and Enter, a number, or the first letter of y(es), a(lways), n(o), s(top).
     It erases itself when done, so the caller can leave a one-line record of the answer."""
@@ -470,6 +497,7 @@ async def choose(question: str, options: list[tuple[str, str]], *, tty_in=None, 
 
     app = Application(layout=Layout(Window(FormattedTextControl(text, show_cursor=False), dont_extend_height=True)),
                       key_bindings=kb, full_screen=False, erase_when_done=True, input=tty_in, output=tty_out)
+    drop_pending_keys(tty_in)
     return await app.run_async()
 
 
@@ -504,10 +532,14 @@ class TerminalApprover:
         if pick == "stop":
             raise StopRun
         try:
-            feedback = (await self.session.prompt_async("What should it do instead? (Enter to skip) ")).strip()
+            feedback = await self._feedback()
         except (KeyboardInterrupt, EOFError) as e:
             raise StopRun from e
         return Decision(allow=False, feedback=feedback)
+
+    async def _feedback(self) -> str:
+        drop_pending_keys(self.session.app.input)
+        return (await self.session.prompt_async("What should it do instead? (Enter to skip) ")).strip()
 
 
 class AutoDeny:

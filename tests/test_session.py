@@ -241,3 +241,9 @@ async def test_stats_show_the_last_tasks_numbers(session, mock):
     await session.command("/stats")
     out = output(session)
     assert "Last task: finished" in out and "2 model steps" in out
+
+
+async def test_an_action_no_one_could_approve_says_so(session, mock):
+    mock.SCRIPT[:] = [tc("edit_file", path="a.txt", old_text="v1", new_text="v2"), [{"content": "Couldn't edit."}]]
+    await session.run_task("Change v1 to v2.")
+    assert "Didn't edit a.txt: it needed approval, and there was no one to ask" in output(session)
