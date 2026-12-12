@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .prompts import load as load_prompt
+from .tools.sandbox import SandboxError, Workspace
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "env", ".tox", ".mypy_cache",
              ".pytest_cache", ".ruff_cache", "dist", "build", "target", ".idea", ".vscode", ".smolcoder"}
@@ -65,16 +66,21 @@ def _files(root: Path) -> list[Path]:
     return out
 
 
-def _read(path: Path, limit: int = 200_000) -> str:
+def _read(ws: Workspace, name: str, limit: int = 200_000) -> str:
+    """A project file's text, through the workspace gate: a symlink out of the project, or to a secrets
+    file, reads as empty. The README's text goes to the model."""
     try:
+        path = ws.resolve(name)
         if path.is_file() and path.stat().st_size <= limit:
             return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except (OSError, SandboxError):
         pass
     return ""
 
 
 def scan(root: Path) -> ProjectFacts:
+    ws = Workspace(root)
+    root = ws.root
     facts = ProjectFacts(name=root.name)
     files = _files(root)
     counts = Counter(LANGUAGES[f.suffix] for f in files if f.suffix in LANGUAGES)
@@ -84,7 +90,7 @@ def scan(root: Path) -> ProjectFacts:
     names = {f.name for f in files if f.parent == root}
     cmds: list[tuple[str, str]] = []
 
-    pyproject = _read(root / "pyproject.toml")
+    pyproject = _read(ws, "pyproject.toml")
     if pyproject:
         try:
             data = tomllib.loads(pyproject)
@@ -100,7 +106,7 @@ def scan(root: Path) -> ProjectFacts:
     elif any(f.suffix == ".py" for f in files) and (root / "tests").is_dir():
         cmds.append(("Run the tests", "python -m unittest discover -s tests"))
 
-    package = _read(root / "package.json")
+    package = _read(ws, "package.json")
     if package:
         try:
             data = json.loads(package)
@@ -119,7 +125,7 @@ def scan(root: Path) -> ProjectFacts:
         cmds += [("Run the tests", "cargo test"), ("Lint", "cargo clippy")]
     if "go.mod" in names:
         cmds += [("Run the tests", "go test ./..."), ("Lint", "go vet ./...")]
-    makefile = _read(root / "Makefile")
+    makefile = _read(ws, "Makefile")
     for target, what in (("test", "Run the tests"), ("lint", "Lint")):
         if f"\n{target}:" in f"\n{makefile}" and not any(w == what for w, _ in cmds):
             cmds.append((what, f"make {target}"))
@@ -127,7 +133,7 @@ def scan(root: Path) -> ProjectFacts:
 
     for readme in ("README.md", "README.rst", "README.txt", "README"):
         if readme in names:
-            facts.readme = _read(root / readme)[:1500]
+            facts.readme = _read(ws, readme)[:1500]
             break
     return facts
 

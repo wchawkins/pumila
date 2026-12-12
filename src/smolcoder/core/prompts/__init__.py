@@ -39,8 +39,13 @@ def _family_rules(family: str) -> str:
 
 def project_instructions(root: Path) -> tuple[str, str] | None:
     """Return (filename, text) from SMOLCODER.md or AGENTS.md in the workspace root, if present."""
+    from ..tools.sandbox import SandboxError, Workspace
+    ws = Workspace(root)
     for name in PROJECT_INSTRUCTION_FILES:
-        p = root / name
+        try:                     # a cloned repo is untrusted: a symlink mustn't pull in a file from elsewhere
+            p = ws.resolve(name)
+        except SandboxError:
+            continue
         if p.is_file():
             text = p.read_text(encoding="utf-8", errors="replace").strip()
             if len(text) > PROJECT_INSTRUCTIONS_MAX_CHARS:

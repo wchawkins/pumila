@@ -5,6 +5,7 @@ import json
 import subprocess
 
 from smolcoder.core.project_init import overview_request, render_agents_md, scan
+from smolcoder.core.prompts import project_instructions
 
 
 def test_node_project(tmp_path):
@@ -40,3 +41,19 @@ def test_draft_without_an_overview_still_has_the_facts(tmp_path):
     assert "`make test`" in text
     assert text.startswith("# AGENTS.md\n\n## Commands")      # no placeholder for the missing overview
     assert f.name in overview_request(f)[1]["content"]
+
+
+def test_files_outside_the_project_are_not_read(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP SECRET")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "README.md").symlink_to(secret)
+    (proj / "AGENTS.md").symlink_to(secret)
+    assert scan(proj).readme == ""
+    assert project_instructions(proj) is None            # not pulled into the system prompt either
+
+
+def test_a_real_project_file_still_loads(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("Run make test.")
+    assert project_instructions(tmp_path) == ("AGENTS.md", "Run make test.")

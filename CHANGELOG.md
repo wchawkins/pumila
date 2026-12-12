@@ -53,3 +53,4 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 - A model that makes the same tool call and gets the same result several times in a row is told so; after five, the run stops. Before, it could repeat the call until the step limit.
   In a 2-trial check on the tasks where loops had appeared, gemma4:12b-it-qat went from 4 to 6 passes out of 6.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
+- `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.

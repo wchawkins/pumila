@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
 from dataclasses import replace
 from pathlib import Path
@@ -27,6 +28,7 @@ from ..core.models import ModelManager
 from ..core.text import estimate_tokens
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
+from ..core.tools.sandbox import SandboxError
 from .render import AutoDeny, Renderer, StopRun, TerminalApprover, working_label
 
 # name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
@@ -328,7 +330,7 @@ class Session:
     async def init_project(self) -> None:
         c = self.console
         root = self.workspace.root
-        existing = next((n for n in ("AGENTS.md", "SMOLCODER.md") if (root / n).exists()), None)
+        existing = next((n for n in ("AGENTS.md", "SMOLCODER.md") if os.path.lexists(root / n)), None)
         if existing:
             c.print(f"{existing} already exists, and is sent with every request (see /context). "
                     "Edit it directly, or delete it and run /init again.")
@@ -353,7 +355,13 @@ class Session:
         if not await self._confirm("Write AGENTS.md?"):
             c.print("Not written.")
             return
-        (root / "AGENTS.md").write_text(text, encoding="utf-8")
+        try:
+            target = self.workspace.resolve("AGENTS.md", for_write=True)
+            with open(target, "x", encoding="utf-8") as f:     # "x" fails on any existing path, symlinks too
+                f.write(text)
+        except (SandboxError, OSError) as e:
+            c.print(f"[red]✗ Couldn't write AGENTS.md: {escape(str(e))}[/]")
+            return
         c.print("Wrote AGENTS.md. It's used from your next task. Worth adding by hand: conventions, things "
                 "the agent should avoid, and how to run the app. Keep it short.")
 

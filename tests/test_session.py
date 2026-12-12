@@ -218,3 +218,16 @@ async def test_init_writes_nothing_unless_confirmed(session, mock):
     await session.command("/init")                 # non-interactive: no one to confirm
     assert not (session.workspace.root / "AGENTS.md").exists()
     assert "Not written." in output(session)
+
+
+async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, tmp_path):
+    outside = tmp_path / "outside.md"                    # doesn't exist: a dangling link passes .exists()
+    (session.workspace.root / "AGENTS.md").symlink_to(outside)
+
+    async def yes(question):
+        return True
+    monkeypatch.setattr(session, "_confirm", yes)
+    mock.SCRIPT[:] = [[{"content": "An overview."}]]
+    await session.command("/init")
+    assert not outside.exists()
+    assert "AGENTS.md already exists" in output(session)
