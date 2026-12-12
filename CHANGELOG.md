@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow [Semantic Versioning](https://semver.org/) from the first release.
+
+## [Unreleased]
+
+### Added
+
+- **Agent engine** (`smolcoder.core`):
+  - an async event stream shared by every interface;
+  - seven tools: read in windows, list, search, repo map, search/replace edits, write, run commands;
+  - JSON Schema checks on tool arguments, and recovery of tool calls written as text;
+  - context budgeting, with history compaction.
+- **Safety:**
+  - a workspace sandbox (symlink-safe paths, secrets refused, `.git/` read-only);
+  - approval modes: read-only, ask, auto-edit, full-auto;
+  - scrubbed command environments;
+  - undo through git checkpoints on hidden refs.
+- **CLI:** `smolcoder` (interactive) and `smolcoder run "task"`, with terminal approvals and diffs.
+- **Web UI:** `smolcoder serve` adds an Agent tab with streamed tool calls, diffs, Allow/Deny, Stop and Undo. It's protected by a server token, plus Host and Origin checks.
+- **One model in memory:** switching models unloads the others first; preloads use the context length of the request that follows.
+- **Model router** (`model = "auto"`):
+  - routes once per task: rules first, then a classifier on the already-loaded model;
+  - switches only when the gain beats a configurable margin;
+  - explains every choice.
+- **Eval suite** (`smolcoder eval`, `evals/`):
+  - 17 tasks across five categories, scored by hidden tests;
+  - reference solutions, with a test that every check fails without the solution and passes with it;
+  - reports and suggested router roles.
+- **Repository:** CI on Python 3.11–3.13, Dependabot, issue and PR templates, CONTRIBUTING and SECURITY.
+
+### Changed
+
+- `edit_file` forgives copied line numbers, indentation slips and collapsed blank lines, but only when the match is unique. In the evals, this cut gemma4:12b-it-qat's failed edits from 36 to 2.
+- The system prompt asks the model to check each requirement before finishing, and to act rather than announce what it will do next.
+
+### Fixed
+
+- A tool call that Ollama can't parse as JSON now goes back to the model as a retry, instead of ending the run.

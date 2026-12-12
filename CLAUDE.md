@@ -9,11 +9,16 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is in progress: the baseline run is in `evals/results/baseline/` (gitignored).
+- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is done, with results in `evals/results/` (gitignored). Phase 6 (repo setup: CI, CONTRIBUTING, SECURITY, templates) is under way.
 - **GitHub:** the repo is private, `wchawkins/smolcoder`.
   - Work goes to `main` through pull requests from feature branches. The user merges them with merge commits.
   - Phases 2–4 came in through PR #1; the eval suite through PR #2.
   - **Push, open PRs or change the GitHub repo only when the user asks.**
+  - **CI** (`.github/workflows/ci.yml`) runs ruff and pytest on Ubuntu with Python 3.11–3.13 for every PR. macOS runs only on pushes to `main`, because private repos bill macOS minutes at 10×. Actions are pinned to commit SHAs, and Dependabot updates them weekly.
+  - **Before the repo goes public:**
+    - Enable private vulnerability reporting (SECURITY.md relies on it), secret scanning with push protection, and branch protection on `main`.
+    - Add CodeQL. It isn't available for private repos on the free plan.
+    - Add a CODE_OF_CONDUCT with a contact address the user chooses.
 
 The phased roadmap is in the README's Roadmap section.
 
