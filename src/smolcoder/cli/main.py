@@ -96,15 +96,15 @@ def _serve(args: argparse.Namespace) -> int:
 
     from ..server.app import create_app
 
-    url = f"http://{args.host}:{args.port}"
     if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print("Refusing to bind to a non-local address: the web UI has no remote access protection.",
-              file=sys.stderr)
+        print("Refusing to bind to a non-local address: the web UI is for this machine only.", file=sys.stderr)
         return 2
-    print(f"smolcoder web UI → {url}  (Ctrl+C to stop)")
+    app = create_app()
+    url = f"http://{'[::1]' if args.host == '::1' else args.host}:{args.port}/?token={app.state.token}"
+    print(f"smolcoder web UI → {url}\n(this link signs your browser in; Ctrl+C to stop)")
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 

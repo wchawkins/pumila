@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local LLM Chat</title>
+  <title>smolcoder</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <aside id="sidebar">
     <button id="new-chat" class="primary">+ New chat</button>
     <ul id="conv-list"></ul>
+    <ul id="agent-list" class="hidden"></ul>
     <div class="sidebar-foot">
       <span id="status-dot" class="dot"></span><span id="status-text">Checking Ollama…</span>
     </div>
@@ -18,11 +19,17 @@
 
   <main>
     <header>
-      <select id="model-select" title="Model for this chat"></select>
+      <div class="tabs" role="tablist">
+        <button id="tab-chat" class="tab active" role="tab">Chat</button>
+        <button id="tab-agent" class="tab" role="tab">Agent</button>
+      </div>
+      <span id="chat-controls" class="controls">
+        <select id="model-select" title="Model for this chat"></select>
+        <label class="toggle" title="Let reasoning models think before answering">
+          <input type="checkbox" id="think-toggle"> Think
+        </label>
+      </span>
       <span id="model-status" class="hint"></span>
-      <label class="toggle" title="Let reasoning models think before answering">
-        <input type="checkbox" id="think-toggle"> Think
-      </label>
       <div class="spacer"></div>
       <button id="open-models" class="ghost">Models</button>
       <button id="open-settings" class="ghost">Settings</button>
@@ -32,7 +39,7 @@
 
     <section id="messages">
       <div id="empty" class="empty">
-        <h1>Local LLM Chat</h1>
+        <h1>Chat</h1>
         <p>Pick a model and start typing. Everything runs on this Mac.</p>
       </div>
     </section>
@@ -42,6 +49,51 @@
       <button type="submit" id="send" class="primary">Send</button>
       <button type="button" id="stop" class="danger hidden">Stop</button>
     </form>
+
+    <!-- Agent mode -->
+    <section id="agent-view" class="hidden">
+      <div id="agent-open" class="agent-open">
+        <h1>Agent</h1>
+        <p>The agent works inside one project folder: it reads and searches the code, proposes edits and commands,
+          and asks before running them (unless you choose another mode). Every turn can be undone.</p>
+        <form id="agent-open-form">
+          <input id="agent-path" placeholder="/Users/you/code/project" autocomplete="off" spellcheck="false">
+          <select id="agent-open-mode" title="Approval mode">
+            <option value="ask">Ask before edits and commands</option>
+            <option value="auto-edit">Edits without asking, commands ask</option>
+            <option value="read-only">Read-only</option>
+            <option value="full-auto">Full auto (nothing asks)</option>
+          </select>
+          <button class="primary">Open folder</button>
+        </form>
+        <div id="agent-recent"></div>
+        <div id="agent-open-error" class="err"></div>
+      </div>
+
+      <div id="agent-session" class="hidden">
+        <div id="agent-bar">
+          <span id="agent-where" class="where"></span>
+          <select id="agent-model" title="Model for this session"></select>
+          <select id="agent-mode" title="Approval mode">
+            <option value="read-only">read-only</option>
+            <option value="ask">ask</option>
+            <option value="auto-edit">auto-edit</option>
+            <option value="full-auto">full-auto</option>
+          </select>
+          <label class="toggle"><input type="checkbox" id="agent-think"> Think</label>
+          <div class="spacer"></div>
+          <button id="agent-undo" class="ghost" title="Restore files to before the last turn">Undo</button>
+          <button id="agent-clear" class="ghost" title="Start a new conversation in this folder">Clear</button>
+        </div>
+        <div id="agent-log"></div>
+        <form id="agent-composer">
+          <textarea id="agent-input" rows="1"
+            placeholder="Describe a task… (Enter to run, Shift+Enter for a new line)"></textarea>
+          <button type="submit" id="agent-run" class="primary">Run</button>
+          <button type="button" id="agent-stop" class="danger hidden">Stop</button>
+        </form>
+      </div>
+    </section>
   </main>
 
   <!-- Settings drawer -->
@@ -87,5 +139,6 @@
   </div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/agent.js"></script>
 </body>
 </html>

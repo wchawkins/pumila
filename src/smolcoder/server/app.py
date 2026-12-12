@@ -14,6 +14,8 @@ from .. import __version__
 from ..core import store
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
+from .agent_api import create_agent_router
+from .auth import LocalOnlyAuth, load_or_create_token
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 NO_THINKING_NOTICE = "This model doesn't support thinking. Answering without it."
@@ -60,12 +62,19 @@ def _auto_title(text: str) -> str:
     return title[:60] + ("…" if len(title) > 60 else "")
 
 
-def create_app(backend: OllamaBackend | None = None) -> FastAPI:
+def create_app(backend: OllamaBackend | None = None, token: str | None = None,
+               extra_hosts: tuple[str, ...] = ()) -> FastAPI:
+    """Build the web app. `token` defaults to the one saved in the data dir;
+    `extra_hosts` adds allowed Host names (tests use "testserver")."""
     backend = backend or OllamaBackend()
     models = ModelManager(backend)
     store.init()
+    token = token or load_or_create_token(store.data_dir())
 
-    app = FastAPI(title="smolcoder", version=__version__)
+    app = FastAPI(title="smolcoder", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.token = token
+    app.add_middleware(LocalOnlyAuth, token=token, extra_hosts=extra_hosts)
+    app.include_router(create_agent_router(backend, models))
 
     def require_conv(conv_id: int) -> dict:
         conv = store.get_conversation(conv_id)

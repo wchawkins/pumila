@@ -11,7 +11,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it. *(planned)*
 - **Prompts measured with evals**, not guesswork. *(planned)*
 
-> **Status: pre-alpha.** The agent works in the terminal today. Agent mode in the web UI, the model router and the eval suite are next. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal and in the web UI. The model router and the eval suite are next. See [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -57,13 +57,16 @@ In a session, describe a task. The agent reads and searches the code, proposes e
 
 ## Web UI
 
-- Streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
+`smolcoder serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
+
+- **Agent tab:** open a project folder, describe a task, and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop and Undo are one click.
+- **Chat tab:** streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
 - Saved conversations, stored locally in SQLite (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`).
 - Download, list and delete models, with a progress bar.
 - Per-chat system prompt, temperature and context length.
 - A "Think" toggle for reasoning models, shown in a collapsible block.
 
-The server listens only on `127.0.0.1` and refuses other addresses.
+The server listens only on `127.0.0.1`, requires the token on every request, refuses unknown `Host` headers (DNS rebinding) and cross-origin writes (CSRF), so other websites you visit can't drive the agent.
 
 ## Which models fit in 16 GB?
 
@@ -100,7 +103,7 @@ test_command = "pytest -q"
 
 1. ~~Package layout, one-model-in-memory manager~~
 2. ~~Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo~~
-3. Agent mode in the web UI, protected by a startup token
+3. ~~Agent mode in the web UI, protected by a startup token~~
 4. Model router: Auto or manual choice
 5. Eval suite and tuned system prompts
 6. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension

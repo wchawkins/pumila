@@ -207,3 +207,17 @@ def test_text_tool_call_fallback():
         "name"] == "list_dir"
     assert parse_text_tool_calls('{"name": "rm_rf", "arguments": {}}', reg) == []
     assert parse_text_tool_calls("Use read_file to look at it.", reg) == []
+
+
+async def test_approval_request_is_shown_before_waiting(mock_ollama_host, mock, proj):
+    """Interfaces must receive the ApprovalRequest (with its diff) before the loop waits for a decision."""
+    mock.SCRIPT[:] = [tc("write_file", path="x.py", content="x = 1\n"), say("ok")]
+    seen: list[str] = []
+
+    async def approve(req):
+        assert "approval_request" in seen, "approver called before the request was yielded"
+        return Decision(allow=True)
+
+    async for ev in make_agent(mock_ollama_host, proj, approver=approve).run("t"):
+        seen.append(ev.type)
+    assert (proj / "x.py").exists()

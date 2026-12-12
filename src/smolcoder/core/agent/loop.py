@@ -256,30 +256,25 @@ class Agent:
                 yield result(False, str(e))           # e.g. old_text not found: no need to ask the user
                 return
             if verdict == "ask":
-                decision = await self._ask(call_id, tool, args, preview)
-                if decision is None:
+                if self.approver is None:
                     yield result(False, "No one is available to approve this action, so it was not run.")
                     return
-                yield decision[0]
-                if not decision[1].allow:
-                    note = f" Their feedback: {decision[1].feedback}" if decision[1].feedback else ""
+                # Announce the request first so the interface can show the diff, then wait.
+                req = ApprovalRequest(call_id, tool.name, args, tool.summary(args), preview)
+                yield req
+                decision = await self.approver(req)
+                if not decision.allow:
+                    note = f" Their feedback: {decision.feedback}" if decision.feedback else ""
                     yield result(False, f"The user declined this {name} call.{note} "
                                         "Adjust your approach or ask what they'd like.")
                     return
-                if decision[1].always:
+                if decision.always:
                     self.permissions.allow_always(name)
             async for ev in self._checkpoint(tool, args):
                 yield ev
 
         out = await run_tool(tool, args, ctx)
         yield result(out.ok, out.text)
-
-    async def _ask(self, call_id: str, tool: Tool, args: dict, preview: str
-                   ) -> tuple[ApprovalRequest, Decision] | None:
-        if self.approver is None:
-            return None
-        req = ApprovalRequest(call_id, tool.name, args, tool.summary(args), preview)
-        return req, await self.approver(req)
 
     async def _checkpoint(self, tool: Tool, args: dict) -> AsyncIterator[Event]:
         try:

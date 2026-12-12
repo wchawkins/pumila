@@ -9,7 +9,7 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–2 are done: scaffold, agent engine and CLI. Next: agent mode in the web UI, the router, evals.
+- **Status:** phases 1–3 are done: scaffold, agent engine and CLI, web agent mode with token auth. Next: router, evals, GitHub.
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -58,7 +58,9 @@ The phased roadmap is in the README's Roadmap section.
   - It opens a new connection per call and uses `ON DELETE CASCADE`.
   - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.
   - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
-- `server/app.py` uses `create_app(backend)` as a factory, so tests inject a backend that points at the mock.
+- `server/app.py` uses `create_app(backend, token, extra_hosts)` as a factory, so tests inject a backend that points at the mock and pass `extra_hosts=("testserver",)` and a Bearer token.
+- `server/agent_api.py`: in-memory `WebSession`s. A run is an asyncio task that pushes event dicts into a queue, and `POST /api/agent/sessions/{id}/run` streams them. Approvals are futures keyed by `call_id`, resolved by `POST .../approve`. Closing the stream or `POST .../stop` cancels the run. **Starlette's TestClient buffers streams**, so mid-stream tests (approvals) run a real uvicorn in a thread (`tests/test_agent_api.py`).
+- `server/static/agent.js` renders the event stream; `app.js` handles chat and models. They share the helpers in `app.js` (`api`, `esc`, `renderMarkdown`, `readNdjson`).
 
 **Agent engine (`core/agent`, `core/tools`):**
 - `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
@@ -97,7 +99,12 @@ The agent's event protocol will extend this shape. Change both ends together.
 ## Security rules
 
 - `smolcoder serve` refuses to bind anywhere but localhost.
-- **Before any agent capability (file writes, commands) reaches the web UI, add a startup token plus `Host`/`Origin` checks.** Without them, any website the user visits could drive the agent through CSRF or DNS rebinding.
+- `server/auth.py: LocalOnlyAuth` is a pure ASGI middleware. `BaseHTTPMiddleware` would interfere with streaming and disconnect detection.
+  - Every request needs the token: the HttpOnly `SameSite=Strict` cookie set by visiting `/?token=…`, or `Authorization: Bearer`.
+  - The `Host` header must be loopback, which blocks DNS rebinding.
+  - Writes with a foreign `Origin` are refused, which blocks CSRF.
+  - The token is stored in `<data dir>/server_token` with mode 0600.
+  - **Every new route gets this protection automatically. Don't add routes outside the app.**
 - Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it.
 - Writes and commands require approval by default.
 - Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.

@@ -366,7 +366,7 @@ function renderMessages() {
   box.innerHTML = "";
   const msgs = state.conv?.messages || [];
   if (!msgs.length) {
-    box.innerHTML = `<div class="empty"><h1>Local LLM Chat</h1><p>${
+    box.innerHTML = `<div class="empty"><h1>Chat</h1><p>${
       state.models.length ? "Pick a model and start typing. Everything runs on this Mac."
                           : 'No models yet. Click <b>Models</b> to download one (try qwen3.5:4b first).'}</p></div>`;
     return;
