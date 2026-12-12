@@ -123,7 +123,7 @@ Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three 
 - **What still fails:**
   - `qwen3.5:9b` drops an existing `int()` conversion in `traceback-keyerror` (passed 1 of 3).
   - `gemma4:12b-it-qat` sometimes plans without reading the code first (`plan-cache`, 1 of 3).
-  - Both models found `regex-phone` hardest (qwen 2 of 3, gemma 1 of 3): they repeated themselves until the time ran out. smolcoder now stops replies that repeat the same line and calls that keep returning the same result; that change hasn't been measured on real models yet.
+  - Both models found `regex-phone` hardest (qwen 2 of 3, gemma 1 of 3): they repeated themselves until the time ran out. smolcoder now stops replies that repeat the same line and calls that keep returning the same result. In a 2-trial check on the three tasks where loops had appeared, gemma4 went from 4 to 6 passes out of 6, in two-thirds of the time, and each time a guard fired, the model acted next.
 - Before the current edit matching and prompt rules, one trial scored 14/17 and 12/17, and gemma4 had 36 failed edits.
 
 ## Roadmap

@@ -91,6 +91,7 @@ The phased roadmap is in the README's Roadmap section.
 - **Loop guards** (`loop.py`), both from eval transcripts:
   - `RepeatedLines` watches streamed content and thinking. The same line of 20+ characters (outside code fences) 3 times means the reply is looping. The stream is closed (`contextlib.aclosing`; a bare `break` leaves Ollama generating), history keeps the reply up to the loop, and the model is asked to act. It counts as an invalid step.
   - The same tool call with the same result `REPEAT_NUDGE` (3) times in a row: the tool result says so. At `REPEAT_STOP` (5) the run ends with an error. A different call or result in between resets the count.
+  - Live check (`evals/results/guards-check`: `regex-phone`, `json-output-flag`, `traceback-keyerror`, both models, seeds 2–3): gemma4 4/6 → 6/6 and 20.5 → 13.5 min; qwen 4/6 → 5/6 with no guard firing (so that's run-to-run variance: the same seed doesn't reproduce a run exactly). The line check fired 3 times, each on a genuine loop, and gemma made the edit right after; the call guard nudged and stopped one finished run 70 s sooner, still passing.
   - Both were checked against all recorded transcripts for false positives. Re-check if you change the thresholds. Those runs all had thinking off (the default), so the thinking side of `RepeatedLines` hasn't been checked on real reasoning traces.
   - A reply cut off for looping never gets Ollama's `done` chunk, so its tokens are missing from `eval_*` and `prompt_eval_*`. Runs with loops look cheaper than they were.
 - `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
@@ -128,7 +129,7 @@ The phased roadmap is in the README's Roadmap section.
 What still fails after tuning (passes out of 3):
 - qwen3.5:9b: `traceback-keyerror` 1/3. It drops an existing `int()` conversion; the "check each requirement" rule doesn't catch it.
 - gemma4:12b-it-qat: `plan-cache` 1/3. It writes a generic plan ("File: to be identified") without reading the code.
-- Both: `regex-phone` (qwen 2/3, gemma 1/3). qwen re-ran one identical command 9 times; gemma talked in circles about escaping for minutes, after writing the right regex near the start. The loop guards target these and haven't been measured on real models yet.
+- Both: `regex-phone` (qwen 2/3, gemma 1/3). qwen re-ran one identical command 9 times; gemma talked in circles about escaping for minutes, after writing the right regex near the start. The loop guards target these.
 - Several "passes" spent their last ~20 steps repeating an identical call until the step limit (the task was already done). The repeat guard ends those early.
 - The parse-error retry never fired in the 3-trial run (0 invalid calls), so it's still untested on real models.
 - gemma4 occasionally leaks channel markers (`<channel|>`, `thought`) into its content with thinking off: 6 of its 68 transcripts, 3 of them `regex-phone`. Probably its Ollama chat template; not investigated.
