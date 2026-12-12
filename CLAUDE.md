@@ -9,7 +9,7 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Next: evals, GitHub.
+- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is in progress. The private GitHub repo is `wchawkins/smolcoder`; PR #1 holds phases 2–4.
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -27,6 +27,8 @@ The phased roadmap is in the README's Roadmap section.
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
 .venv/bin/smolcoder run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
+.venv/bin/smolcoder eval -m qwen3.5:9b,gemma4:12b-it-qat   # eval suite on real models (~20 min per model; GPU busy)
+.venv/bin/smolcoder eval -m qwen3.5:9b --only fix-pagination   # one task
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
@@ -79,6 +81,14 @@ The phased roadmap is in the README's Roadmap section.
   - Roles come from the user config's `[router]` table; a project config can't set it.
   - In tests, the mock answers `format` requests from `mock_ollama.CLASSIFY` without consuming `SCRIPT`; `LOADS` records every (re)load.
 - `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
+
+**Evals (`src/smolcoder/evals.py`, `evals/`):**
+- Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
+- Each run copies `repo/` into a temp folder, makes a fresh git repo there, and drives `Agent` directly in full-auto mode with an explicit `Config`. The user's config is ignored, and the seed is `--seed` plus the trial number.
+- Results go to `evals/results/` (gitignored).
+- `tests/test_eval_tasks.py` requires every check to fail on the untouched repo and pass with `solution/`. Keep it green when you add or change a task.
+- Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks`, because the fixtures contain deliberate bugs.
+- **Don't edit prompts while an eval is running.** They're read at run time, so the results would mix two versions.
 
 **Known weakness (for the evals):** with search/replace edits, small models confuse escape sequences. A live run of qwen3.5:9b wrote a real newline for a literal `\n` in `old_text`, then fell back to `write_file`. A line-range edit tool is a candidate fix.
 
