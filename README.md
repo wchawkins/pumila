@@ -6,11 +6,12 @@ smolcoder runs entirely on your own hardware through [Ollama](https://ollama.com
 It's designed around what small models (roughly 4–14B parameters) and modest machines (a 16 GB laptop or mini PC) can do reliably:
 
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
+- **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
+- **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it. *(planned)*
-- **Edits small models get right:** search/replace blocks, line-windowed file reads, trimmed tool output, a cheap repo map. *(planned)*
 - **Prompts measured with evals**, not guesswork. *(planned)*
 
-> **Status: pre-alpha.** Today smolcoder is a local chat UI with model management. The agent engine, the CLI and the router are being built. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal today. Agent mode in the web UI, the model router and the eval suite are next. See [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -28,7 +29,33 @@ cd smolcoder
 
 Or, inside a virtual environment: `pip install -e ".[dev]"`, then `smolcoder serve`.
 
-## Web UI (today)
+## Using the agent (CLI)
+
+```bash
+cd your-project
+smolcoder                                   # interactive session
+smolcoder run "add a --version flag and a test for it"
+smolcoder run --mode read-only "explain how auth works here"
+```
+
+In a session, describe a task. The agent reads and searches the code, proposes edits and commands, and asks before running them:
+`y` yes · `n` no · `a` always (this session) · `s` stop · or type feedback to decline with a reason. Ctrl+C stops a run.
+
+| Command | |
+|---|---|
+| `/model [name]` | show or switch the model (unloads the current one) |
+| `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
+| `/think` | toggle thinking |
+| `/undo` | restore files to before the agent's last turn |
+| `/context` · `/clear` · `/help` · `/exit` | |
+
+**Undo:** in a git repo, smolcoder snapshots the working tree before the agent's first change in each turn (under `refs/smolcoder/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
+
+**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions).
+
+**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted.
+
+## Web UI
 
 - Streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
 - Saved conversations, stored locally in SQLite (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`).
@@ -53,6 +80,16 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s a
 
 ## Configuration
 
+Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux) → the project's `.smolcoder/config.toml` → command-line flags.
+
+```toml
+model = "qwen3.5:9b"
+mode = "ask"
+num_ctx = 16384
+max_steps = 30
+test_command = "pytest -q"
+```
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
@@ -62,7 +99,7 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s a
 ## Roadmap
 
 1. ~~Package layout, one-model-in-memory manager~~
-2. Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo
+2. ~~Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo~~
 3. Agent mode in the web UI, protected by a startup token
 4. Model router: Auto or manual choice
 5. Eval suite and tuned system prompts

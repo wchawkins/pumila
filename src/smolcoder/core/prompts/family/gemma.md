@@ -1,0 +1,1 @@
+- When the user names a specific command or file, act on it first (run that command, read that file) before exploring elsewhere.

@@ -9,7 +9,7 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phase 1 (scaffold) is done. The agent loop, tools, router and evals are next.
+- **Status:** phases 1–2 are done: scaffold, agent engine and CLI. Next: agent mode in the web UI, the router, evals.
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -26,13 +26,14 @@ The phased roadmap is in the README's Roadmap section.
 .venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
+.venv/bin/smolcoder run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
-- **macOS gotcha:** new files can get the `hidden` flag, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
-  - `run.sh` clears the flag after each install.
-  - pytest doesn't depend on it, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
-  - Manual fix: `chflags nohidden .venv/lib/python3*/site-packages/*.pth`.
+- **iCloud gotcha (this machine):** the project lives on an iCloud-synced Desktop. iCloud marks synced files `hidden`, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
+  - The real venv is therefore `.venv.nosync/` (iCloud never syncs `*.nosync`), and `.venv` is a symlink to it. `run.sh` sets it up this way on macOS.
+  - pytest doesn't depend on the `.pth`, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
+  - If imports break again: `chflags -R nohidden .venv.nosync`.
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
   - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
@@ -58,6 +59,21 @@ The phased roadmap is in the README's Roadmap section.
   - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.
   - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
 - `server/app.py` uses `create_app(backend)` as a factory, so tests inject a backend that points at the mock.
+
+**Agent engine (`core/agent`, `core/tools`):**
+- `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
+- Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
+- Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
+- Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
+- `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
+- `tools/sandbox.py: Workspace.resolve()` is the single gate for model-supplied paths: it follows symlinks, keeps paths inside the root, refuses secrets (`.env`, keys), and makes `.git/` read-only. Listings skip symlinks that point outside. Commands run with a scrubbed env (anything named `*KEY*`, `*TOKEN*`, … is dropped), their own process group (killed on timeout or stop), and an output cap.
+- `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/smolcoder/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`).
+- `tools/permissions.py` modes: read-only, ask, auto-edit, full-auto. In read-only mode, only read tools are even offered to the model.
+- `core/config.py` layers defaults, user config, project config (`.smolcoder/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted.
+- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Measure changes with evals once they exist.
+- `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
+
+**Known weakness (for the evals):** with search/replace edits, small models confuse escape sequences. A live run of qwen3.5:9b wrote a real newline for a literal `\n` in `old_text`, then fell back to `write_file`. A line-range edit tool is a candidate fix.
 
 **Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`

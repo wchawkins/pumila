@@ -36,6 +36,7 @@ def mock_ollama_host() -> str:
 def _isolated(tmp_path, monkeypatch):
     """Every test gets its own data directory and a fresh fake Ollama state."""
     monkeypatch.setenv("SMOLCODER_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SMOLCODER_CONFIG", str(tmp_path / "no-user-config.toml"))
     mock_ollama.reset()
 
 

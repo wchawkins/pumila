@@ -1,0 +1,202 @@
+"""Interactive terminal session and one-shot runs."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import signal
+from dataclasses import replace
+from pathlib import Path
+
+import httpx
+from prompt_toolkit import PromptSession
+from prompt_toolkit.history import FileHistory
+from rich.console import Console
+from rich.markup import escape
+
+from .. import __version__
+from ..core import store
+from ..core.agent import Agent, Approver, Done
+from ..core.config import Config
+from ..core.llm import OllamaBackend, OllamaError
+from ..core.models import ModelManager
+from ..core.tools import MODES, Workspace
+from ..core.tools.checkpoint import CheckpointError
+from .render import AutoDeny, Renderer, StopRun, TerminalApprover
+
+HELP = """[bold]Commands[/]
+  /model [name]   show or switch the model (switching unloads the current one)
+  /mode [mode]    show or set approvals: read-only | ask | auto-edit | full-auto
+  /think          toggle thinking (slower, often better for tricky tasks)
+  /undo           restore files to before the agent's last turn
+  /context        show how full the context window is
+  /clear          start a new conversation (keeps undo history)
+  /help           this help
+  /exit           quit (or Ctrl+D)
+While the agent works, Ctrl+C stops it."""
+
+EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
+
+
+def check_workspace(root: Path) -> str | None:
+    """Refuse workspaces that are far too broad to hand to an agent."""
+    if root == Path("/") or root == Path.home().resolve():
+        return (f"Refusing to use {root} as the workspace: it's too broad. "
+                "cd into a project folder, or pass -C <project>.")
+    return None
+
+
+class Session:
+    def __init__(self, config: Config, root: Path, console: Console, interactive: bool):
+        self.console = console
+        self.backend = OllamaBackend(config.ollama_host)
+        self.models = ModelManager(self.backend)
+        self.workspace = Workspace(root, allow_secrets=config.allow_secrets)
+        self.prompt: PromptSession | None = None
+        approver: Approver
+        if interactive:
+            store.data_dir().mkdir(parents=True, exist_ok=True)
+            self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")))
+            approver = TerminalApprover(self.prompt)
+        else:
+            approver = AutoDeny()
+        self.agent = Agent(self.backend, self.models, self.workspace, config, approver)
+        self.renderer = Renderer(console)
+        self._preload: asyncio.Task | None = None
+
+    # ------------------------------------------------------------ running a task
+
+    async def run_task(self, task: str) -> str:
+        """Run one task, rendering events. Returns the Done reason ('stopped' on Ctrl+C)."""
+        loop = asyncio.get_running_loop()
+        current = asyncio.current_task()
+        reason = "stopped"
+        gen = self.agent.run(task)
+        stop_requested = False
+
+        def on_sigint() -> None:
+            nonlocal stop_requested
+            stop_requested = True
+            if current:
+                current.cancel()
+
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(signal.SIGINT, on_sigint)
+        try:
+            async for ev in gen:
+                self.renderer.event(ev)
+                if ev.type == "done":
+                    reason = ev.reason
+        except StopRun:
+            self.renderer.event(Done("stopped"))
+        except asyncio.CancelledError:
+            if not stop_requested:
+                raise                      # cancelled by something other than Ctrl+C
+            if current:
+                current.uncancel()
+            self.renderer.event(Done("stopped"))
+        finally:
+            with contextlib.suppress(NotImplementedError):
+                loop.remove_signal_handler(signal.SIGINT)
+            await gen.aclose()
+        return reason
+
+    # ------------------------------------------------------------ interactive loop
+
+    def banner(self) -> None:
+        c = self.console
+        cfg = self.agent.config
+        c.print(f"[bold]smolcoder[/] {__version__} [dim]·[/] {escape(self.agent.model)} [dim]·[/] "
+                f"mode: [bold]{self.agent.mode}[/] [dim]·[/] {escape(str(self.workspace.root))}")
+        c.print("[dim]Describe a task, or /help. Ctrl+C stops the agent; Ctrl+D quits.[/]")
+        for note in cfg.notes:
+            c.print(f"[yellow]› {escape(note)}[/]")
+        if self.agent.mode == "full-auto":
+            c.print("[bold yellow]› full-auto: files will be changed and commands run without asking.[/]")
+
+    async def repl(self) -> int:
+        assert self.prompt is not None
+        self.banner()
+        self._preload = asyncio.create_task(self._activate(self.agent.model, quiet=True))
+        while True:
+            try:
+                text = (await self.prompt.prompt_async("\n› ")).strip()
+            except KeyboardInterrupt:
+                continue
+            except EOFError:
+                return 0
+            if not text:
+                continue
+            if text.startswith("/"):
+                if await self.command(text) == "exit":
+                    return 0
+                continue
+            await self.run_task(text)
+
+    async def _activate(self, name: str, quiet: bool = False) -> bool:
+        try:
+            if not quiet:
+                with self.console.status(f"Loading {name}…"):
+                    res = await self.models.activate(name, self.agent.config.num_ctx)
+                if res.get("load_seconds"):
+                    self.console.print(f"[dim]Loaded {escape(name)} in {res['load_seconds']}s[/]")
+            else:
+                await self.models.activate(name, self.agent.config.num_ctx)
+            return True
+        except OllamaError as e:
+            if not quiet:
+                hint = f" Install it with: ollama pull {name}" if e.status == 404 else ""
+                self.console.print(f"[red]✗ {escape(e.message)}.{hint}[/]")
+            return False
+        except httpx.HTTPError as e:
+            if not quiet:
+                self.console.print(f"[red]✗ Can't reach Ollama at {self.backend.host}: {escape(str(e))}[/]")
+            return False
+
+    async def command(self, line: str) -> str | None:
+        c = self.console
+        cmd, _, arg = line.partition(" ")
+        arg = arg.strip()
+        if cmd in ("/exit", "/quit"):
+            return "exit"
+        if cmd == "/help":
+            c.print(HELP)
+        elif cmd == "/model":
+            if not arg:
+                try:
+                    names = sorted(m["name"] for m in await self.backend.list_models())
+                except (httpx.HTTPError, OllamaError):
+                    names = []
+                c.print(f"Current: [bold]{escape(self.agent.model)}[/]")
+                if names:
+                    c.print("Installed: " + ", ".join(escape(n) for n in names))
+            elif await self._activate(arg):
+                self.agent.set_model(arg)
+                c.print(f"Model: [bold]{escape(arg)}[/]")
+        elif cmd == "/mode":
+            if not arg:
+                c.print(f"Mode: [bold]{self.agent.mode}[/]  (choices: {', '.join(MODES)})")
+            elif arg in MODES:
+                self.agent.set_mode(arg)
+                c.print(f"Mode: [bold]{arg}[/]")
+            else:
+                c.print(f"[red]Unknown mode. Choose one of: {', '.join(MODES)}[/]")
+        elif cmd == "/think":
+            self.agent.config = replace(self.agent.config, think=not self.agent.config.think)
+            c.print(f"Thinking: [bold]{'on' if self.agent.config.think else 'off'}[/]")
+        elif cmd == "/undo":
+            try:
+                changed = await asyncio.to_thread(self.agent.checkpoints.undo)
+                c.print(f"Restored {len(changed)} file(s): " + ", ".join(escape(p) for p in changed)
+                        if changed else "Nothing had changed since that checkpoint.")
+            except CheckpointError as e:
+                c.print(f"[yellow]{escape(str(e))}[/]")
+        elif cmd == "/context":
+            used, budget = self.agent.context_usage()
+            c.print(f"Context: ~{used:,} of {budget:,} tokens ({100 * used // max(budget, 1)}%) "
+                    f"· num_ctx {self.agent.config.num_ctx:,}")
+        elif cmd == "/clear":
+            self.agent.reset()
+            c.print("Started a new conversation.")
+        else:
+            c.print(f"[red]Unknown command {escape(cmd)}. Try /help.[/]")
+        return None

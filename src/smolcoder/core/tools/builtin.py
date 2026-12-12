@@ -1,0 +1,413 @@
+"""The agent's built-in tools.
+
+Deliberately few, with small schemas and short descriptions: small models
+pick the right tool more often from a short list. Every output is trimmed
+before it reaches the model.
+"""
+from __future__ import annotations
+
+import ast
+import asyncio
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from ..text import truncate_middle
+from .base import Tool, ToolContext, ToolOutput, ToolRegistry
+from .edit import EditError, apply_edit, unified_diff
+from .sandbox import SandboxError, Workspace
+
+READ_MAX_LINES = 250
+LIST_MAX_ENTRIES = 300
+SEARCH_MAX_MATCHES = 60
+REPO_MAP_MAX_CHARS = 8000
+MAX_FILE_BYTES = 2_000_000
+
+IGNORED_DIRS = {".git", "node_modules", ".venv", "venv", "env", "__pycache__", ".mypy_cache",
+                ".pytest_cache", ".ruff_cache", ".tox", "dist", "build", "target", ".next",
+                ".idea", ".vscode", ".gradle", ".cache", "coverage", ".coverage"}
+
+
+# ---------------------------------------------------------------- helpers
+
+def _read_text(path: Path) -> str:
+    data = path.read_bytes()
+    if len(data) > MAX_FILE_BYTES:
+        raise ToolFailure(f"{path.name} is {len(data) // 1024} KB, too large to read whole.")
+    if b"\0" in data[:8192]:
+        raise ToolFailure(f"{path.name} looks like a binary file.")
+    return data.decode("utf-8", errors="replace")
+
+
+class ToolFailure(Exception):
+    pass
+
+
+def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
+    """Files under `sub`, honouring .gitignore when the workspace is a git repo."""
+    files: list[Path] = []
+    if (ws.root / ".git").exists() and shutil.which("git"):
+        try:
+            out = subprocess.run(  # noqa: S603 - fixed argv, no shell
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", str(sub)],
+                cwd=ws.root, capture_output=True, timeout=20, check=True,
+            ).stdout.decode(errors="replace")
+            files = [ws.root / p for p in out.split("\0") if p]
+            return sorted(f for f in files if f.is_file() and _inside(ws, f))
+        except (subprocess.SubprocessError, OSError):
+            files = []
+    for p in sorted(sub.rglob("*")):
+        rel_parts = p.relative_to(ws.root).parts
+        if any(part in IGNORED_DIRS for part in rel_parts):
+            continue
+        if p.is_file() and _inside(ws, p):
+            files.append(p)
+    return files
+
+
+def _inside(ws: Workspace, p: Path) -> bool:
+    """False for symlinks that point outside the workspace."""
+    return p.resolve().is_relative_to(ws.root)
+
+
+def _safe_rel(ws: Workspace, files: list[Path]) -> list[str]:
+    out = []
+    for f in files:
+        rel = f.relative_to(ws.root)
+        if not ws.allow_secrets and ws.is_secret(rel):
+            continue
+        out.append(rel.as_posix())
+    return out
+
+
+# ---------------------------------------------------------------- read_file
+
+async def _read_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    path = ctx.workspace.resolve(args["path"])
+    if path.is_dir():
+        return ToolOutput(False, f"{args['path']} is a directory. Use list_dir.")
+    if not path.exists():
+        return ToolOutput(False, f"{args['path']} does not exist. Use list_dir or search to find the file.")
+    lines = _read_text(path).splitlines()
+    total = len(lines)
+    start = max(1, int(args.get("start_line") or 1))
+    end = int(args.get("end_line") or (start + READ_MAX_LINES - 1))
+    end = min(end, total, start + READ_MAX_LINES - 1)
+    if total == 0:
+        return ToolOutput(True, f"{ctx.workspace.rel(path)} is empty.")
+    if start > total:
+        return ToolOutput(False, f"start_line {start} is past the end ({total} lines).")
+    body = "\n".join(f"{n:>5}| {lines[n - 1]}" for n in range(start, end + 1))
+    header = f"{ctx.workspace.rel(path)} (lines {start}-{end} of {total})"
+    more = f"\n[{total - end} more lines; read again with start_line={end + 1}]" if end < total else ""
+    return ToolOutput(True, f"{header}\n{body}{more}")
+
+
+READ_FILE = Tool(
+    name="read_file",
+    description="Read a text file. Returns numbered lines; read large files in ranges.",
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string", "description": "Path relative to the workspace root"},
+        "start_line": {"type": "integer", "minimum": 1, "description": "First line (default 1)"},
+        "end_line": {"type": "integer", "minimum": 1,
+                     "description": f"Last line (max {READ_MAX_LINES} lines per read)"},
+    }, "required": ["path"]},
+    risk="read", run=_read_file, summary=lambda a: f"Read {a.get('path')}",
+)
+
+
+# ---------------------------------------------------------------- list_dir
+
+async def _list_dir(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    ws = ctx.workspace
+    base = ws.resolve(args.get("path") or ".")
+    if not base.is_dir():
+        return ToolOutput(False, f"{args.get('path')} is not a directory.")
+    depth = min(int(args.get("depth") or 2), 5)
+    files = await asyncio.to_thread(_workspace_files, ws, base)
+    entries: set[str] = set()
+    base_rel = base.relative_to(ws.root)
+    for rel in _safe_rel(ws, files):
+        parts = Path(rel).relative_to(base_rel).parts if str(base_rel) != "." else Path(rel).parts
+        for i in range(1, min(len(parts), depth) + 1):
+            is_dir = i < len(parts)
+            entries.add("/".join(parts[:i]) + ("/" if is_dir else ""))
+    listing = sorted(entries)
+    note = ""
+    if len(listing) > LIST_MAX_ENTRIES:
+        note = f"\n[{len(listing) - LIST_MAX_ENTRIES} more entries; list a subdirectory]"
+        listing = listing[:LIST_MAX_ENTRIES]
+    title = ws.rel(base)
+    return ToolOutput(True, f"{title}/ ({len(files)} files)\n" + "\n".join(listing) + note)
+
+
+LIST_DIR = Tool(
+    name="list_dir",
+    description="List files and folders (ignores .gitignore'd and build folders).",
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string", "description": "Directory relative to the workspace root (default .)"},
+        "depth": {"type": "integer", "minimum": 1, "maximum": 5, "description": "How many levels (default 2)"},
+    }},
+    risk="read", run=_list_dir, summary=lambda a: f"List {a.get('path') or '.'}",
+)
+
+
+# ---------------------------------------------------------------- search
+
+async def _search(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    ws = ctx.workspace
+    base = ws.resolve(args.get("path") or ".")
+    pattern = args["pattern"]
+    try:
+        rx = re.compile(pattern)
+    except re.error as e:
+        return ToolOutput(False, f"Invalid regex: {e}. Escape special characters like ( ) [ ] . *")
+    glob = args.get("glob")
+
+    def scan() -> list[str]:
+        hits: list[str] = []
+        targets = [base] if base.is_file() else _workspace_files(ws, base)
+        for f in targets:
+            rel = f.relative_to(ws.root)
+            if glob and not (rel.match(glob) or Path(rel.name).match(glob)):
+                continue
+            if not ws.allow_secrets and ws.is_secret(rel):
+                continue
+            try:
+                text = _read_text(f)
+            except (ToolFailure, OSError):
+                continue
+            for n, line in enumerate(text.splitlines(), 1):
+                if rx.search(line):
+                    hits.append(f"{rel.as_posix()}:{n}: {line.strip()[:200]}")
+                    if len(hits) > SEARCH_MAX_MATCHES:
+                        return hits
+        return hits
+
+    hits = await asyncio.to_thread(scan)
+    if not hits:
+        return ToolOutput(True, f"No matches for /{pattern}/.")
+    more = ""
+    if len(hits) > SEARCH_MAX_MATCHES:
+        hits, more = hits[:SEARCH_MAX_MATCHES], "\n[more matches omitted; narrow the pattern or path]"
+    return ToolOutput(True, "\n".join(hits) + more)
+
+
+SEARCH = Tool(
+    name="search",
+    description="Search file contents with a regular expression. Returns path:line: text.",
+    parameters={"type": "object", "properties": {
+        "pattern": {"type": "string", "description": "Python regular expression"},
+        "path": {"type": "string", "description": "File or directory to search (default .)"},
+        "glob": {"type": "string", "description": "Only files matching this glob, e.g. *.py"},
+    }, "required": ["pattern"]},
+    risk="read", run=_search, summary=lambda a: f"Search /{a.get('pattern')}/",
+)
+
+
+# ---------------------------------------------------------------- repo_map
+
+_SYMBOL_PATTERNS = {
+    (".js", ".jsx", ".ts", ".tsx", ".mjs"): re.compile(
+        r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+\w+|class\s+\w+|"
+        r"(?:const|let)\s+\w+\s*=\s*(?:async\s*)?\([^)]*\)\s*=>|interface\s+\w+|type\s+\w+\s*=)"),
+    (".go",): re.compile(r"^(?:func\s+(?:\([^)]*\)\s*)?\w+|type\s+\w+\s+(?:struct|interface))"),
+    (".rs",): re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?(?:fn\s+\w+|struct\s+\w+|enum\s+\w+|trait\s+\w+|impl\b)"),
+    (".java", ".kt", ".cs", ".swift"): re.compile(
+        r"^\s*(?:public|private|protected|internal|open|override|static|final|\s)*"
+        r"(?:class|interface|enum|struct|fun|func|record)\s+\w+"),
+    (".rb",): re.compile(r"^\s*(?:class|module|def)\s+[\w.]+"),
+    (".c", ".h", ".cpp", ".hpp", ".cc"): re.compile(r"^(?!\s)(?:[\w\*\s]+\s+)?\**\w+\s*\([^;]*$"),
+}
+
+
+def _python_symbols(text: str) -> list[str]:
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    out = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            out.append(f"def {node.name}({_args(node)})")
+        elif isinstance(node, ast.ClassDef):
+            out.append(f"class {node.name}")
+            for sub in node.body:
+                if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
+                        sub.name.startswith("_") and sub.name != "__init__"):
+                    out.append(f"  def {sub.name}({_args(sub)})")
+    return out
+
+
+def _args(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    names = [a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs]
+    if fn.args.vararg:
+        names.append("*" + fn.args.vararg.arg)
+    if fn.args.kwarg:
+        names.append("**" + fn.args.kwarg.arg)
+    return ", ".join(names)
+
+
+def _symbols(path: Path, text: str) -> list[str]:
+    if path.suffix == ".py":
+        return _python_symbols(text)
+    for exts, rx in _SYMBOL_PATTERNS.items():
+        if path.suffix in exts:
+            return [m.group(0).strip()[:100] for line in text.splitlines() if (m := rx.match(line))][:40]
+    return []
+
+
+def build_repo_map(ws: Workspace, base: Path, max_chars: int = REPO_MAP_MAX_CHARS) -> str:
+    files = _workspace_files(ws, base)
+    out: list[str] = []
+    size = 0
+    for rel in _safe_rel(ws, files):
+        f = ws.root / rel
+        syms: list[str] = []
+        try:
+            if f.stat().st_size < 400_000:
+                syms = _symbols(f, _read_text(f))
+        except (ToolFailure, OSError):
+            pass
+        block = rel + "".join(f"\n  {s}" for s in syms)
+        if size + len(block) > max_chars:
+            out.append(f"[map truncated: {len(files) - len(out)} more files; map a subdirectory]")
+            break
+        out.append(block)
+        size += len(block) + 1
+    return "\n".join(out) if out else "(no files)"
+
+
+async def _repo_map(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    base = ctx.workspace.resolve(args.get("path") or ".")
+    if not base.is_dir():
+        return ToolOutput(False, f"{args.get('path')} is not a directory.")
+    return ToolOutput(True, await asyncio.to_thread(build_repo_map, ctx.workspace, base))
+
+
+REPO_MAP = Tool(
+    name="repo_map",
+    description="Overview of the code: each file with its classes and functions. Use it to find where things are.",
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string", "description": "Directory to map (default .)"},
+    }},
+    risk="read", run=_repo_map, summary=lambda a: f"Map {a.get('path') or '.'}",
+)
+
+
+# ---------------------------------------------------------------- edit_file / write_file
+
+async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str, str, bool]:
+    path = ctx.workspace.resolve(args["path"], for_write=True)
+    if not path.is_file():
+        raise ToolFailure(f"{args['path']} does not exist. Use write_file to create a new file.")
+    before = _read_text(path)
+    try:
+        res = apply_edit(before, args["old_text"], args["new_text"], bool(args.get("replace_all")))
+    except EditError as e:
+        raise ToolFailure(str(e)) from e
+    return path, before, res.new_text, res.fuzzy
+
+
+async def _edit_preview(args: dict[str, Any], ctx: ToolContext) -> str:
+    path, before, after, _ = await _plan_edit(args, ctx)
+    return unified_diff(ctx.workspace.rel(path), before, after)
+
+
+async def _edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    path, before, after, fuzzy = await _plan_edit(args, ctx)
+    path.write_text(after, encoding="utf-8")
+    rel = ctx.workspace.rel(path)
+    diff = truncate_middle(unified_diff(rel, before, after, context=1), max_chars=2500, max_lines=60)
+    note = " (matched ignoring indentation)" if fuzzy else ""
+    return ToolOutput(True, f"Edited {rel}{note}.\n{diff}", changed_files=[rel])
+
+
+EDIT_FILE = Tool(
+    name="edit_file",
+    description=("Replace exact text in a file. old_text must match the file exactly (copy it from "
+                 "read_file without line numbers) and should match only one place."),
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string"},
+        "old_text": {"type": "string", "description": "Exact existing text, including indentation"},
+        "new_text": {"type": "string", "description": "Replacement text"},
+        "replace_all": {"type": "boolean", "description": "Replace every match (default false)"},
+    }, "required": ["path", "old_text", "new_text"]},
+    risk="write", run=_edit_file, summary=lambda a: f"Edit {a.get('path')}", preview=_edit_preview,
+)
+
+
+async def _write_preview(args: dict[str, Any], ctx: ToolContext) -> str:
+    path = ctx.workspace.resolve(args["path"], for_write=True)
+    before = _read_text(path) if path.is_file() else ""
+    return unified_diff(ctx.workspace.rel(path), before, args["content"])
+
+
+async def _write_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    path = ctx.workspace.resolve(args["path"], for_write=True)
+    if path.is_dir():
+        return ToolOutput(False, f"{args['path']} is a directory.")
+    existed = path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = args["content"]
+    path.write_text(content, encoding="utf-8")
+    rel = ctx.workspace.rel(path)
+    verb = "Overwrote" if existed else "Created"
+    return ToolOutput(True, f"{verb} {rel} ({len(content.splitlines())} lines).", changed_files=[rel])
+
+
+WRITE_FILE = Tool(
+    name="write_file",
+    description="Create a new file, or replace a whole file. For changes to existing files prefer edit_file.",
+    parameters={"type": "object", "properties": {
+        "path": {"type": "string"},
+        "content": {"type": "string", "description": "The complete file content"},
+    }, "required": ["path", "content"]},
+    risk="write", run=_write_file, summary=lambda a: f"Write {a.get('path')}", preview=_write_preview,
+)
+
+
+# ---------------------------------------------------------------- run_command
+
+async def _run_command(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    timeout = min(float(args.get("timeout_seconds") or ctx.command_timeout), 600.0)
+    res = await ctx.workspace.run(args["command"], timeout=timeout)
+    out = truncate_middle(res.output.strip(), max_chars=6000, max_lines=120) or "(no output)"
+    if res.timed_out:
+        return ToolOutput(False, f"Timed out after {timeout:.0f}s and was stopped.\n{out}")
+    return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code}\n{out}")
+
+
+RUN_COMMAND = Tool(
+    name="run_command",
+    description="Run a shell command in the workspace root (tests, linters, git status, builds). Not interactive.",
+    parameters={"type": "object", "properties": {
+        "command": {"type": "string"},
+        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+    }, "required": ["command"]},
+    risk="exec", run=_run_command, summary=lambda a: f"Run: {a.get('command')}",
+    preview=lambda a, ctx: _command_preview(a),
+)
+
+
+async def _command_preview(args: dict[str, Any]) -> str:
+    return f"$ {args.get('command')}"
+
+
+BUILTIN_TOOLS = [READ_FILE, LIST_DIR, SEARCH, REPO_MAP, EDIT_FILE, WRITE_FILE, RUN_COMMAND]
+
+
+def default_registry() -> ToolRegistry:
+    return ToolRegistry(BUILTIN_TOOLS)
+
+
+async def run_tool(tool: Tool, args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    """Run a tool, turning expected failures into model-readable error outputs."""
+    try:
+        return await tool.run(args, ctx)
+    except (SandboxError, ToolFailure) as e:
+        return ToolOutput(False, str(e))
+    except (OSError, UnicodeError, ValueError) as e:
+        return ToolOutput(False, f"{type(e).__name__}: {e}")

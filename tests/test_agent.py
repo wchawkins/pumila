@@ -1,0 +1,209 @@
+"""The agent loop, driven by scripted model turns from the fake Ollama."""
+from __future__ import annotations
+
+import pytest
+
+from smolcoder.core.agent import Agent, ApprovalRequest, Decision
+from smolcoder.core.agent.loop import parse_text_tool_calls
+from smolcoder.core.config import Config
+from smolcoder.core.llm import OllamaBackend
+from smolcoder.core.models import ModelManager
+from smolcoder.core.tools import Workspace, default_registry
+
+
+def tc(name, **args):
+    """One scripted model turn that calls a tool."""
+    return [{"tool_calls": [{"function": {"name": name, "arguments": args}}]}]
+
+
+def say(text):
+    return [{"content": text}]
+
+
+@pytest.fixture
+def proj(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "app.py").write_text("def greet():\n    return 'hi'\n")
+    return root
+
+
+def make_agent(host, root, mode="ask", approver=None, **cfg):
+    backend = OllamaBackend(host)
+    config = Config(mode=mode, model=cfg.pop("model", "qwen3.5:9b"), **cfg)
+    return Agent(backend, ModelManager(backend), Workspace(root), config, approver)
+
+
+async def collect(agent, task):
+    return [ev async for ev in agent.run(task)]
+
+
+def types(events):
+    return [e.type for e in events]
+
+
+async def test_read_edit_then_answer(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [
+        tc("read_file", path="app.py"),
+        tc("edit_file", path="app.py", old_text="return 'hi'", new_text="return 'hello'"),
+        say("Changed greet() to return 'hello'."),
+    ]
+    asked: list[ApprovalRequest] = []
+
+    async def approve(req):
+        asked.append(req)
+        return Decision(allow=True)
+
+    agent = make_agent(mock_ollama_host, proj, approver=approve)
+    events = await collect(agent, "make greet say hello")
+
+    assert types(events) == ["tool_call", "tool_result", "tool_call", "approval_request", "tool_result",
+                             "content", "done"]
+    assert events[-1].reason == "complete" and events[-1].steps == 3
+    assert (proj / "app.py").read_text() == "def greet():\n    return 'hello'\n"
+    assert len(asked) == 1 and "+    return 'hello'" in asked[0].preview and asked[0].summary == "Edit app.py"
+
+    # What the model saw: system prompt, task, its own calls and the tool results.
+    sent = mock.REQUESTS[-1]
+    assert sent["messages"][0]["role"] == "system" and "smolcoder" in sent["messages"][0]["content"]
+    assert sent["messages"][1] == {"role": "user", "content": "make greet say hello"}
+    assert [m["role"] for m in sent["messages"][2:]] == ["assistant", "tool", "assistant", "tool"]
+    assert {t["function"]["name"] for t in sent["tools"]} >= {"read_file", "edit_file", "run_command"}
+    assert sent["options"]["num_ctx"] == 16384
+
+
+async def test_denied_edit_is_reported_to_model(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("write_file", path="x.py", content="x"), say("OK, I won't.")]
+
+    async def deny(req):
+        return Decision(allow=False, feedback="not that file")
+
+    events = await collect(make_agent(mock_ollama_host, proj, approver=deny), "t")
+    result = next(e for e in events if e.type == "tool_result")
+    assert not result.ok and "declined" in result.output and "not that file" in result.output
+    assert not (proj / "x.py").exists()
+    assert events[-1].reason == "complete"
+
+
+async def test_always_allow_skips_later_prompts(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("run_command", command="echo 1"), tc("run_command", command="echo 2"), say("done")]
+    count = 0
+
+    async def approve_always(req):
+        nonlocal count
+        count += 1
+        return Decision(allow=True, always=True)
+
+    events = await collect(make_agent(mock_ollama_host, proj, approver=approve_always), "t")
+    assert count == 1
+    assert [e.output.splitlines()[-1] for e in events if e.type == "tool_result"] == ["1", "2"]
+
+
+async def test_read_only_mode_offers_only_read_tools_and_refuses_writes(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("edit_file", path="app.py", old_text="hi", new_text="yo"), say("I can't edit.")]
+    events = await collect(make_agent(mock_ollama_host, proj, mode="read-only"), "t")
+    assert {t["function"]["name"] for t in mock.REQUESTS[0]["tools"]} == {"read_file", "list_dir", "search",
+                                                                           "repo_map"}
+    assert "read-only" in mock.REQUESTS[0]["messages"][0]["content"]
+    result = next(e for e in events if e.type == "tool_result")
+    assert not result.ok and "isn't allowed in read-only mode" in result.output
+    assert "'hi'" in (proj / "app.py").read_text()
+
+
+async def test_failed_preview_skips_approval(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("edit_file", path="app.py", old_text="nope", new_text="x"), say("retrying later")]
+
+    async def must_not_ask(req):
+        raise AssertionError("should not ask when the edit can't apply")
+
+    events = await collect(make_agent(mock_ollama_host, proj, approver=must_not_ask), "t")
+    assert "approval_request" not in types(events)
+    assert "not found" in next(e for e in events if e.type == "tool_result").output
+
+
+async def test_invalid_calls_get_feedback_then_give_up(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("read_file"), tc("no_such_tool"), tc("read_file", path=3)]
+    events = await collect(make_agent(mock_ollama_host, proj), "t")
+    outputs = [e.output for e in events if e.type == "tool_result"]
+    assert "Invalid arguments" in outputs[0] and "'path' is a required property" in outputs[0]
+    assert outputs[1].startswith("Unknown tool 'no_such_tool'. Available tools: read_file")
+    assert events[-2].type == "error" and "invalid tool calls" in events[-2].message
+    assert events[-1].reason == "error"
+
+
+async def test_step_limit(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("list_dir")] * 5
+    events = await collect(make_agent(mock_ollama_host, proj, max_steps=3), "t")
+    assert events[-1].reason == "step_limit" and events[-1].steps == 3
+
+
+async def test_no_approver_means_no_writes(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("run_command", command="touch made.txt"), say("ok")]
+    events = await collect(make_agent(mock_ollama_host, proj, approver=None), "t")
+    assert "not run" in next(e for e in events if e.type == "tool_result").output
+    assert not (proj / "made.txt").exists()
+
+
+async def test_model_without_tools_is_rejected(mock_ollama_host, proj):
+    events = await collect(make_agent(mock_ollama_host, proj, model="nothink:1b"), "t")
+    assert events[0].type == "error" and "doesn't support tool calling" in events[0].message
+
+
+async def test_missing_model_suggests_pull(mock_ollama_host, proj):
+    events = await collect(make_agent(mock_ollama_host, proj, model="ghost:7b"), "t")
+    assert "ollama pull ghost:7b" in events[0].message
+
+
+async def test_other_models_unloaded_before_run(mock_ollama_host, mock, proj):
+    mock.LOADED["gemma4:12b-it-qat"] = {"context_length": 8192}
+    mock.SCRIPT[:] = [say("hi")]
+    await collect(make_agent(mock_ollama_host, proj), "t")
+    assert list(mock.LOADED) == ["qwen3.5:9b"]
+
+
+async def test_stop_mid_run_keeps_history_well_formed(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("run_command", command="echo hi"), say("next")]
+
+    async def never(req):
+        raise AssertionError("closed before approval")
+
+    agent = make_agent(mock_ollama_host, proj, approver=never)
+    gen = agent.run("t")
+    async for ev in gen:
+        if ev.type == "tool_call":
+            break
+    await gen.aclose()
+    assert agent.messages[-1] == {"role": "tool", "tool_name": "run_command", "content": "Stopped by the user."}
+
+
+async def test_undo_after_agent_edit(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("write_file", path="app.py", content="broken\n"), say("done")]
+
+    async def approve(req):
+        return Decision(allow=True)
+
+    agent = make_agent(mock_ollama_host, proj, approver=approve)
+    await collect(agent, "t")
+    assert (proj / "app.py").read_text() == "broken\n"
+    assert agent.checkpoints.undo() == ["app.py"]
+    assert (proj / "app.py").read_text() == "def greet():\n    return 'hi'\n"
+
+
+async def test_project_instructions_and_family_rules_in_prompt(mock_ollama_host, mock, proj):
+    (proj / "AGENTS.md").write_text("Always run `make check` before finishing.")
+    mock.SCRIPT[:] = [say("ok")]
+    await collect(make_agent(mock_ollama_host, proj, model="gemma4:12b-it-qat", test_command="make check"), "t")
+    system = mock.REQUESTS[0]["messages"][0]["content"]
+    assert "Project instructions (from AGENTS.md)" in system and "make check" in system
+    assert "act on it first" in system          # gemma family note
+    assert "this project: `make check`" in system
+
+
+def test_text_tool_call_fallback():
+    reg = default_registry()
+    assert parse_text_tool_calls('<tool_call>{"name": "read_file", "arguments": {"path": "a"}}</tool_call>', reg) == [
+        {"function": {"name": "read_file", "arguments": {"path": "a"}}}]
+    assert parse_text_tool_calls('```json\n{"name": "list_dir", "parameters": {}}\n```', reg)[0]["function"][
+        "name"] == "list_dir"
+    assert parse_text_tool_calls('{"name": "rm_rf", "arguments": {}}', reg) == []
+    assert parse_text_tool_calls("Use read_file to look at it.", reg) == []

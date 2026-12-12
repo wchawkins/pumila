@@ -1,0 +1,1 @@
+- Call tools directly through the tool interface; don't write tool calls as JSON in your reply.
