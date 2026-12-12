@@ -84,6 +84,8 @@ The phased roadmap is in the README's Roadmap section.
   - `run` reads stdin only when it's a pipe or a file (`_stdin_is_piped`). A socket or an open-but-silent stdin (as some tools and agents provide) would block forever.
   - With piped stdin, approvals go to stdout's terminal, opened by its device name (`_tty_prompt`): on macOS asyncio's kqueue can't watch `/dev/tty` itself, and prompt_toolkit then raises EOFError. Tests stub `_tty_prompt`, or a run in a real terminal would wait for an answer.
   - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `smolcoder` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
+- `cli/render.py: activity_line` turns each tool result into one plain line, reading facts from the tools' own result wording (`tools/builtin.py`, `tools/edit.py`, the decline and no-approver texts in `agent/loop.py`). `tests/test_render.py::test_lines_from_the_real_tools` runs the real tools through it: change both together.
+- Approval menus (`render.choose`) drop keys typed before they appeared (`drop_pending_keys`); otherwise the Enter of a habitual "y⏎" approves the next action unseen.
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
 - Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run; Ollama's "invalid arguments in call to tool" stream error, when a model's tool call isn't JSON, counts as an invalid step and gets a retry prompt rather than ending the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
 - `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:
@@ -110,6 +112,9 @@ The phased roadmap is in the README's Roadmap section.
   - Roles come from the user config's `[router]` table; a project config can't set it.
   - In tests, the mock answers `format` requests from `mock_ollama.CLASSIFY` without consuming `SCRIPT`; `LOADS` records every (re)load.
 - `agent/context.py` keeps within `num_ctx`: first it elides old large tool outputs, then it summarises the middle of the conversation with `compact.md`.
+  - `/compact [focus]` calls `Agent.compact()`: the same summary on demand, keeping the first request and the last reply. If the model fails, history is left untouched (`CompactError`).
+  - `/context` renders `Agent.context_report()`, estimated by category (3.5 characters a token).
+- `core/project_init.py` (`/init`): the facts in `AGENTS.md` (commands, layout, languages) come from scanning files, through `git ls-files` when it's a repo so ignored folders are skipped. The model writes only a 2–4 sentence overview (`prompts/init.md`), and the user confirms before anything is written. A 9B model asked to describe a whole project pads it with generic advice, and the file is sent with every request.
 
 **Evals (`src/smolcoder/evals.py`, `evals/`):**
 - Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.

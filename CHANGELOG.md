@@ -37,7 +37,13 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
   - In `auto-edit` and `full-auto`, edits and file writes are shown as diffs after they're made.
   - `smolcoder run` adds piped input to the task (`pytest | smolcoder run "fix the failing test"`), and asks for approvals on the terminal when stdin is piped.
   - `smolcoder run` exits with 3, not 0, when actions were declined because no one could approve them.
-  - The approval prompt says what "always" covers (every command, or every edit, for the rest of the session), and the summary line shows the elapsed time.
+  - Approvals are a question with a short menu ("Run this command?" Yes / Yes, and don't ask again for commands this session / No, and tell it what to do instead / Stop the task), answered with the arrow keys, a number, or y, a, n and s. Once answered, it shrinks to one line ("Run this command? Yes"). The summary line shows the elapsed time.
+  - Typing `/` suggests the commands, with a short description each, and then their options.
+  - Each action is one line in plain words once it's done ("Read app.py (40 lines)", "Searched for "timeout": 3 matches in 2 files", "Ran pytest -q: 3 passed in 0.02s"), instead of the tool's name and arguments followed by its raw output.
+  - A finished task ends with "✓ Done in 12 s". A reply that ends with a question has no closing line, since it's waiting for you. Steps, tokens and speed moved to the new `/stats`.
+  - While smolcoder works, a spinner says what it's doing ("Thinking", "Running pytest -q") and, after a few seconds, for how long.
+  - `/context` breaks the context window down by category and lists the largest items, instead of one total.
+  - New `/compact [focus]` summarises the conversation on demand, and `/init` drafts an `AGENTS.md` from the project's files.
 
 - `edit_file` forgives copied line numbers, indentation slips and collapsed blank lines, but only when the match is unique. In the evals, this cut gemma4:12b-it-qat's failed edits from 36 to 2.
 - The system prompt asks the model to check each requirement before finishing, and to act rather than announce what it will do next.
@@ -49,3 +55,4 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 - A model that makes the same tool call and gets the same result several times in a row is told so; after five, the run stops. Before, it could repeat the call until the step limit.
   In a 2-trial check on the tasks where loops had appeared, gemma4:12b-it-qat went from 4 to 6 passes out of 6.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
+- `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.

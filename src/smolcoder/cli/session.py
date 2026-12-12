@@ -3,38 +3,77 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
 from dataclasses import replace
 from pathlib import Path
 
 import httpx
 from prompt_toolkit import PromptSession
+from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 from rich.console import Console
 from rich.markup import escape
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 
 from .. import __version__
-from ..core import store
-from ..core.agent import Agent, Approver, Done
+from ..core import project_init, store
+from ..core.agent import Agent, ApprovalRequest, Approver, Decision, Done
+from ..core.agent.loop import CompactError, ContextReport
 from ..core.config import Config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
+from ..core.text import estimate_tokens
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
-from .render import AutoDeny, Renderer, StopRun, TerminalApprover
+from ..core.tools.sandbox import SandboxError
+from .render import AutoDeny, Renderer, StopRun, TerminalApprover, working_label
 
-HELP = """[bold]Commands[/]
-  /model [name]   show or switch the model (switching unloads the current one); /model auto lets the router choose
-  /mode [mode]    show or set approvals: read-only | ask | auto-edit | full-auto
-  /think          toggle thinking (slower, often better for tricky tasks)
-  /undo           restore files to before the agent's last turn
-  /context        show how full the context window is
-  /clear          start a new conversation (keeps undo history)
-  /help           this help
-  /exit           quit (or Ctrl+D)
-At an approval prompt: y = yes, n = no, a = always (that tool, for the rest of the session),
-  s = stop, or type a reason to decline with feedback for the model.
+# name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
+COMMANDS = {
+    "/model": ("[name]", "show or switch the model; /model auto lets the router choose"),
+    "/mode": ("[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"),
+    "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
+    "/undo": ("", "restore files to before the agent's last turn"),
+    "/context": ("", "show what fills the context window"),
+    "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
+    "/compact": ("[focus]", "summarise the conversation so far to free space"),
+    "/clear": ("", "start a new conversation (keeps undo history)"),
+    "/init": ("", "draft an AGENTS.md with this project's commands and layout"),
+    "/help": ("", "list commands"),
+    "/exit": ("", "quit (or Ctrl+D)"),
+}
+
+HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
+    escape(f"  {name + (' ' + args if args else ''):<16}{desc}") for name, (args, desc) in COMMANDS.items()) + """
+[bold]Approvals[/]
+  Choose with ↑↓ and Enter, or press 1–4 (y, a, n and s work too).
+  "No" lets you tell the model what to do instead.
 While the agent works, Ctrl+C stops it."""
+
+
+class SlashCompleter(Completer):
+    """Suggests commands as soon as the line starts with "/", then their arguments (modes, models)."""
+
+    def __init__(self, models: list[str] | None = None):
+        self.models = models or []          # installed models, filled in by the startup check
+
+    def get_completions(self, document, complete_event):
+        text = document.text_before_cursor
+        if not text.startswith("/"):
+            return
+        cmd, space, arg = text.partition(" ")
+        if not space:
+            for name, (_args, desc) in COMMANDS.items():
+                if name.startswith(cmd):
+                    yield Completion(name, start_position=-len(cmd), display_meta=desc)
+            return
+        options = {"/mode": list(MODES), "/model": ["auto", *self.models]}.get(cmd, [])
+        for option in options:
+            if option.startswith(arg) and option != arg:
+                yield Completion(option, start_position=-len(arg))
 
 EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
 
@@ -57,18 +96,29 @@ class Session:
         self.models = ModelManager(self.backend)
         self.workspace = Workspace(root, allow_secrets=config.allow_secrets)
         self.prompt: PromptSession | None = None
+        self.completer: SlashCompleter | None = None
         self.approver: Approver
         if interactive:
             store.data_dir().mkdir(parents=True, exist_ok=True)
-            self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")))
+            self.completer = SlashCompleter()
+            self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")),
+                                        completer=self.completer, complete_while_typing=True)
             self.approver = TerminalApprover(self.prompt)
         elif approvals is not None:
             self.approver = TerminalApprover(approvals)
         else:
             self.approver = AutoDeny()
-        self.agent = Agent(self.backend, self.models, self.workspace, config, self.approver)
         self.renderer = Renderer(console, workspace=self.workspace)
+        self.agent = Agent(self.backend, self.models, self.workspace, config, self._approve)
         self._preload: asyncio.Task | None = None
+
+    async def _approve(self, req: ApprovalRequest) -> Decision:
+        decision = await self.approver(req)
+        if decision.allow:                    # the tool runs next: show the spinner again
+            self.renderer.working(working_label(req.name, req.args))
+        elif isinstance(self.approver, TerminalApprover):     # AutoDeny's reason should still show
+            self.renderer.declined(req.id)
+        return decision
 
     @property
     def declined(self) -> int:
@@ -108,6 +158,7 @@ class Session:
                 current.uncancel()
             self.renderer.event(Done("stopped"))
         finally:
+            self.renderer.idle()
             with contextlib.suppress(NotImplementedError):
                 loop.remove_signal_handler(signal.SIGINT)
             await gen.aclose()
@@ -136,6 +187,8 @@ class Session:
         c = self.console
         try:
             installed = sorted(m["name"] for m in await self.backend.list_models())
+            if self.completer is not None:
+                self.completer.models = installed
         except httpx.HTTPError:
             c.print(f"[yellow]› Can't reach Ollama at {escape(self.backend.host)}. "
                     "Start the Ollama app, or run: ollama serve[/]")
@@ -244,13 +297,161 @@ class Session:
                         if changed else "Nothing had changed since that checkpoint.")
             except CheckpointError as e:
                 c.print(f"[yellow]{escape(str(e))}[/]")
+        elif cmd == "/stats":
+            render_stats(c, self.renderer.last_stats)
         elif cmd == "/context":
-            used, budget = self.agent.context_usage()
-            c.print(f"Context: ~{used:,} of {budget:,} tokens ({100 * used // max(budget, 1)}%) "
-                    f"· num_ctx {self.agent.config.num_ctx:,}")
+            render_context(c, await self.agent.context_report())
+        elif cmd == "/compact":
+            await self.compact(arg)
+        elif cmd == "/init":
+            await self.init_project()
         elif cmd == "/clear":
             self.agent.reset()
             c.print("Started a new conversation.")
         else:
             c.print(f"[red]Unknown command {escape(cmd)}. Try /help.[/]")
         return None
+
+    # ------------------------------------------------------------ context commands
+
+    async def compact(self, focus: str = "") -> None:
+        c = self.console
+        try:
+            with c.status(f"Summarising the conversation with {escape(self.agent.model)}…"):
+                res = await self.agent.compact(focus)
+        except CompactError as e:
+            c.print(f"[yellow]› {escape(str(e))}[/]")
+            return
+        except (OllamaError, httpx.HTTPError) as e:
+            c.print(f"[red]✗ Couldn't reach the model: {escape(str(e))}[/]")
+            return
+        if res is None:
+            c.print("Nothing to compact yet: the conversation is still short.")
+            return
+        before, after = res
+        c.print(f"Compacted: ~{before:,} → ~{after:,} tokens. Your first request and the last reply are "
+                "kept word for word; everything between is now a summary.")
+
+    async def init_project(self) -> None:
+        c = self.console
+        root = self.workspace.root
+        existing = next((n for n in ("AGENTS.md", "SMOLCODER.md") if os.path.lexists(root / n)), None)
+        if existing:
+            c.print(f"{existing} already exists, and is sent with every request (see /context). "
+                    "Edit it directly, or delete it and run /init again.")
+            return
+        with c.status("Looking at the project…"):
+            facts = await asyncio.to_thread(project_init.scan, root)
+        overview = ""
+        model_note = "the first paragraph is the model's"
+        try:
+            with c.status(f"Writing a short overview with {escape(self.agent.model)}…"):
+                await self.models.ensure_only(self.agent.model)
+                overview = await self._ask_model(project_init.overview_request(facts))
+        except (OllamaError, httpx.HTTPError) as e:
+            c.print(f"[yellow]› Couldn't reach the model ({escape(str(e))}), so there's no overview.[/]")
+        if not overview:
+            model_note = "add a sentence or two at the top about what the project is"
+        text = project_init.render_agents_md(facts, overview)
+        tokens = estimate_tokens(text)
+        c.print(Panel(text, title="[bold]AGENTS.md[/] (new)", title_align="left", border_style="green"))
+        c.print(f"[dim]About {tokens:,} tokens, sent with every request. The commands and layout come "
+                f"from your files; {model_note}.[/]")
+        if not await self._confirm("Write AGENTS.md?"):
+            c.print("Not written.")
+            return
+        try:
+            target = self.workspace.resolve("AGENTS.md", for_write=True)
+            with open(target, "x", encoding="utf-8") as f:     # "x" fails on any existing path, symlinks too
+                f.write(text)
+        except (SandboxError, OSError) as e:
+            c.print(f"[red]✗ Couldn't write AGENTS.md: {escape(str(e))}[/]")
+            return
+        c.print("Wrote AGENTS.md. It's used from your next task. Worth adding by hand: conventions, things "
+                "the agent should avoid, and how to run the app. Keep it short.")
+
+    async def _ask_model(self, messages: list[dict]) -> str:
+        opts = {**self.agent._options(), "num_predict": 300}
+        parts: list[str] = []
+        async with contextlib.aclosing(self.backend.chat_stream(self.agent.model, messages, opts, False)) as s:
+            async for chunk in s:
+                if "error" in chunk:
+                    raise OllamaError(500, str(chunk["error"]))
+                parts.append((chunk.get("message") or {}).get("content") or "")
+        return "".join(parts).strip()
+
+    async def _confirm(self, question: str) -> bool:
+        if self.prompt is None:
+            return False
+        try:
+            answer = await self.prompt.prompt_async(f"{question} [y/n] ")
+        except (KeyboardInterrupt, EOFError):
+            return False
+        return answer.strip().lower() in ("y", "yes")
+
+
+CONTEXT_COLORS = ["blue", "cyan", "magenta", "green", "yellow", "bright_yellow", "red", "bright_blue"]
+
+
+def render_context(c: Console, rep: ContextReport) -> None:
+    """A bar and a table of what fills the context window, plus the largest items."""
+    rows = [("smolcoder instructions", rep.instructions), (rep.project_file or "Project file", rep.project),
+            ("Tool definitions", rep.tools), ("Your messages", rep.user), ("Replies", rep.replies),
+            ("Tool calls", rep.tool_calls), ("Tool results", rep.tool_results), ("Summary", rep.summary)]
+    free = max(0, rep.num_ctx - rep.reserve - rep.used)
+    width = 50
+
+    def cells(n: int) -> int:
+        return max(1, round(n / rep.num_ctx * width)) if n else 0
+
+    bar = Text()
+    for (_, n), color in zip(rows, CONTEXT_COLORS, strict=True):
+        bar.append("█" * cells(n), style=color)
+    bar.append("░" * max(0, width - len(bar) - cells(rep.reserve)), style="dim")
+    bar.append("▒" * cells(rep.reserve), style="dim")
+    c.print(f"[bold]Context[/] ≈ {rep.used:,} of {rep.num_ctx:,} tokens used · {free:,} free")
+    c.print(bar)
+    table = Table.grid(padding=(0, 2))
+    for _ in range(3):
+        table.add_column()
+    table.columns[1].justify = "right"
+    for (label, n), color in zip(rows, CONTEXT_COLORS, strict=True):
+        if n or label in ("smolcoder instructions", "Tool definitions"):
+            table.add_row(Text("█ ", style=color) + Text(label), f"{n:,}", f"{100 * n / rep.num_ctx:.0f}%")
+    table.add_row(Text("░ Free", style="dim"), f"{free:,}", f"{100 * free / rep.num_ctx:.0f}%")
+    table.add_row(Text("▒ Kept for the reply", style="dim"), f"{rep.reserve:,}",
+                  f"{100 * rep.reserve / rep.num_ctx:.0f}%")
+    c.print(table)
+    if rep.items:
+        c.print("[bold]Largest items[/]")
+        for label, n in rep.items:
+            c.print(f"  {n:>6,}  {escape(label)}")
+    c.print("[dim]When free space runs out, smolcoder trims old tool output, then summarises older steps. "
+            "/compact does that now; /clear starts over. Counts are estimates (about 3.5 characters a token).[/]")
+
+
+_ENDINGS = {"complete": "finished", "step_limit": "hit the step limit", "stopped": "stopped by you",
+            "error": "stopped on an error", "denied": "stopped: approvals needed"}
+
+
+def render_stats(c: Console, st: dict | None) -> None:
+    """The numbers the summary line used to carry, on request."""
+    if not st:
+        c.print("No task yet in this session.")
+        return
+    secs = st.get("seconds")
+    took = f", {secs:.0f} s" if secs is not None else ""
+    c.print(f"[bold]Last task[/]: {_ENDINGS.get(st.get('reason'), st.get('reason'))}{took}, "
+            f"{st.get('steps', 0)} model step{'s' if st.get('steps') != 1 else ''}")
+    out, out_s = st.get("eval_count", 0), st.get("eval_seconds", 0)
+    read, read_s = st.get("prompt_eval_count", 0), st.get("prompt_eval_seconds", 0)
+    if out:
+        speed = f" at {out / out_s:.0f} tokens/s" if out_s else ""
+        c.print(f"  Wrote {out:,} tokens{speed}")
+    if read:
+        c.print(f"  Read {read:,} prompt tokens" + (f" in {read_s:.0f} s" if read_s else ""))
+    hiccups = [f"{st[k]} {label}" for k, label in (("invalid_calls", "malformed tool calls"),
+               ("text_calls", "tool calls written as text"), ("loops", "repeating replies cut off"),
+               ("repeats", "repeated calls flagged")) if st.get(k)]
+    if hiccups:
+        c.print("  [dim]" + ", ".join(hiccups) + "[/]")

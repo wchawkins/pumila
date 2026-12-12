@@ -34,7 +34,7 @@ def test_run_full_auto_edits_and_exits_zero(proj, mock, capsys):
     code = main(["run", "-C", str(proj), "--mode", "full-auto", "make", "greet", "say", "hello"])
     out = capsys.readouterr().out
     assert code == 0
-    assert "edit_file" in out and "Done." in out and "✓ done" in out
+    assert "Edited app.py" in out and "Done." in out and "✓ Done in" in out
     assert "'hello'" in (proj / "app.py").read_text()
     assert mock.REQUESTS[0]["messages"][1]["content"] == "make greet say hello"
 

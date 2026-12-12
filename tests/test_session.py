@@ -4,9 +4,11 @@ from __future__ import annotations
 import io
 
 import pytest
+from prompt_toolkit.document import Document
 from rich.console import Console
 
-from smolcoder.cli.session import Session
+from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter
+from smolcoder.core.agent.events import ApprovalRequest, Decision
 from smolcoder.core.config import Config
 
 
@@ -54,7 +56,7 @@ async def test_undo_think_context_clear_exit(session):
     await session.command("/think")
     assert session.agent.config.think is True
     await session.command("/context")
-    assert "Context: ~" in output(session)
+    assert "Context ≈" in output(session)
     session.agent.messages.append({"role": "user", "content": "x"})
     await session.command("/clear")
     assert session.agent.messages == []
@@ -96,3 +98,152 @@ async def test_preflight_ollama_not_running(tmp_path):
     s = Session(Config(ollama_host="http://127.0.0.1:9"), tmp_path, console, interactive=False)
     assert await s.preflight() is False
     assert "Can't reach Ollama" in output(s) and "ollama serve" in output(s)
+
+
+def completions(completer, text):
+    return [c.text for c in completer.get_completions(Document(text), None)]
+
+
+def test_slash_shows_every_command_with_a_description():
+    c = SlashCompleter()
+    assert completions(c, "/") == list(COMMANDS)
+    assert all(c_.display_meta_text for c_ in c.get_completions(Document("/"), None))
+    assert completions(c, "/mo") == ["/model", "/mode"]
+    assert completions(c, "fix the bug") == []
+    shown = Console(file=io.StringIO(), width=100)
+    shown.print(HELP)
+    assert "/model [name]" in shown.file.getvalue()      # rich markup didn't swallow the placeholder
+
+
+def test_arguments_are_suggested_too():
+    c = SlashCompleter(["gemma4:12b-it-qat", "qwen3.5:9b"])
+    assert completions(c, "/mode a") == ["ask", "auto-edit"]
+    assert completions(c, "/model ") == ["auto", "gemma4:12b-it-qat", "qwen3.5:9b"]
+    assert completions(c, "/model q") == ["qwen3.5:9b"]
+
+
+async def test_preflight_fills_in_the_installed_models(session):
+    session.completer = SlashCompleter()
+    await session.preflight()
+    assert "qwen3.5:9b" in session.completer.models
+
+
+async def test_spinner_comes_back_after_an_approval(session):
+    class Yes:
+        async def __call__(self, req):
+            return Decision(allow=True)
+    session.approver = Yes()
+    session.renderer.spinner = True
+    await session._approve(ApprovalRequest("call_1", "run_command", {"command": "ls"}, "Run: ls"))
+    assert session.renderer._working.label == "Running ls"
+    session.renderer.idle()
+
+
+def tc(name, **args):
+    return [{"tool_calls": [{"function": {"name": name, "arguments": args}}]}]
+
+
+async def test_context_shows_where_the_space_goes(session, mock):
+    (session.workspace.root / "AGENTS.md").write_text("# AGENTS.md\n\nA tiny project.\n")
+    (session.workspace.root / "big.py").write_text("x = 1  # a line of code\n" * 300)
+    mock.SCRIPT[:] = [tc("read_file", path="big.py"), [{"content": "It sets x."}]]
+    await session.run_task("What does big.py do?")
+    rep = await session.agent.context_report()
+    assert rep.project_file == "AGENTS.md" and rep.project > 0
+    assert rep.tool_results > 1000 and rep.user > 0 and rep.replies > 0
+    assert rep.items[0][0].startswith("read_file result: big.py")
+    assert rep.used + rep.reserve < rep.num_ctx
+    await session.command("/context")
+    out = output(session)
+    for label in ("AGENTS.md", "Tool results", "Free", "Kept for the reply", "Largest items"):
+        assert label in out
+
+
+async def test_context_before_any_task(session):
+    rep = await session.agent.context_report()
+    assert rep.instructions > 300 and rep.tools > 0 and rep.user == 0
+
+
+async def test_compact_summarises_the_middle(session, mock):
+    mock.SCRIPT[:] = [tc("read_file", path="a.txt"), tc("search", pattern="v1"), [{"content": "a.txt holds v1."}]]
+    await session.run_task("What is in a.txt?")
+    mock.SCRIPT[:] = [[{"content": "Task: read a.txt. Findings: it holds v1."}]]
+    await session.command("/compact keep the file name")
+    msgs = session.agent.messages
+    assert msgs[1]["content"] == "What is in a.txt?"
+    assert msgs[2]["content"].startswith("[Summary of earlier work]") and "holds v1" in msgs[2]["content"]
+    assert msgs[-1]["content"] == "a.txt holds v1."
+    assert "keep the file name" in mock.REQUESTS[-1]["messages"][-1]["content"]
+    assert "Compacted:" in output(session)
+
+
+async def test_compact_with_nothing_to_summarise(session):
+    await session.command("/compact")
+    assert "Nothing to compact yet" in output(session)
+
+
+async def test_compact_failure_leaves_the_conversation_alone(session, mock):
+    mock.SCRIPT[:] = [tc("read_file", path="a.txt"), tc("search", pattern="v1"), [{"content": "Done."}]]
+    await session.run_task("What is in a.txt?")
+    before = list(session.agent.messages)
+    mock.SCRIPT[:] = [[{"error": "model crashed"}]]
+    await session.command("/compact")
+    assert session.agent.messages == before
+    assert "nothing was changed" in output(session)
+
+
+async def test_init_drafts_agents_md(session, mock, monkeypatch):
+    root = session.workspace.root
+    (root / "pyproject.toml").write_text('[project]\nname = "demo"\n[tool.pytest.ini_options]\n[tool.ruff]\n')
+    (root / "src").mkdir()
+    (root / "src" / "demo.py").write_text("print('hi')\n")
+    mock.SCRIPT[:] = [[{"content": "Demo prints a greeting. Its code is in src/."}]]
+    asked = []
+
+    async def yes(question):
+        asked.append(question)
+        return True
+    monkeypatch.setattr(session, "_confirm", yes)
+    await session.command("/init")
+    text = (root / "AGENTS.md").read_text()
+    assert asked and text.startswith("# AGENTS.md")
+    assert "Demo prints a greeting." in text and "`python -m pytest`" in text and "`ruff check .`" in text
+    assert "`src/`" in text
+    await session.command("/init")
+    assert "AGENTS.md already exists" in output(session)
+
+
+async def test_init_writes_nothing_unless_confirmed(session, mock):
+    mock.SCRIPT[:] = [[{"content": "An overview."}]]
+    await session.command("/init")                 # non-interactive: no one to confirm
+    assert not (session.workspace.root / "AGENTS.md").exists()
+    assert "Not written." in output(session)
+
+
+async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, tmp_path):
+    outside = tmp_path / "outside.md"                    # doesn't exist: a dangling link passes .exists()
+    (session.workspace.root / "AGENTS.md").symlink_to(outside)
+
+    async def yes(question):
+        return True
+    monkeypatch.setattr(session, "_confirm", yes)
+    mock.SCRIPT[:] = [[{"content": "An overview."}]]
+    await session.command("/init")
+    assert not outside.exists()
+    assert "AGENTS.md already exists" in output(session)
+
+
+async def test_stats_show_the_last_tasks_numbers(session, mock):
+    await session.command("/stats")
+    assert "No task yet" in output(session)
+    mock.SCRIPT[:] = [tc("read_file", path="a.txt"), [{"content": "It says v1."}]]
+    await session.run_task("What is in a.txt?")
+    await session.command("/stats")
+    out = output(session)
+    assert "Last task: finished" in out and "2 model steps" in out
+
+
+async def test_an_action_no_one_could_approve_says_so(session, mock):
+    mock.SCRIPT[:] = [tc("edit_file", path="a.txt", old_text="v1", new_text="v2"), [{"content": "Couldn't edit."}]]
+    await session.run_task("Change v1 to v2.")
+    assert "Didn't edit a.txt: it needed approval, and there was no one to ask" in output(session)
