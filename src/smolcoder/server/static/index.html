@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local LLM Chat</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <button id="new-chat" class="primary">+ New chat</button>
+    <ul id="conv-list"></ul>
+    <div class="sidebar-foot">
+      <span id="status-dot" class="dot"></span><span id="status-text">Checking Ollama…</span>
+    </div>
+    <div class="sidebar-foot" id="in-memory" title="Model currently loaded in memory"></div>
+  </aside>
+
+  <main>
+    <header>
+      <select id="model-select" title="Model for this chat"></select>
+      <span id="model-status" class="hint"></span>
+      <label class="toggle" title="Let reasoning models think before answering">
+        <input type="checkbox" id="think-toggle"> Think
+      </label>
+      <div class="spacer"></div>
+      <button id="open-models" class="ghost">Models</button>
+      <button id="open-settings" class="ghost">Settings</button>
+    </header>
+
+    <div id="banner" class="banner hidden"></div>
+
+    <section id="messages">
+      <div id="empty" class="empty">
+        <h1>Local LLM Chat</h1>
+        <p>Pick a model and start typing. Everything runs on this Mac.</p>
+      </div>
+    </section>
+
+    <form id="composer">
+      <textarea id="input" rows="1" placeholder="Message… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button type="submit" id="send" class="primary">Send</button>
+      <button type="button" id="stop" class="danger hidden">Stop</button>
+    </form>
+  </main>
+
+  <!-- Settings drawer -->
+  <div id="settings" class="drawer hidden">
+    <div class="drawer-head"><h2>Chat settings</h2><button class="ghost close" data-close="settings">✕</button></div>
+    <label>System prompt
+      <textarea id="system-prompt" rows="6" placeholder="e.g. You are a concise assistant."></textarea>
+    </label>
+    <label>Temperature: <span id="temp-val"></span>
+      <input type="range" id="temperature" min="0" max="2" step="0.05">
+    </label>
+    <label>Context length (tokens)
+      <select id="num-ctx">
+        <option value="2048">2,048</option>
+        <option value="4096">4,096</option>
+        <option value="8192">8,192</option>
+        <option value="16384">16,384</option>
+        <option value="32768">32,768 (uses lots of RAM)</option>
+      </select>
+    </label>
+    <p class="hint">A longer context remembers more of the chat but uses more memory. On 16 GB, 8K–16K is a safe range.</p>
+    <button id="save-settings" class="primary">Save</button>
+  </div>
+
+  <!-- Models modal -->
+  <div id="models" class="modal hidden">
+    <div class="modal-card">
+      <div class="drawer-head"><h2>Models</h2><button class="ghost close" data-close="models">✕</button></div>
+      <h3>Installed</h3>
+      <ul id="installed"></ul>
+      <h3>Download a model</h3>
+      <form id="pull-form">
+        <input id="pull-name" list="suggestions" placeholder="e.g. qwen3.5:9b" autocomplete="off">
+        <button class="primary" id="pull-btn">Pull</button>
+      </form>
+      <datalist id="suggestions"></datalist>
+      <div id="suggest-chips"></div>
+      <div id="pull-progress" class="hidden">
+        <div class="bar"><div id="pull-bar"></div></div>
+        <div id="pull-status" class="hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

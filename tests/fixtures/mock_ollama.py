@@ -1,0 +1,128 @@
+"""A small fake Ollama server for tests (CI has no GPU and no real models).
+
+Implements the endpoints smolcoder uses. Chat replies are scripted: tests
+put response "turns" in `SCRIPT`; each turn is a list of message dicts that
+are streamed as chunks. With an empty script it replies "Hello **world**".
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+app = FastAPI()
+
+MODELS: list[dict] = []
+LOADED: dict[str, dict] = {}      # name -> {"context_length": int}
+REQUESTS: list[dict] = []         # every /api/chat body, for assertions
+SCRIPT: list[list[dict]] = []     # queued chat turns
+CAPABILITIES = {"qwen3.5:9b": ["completion", "tools", "thinking", "vision"],
+                "gemma4:12b-it-qat": ["completion", "tools", "thinking", "vision", "audio"],
+                "nothink:1b": ["completion"]}
+
+
+def reset() -> None:
+    MODELS[:] = [{"name": n, "size": 1_000_000_000, "details": {"parameter_size": "9B"}}
+                 for n in ("qwen3.5:9b", "gemma4:12b-it-qat", "nothink:1b")]
+    LOADED.clear()
+    REQUESTS.clear()
+    SCRIPT.clear()
+
+
+reset()
+
+
+def _known(name: str) -> bool:
+    return any(m["name"] == name for m in MODELS)
+
+
+def _missing(name: str) -> JSONResponse:
+    return JSONResponse({"error": f"model '{name}' not found"}, status_code=404)
+
+
+@app.get("/api/version")
+def version():
+    return {"version": "mock"}
+
+
+@app.get("/api/tags")
+def tags():
+    return {"models": MODELS}
+
+
+@app.get("/api/ps")
+def ps():
+    return {"models": [{"name": n, "model": n, "size": 1, "size_vram": 1, **v} for n, v in LOADED.items()]}
+
+
+@app.post("/api/show")
+async def show(req: Request):
+    name = (await req.json())["model"]
+    if not _known(name):
+        return _missing(name)
+    return {"capabilities": CAPABILITIES.get(name, ["completion"]), "details": {"family": name.split(":")[0]}}
+
+
+@app.post("/api/generate")
+async def generate(req: Request):
+    body = await req.json()
+    name = body["model"]
+    if not _known(name):
+        return _missing(name)
+    if body.get("keep_alive") == 0:
+        LOADED.pop(name, None)
+        return {"model": name, "done": True, "done_reason": "unload"}
+    LOADED[name] = {"context_length": (body.get("options") or {}).get("num_ctx", 4096)}
+    return {"model": name, "done": True, "done_reason": "load"}
+
+
+@app.delete("/api/delete")
+async def delete(req: Request):
+    name = (await req.json())["model"]
+    if not _known(name):
+        return _missing(name)
+    MODELS[:] = [m for m in MODELS if m["name"] != name]
+    return {}
+
+
+@app.post("/api/pull")
+async def pull(req: Request):
+    name = (await req.json())["model"]
+
+    async def gen():
+        yield json.dumps({"status": "pulling manifest"}) + "\n"
+        for done in (0, 500, 1000):
+            yield json.dumps({"status": "downloading", "total": 1000, "completed": done}) + "\n"
+        MODELS.append({"name": name, "size": 1000, "details": {}})
+        yield json.dumps({"status": "success"}) + "\n"
+
+    return StreamingResponse(gen())
+
+
+@app.post("/api/chat")
+async def chat(req: Request):
+    body = await req.json()
+    REQUESTS.append(body)
+    name = body["model"]
+    if not _known(name):
+        return _missing(name)
+    if body.get("think") and "thinking" not in CAPABILITIES.get(name, []):
+        return JSONResponse({"error": f'"{name}" does not support thinking'}, status_code=400)
+    LOADED[name] = {"context_length": (body.get("options") or {}).get("num_ctx", 4096)}
+
+    scripted = bool(SCRIPT)
+    turn = SCRIPT.pop(0) if scripted else [{"content": "Hello "}, {"content": "**world**"}]
+
+    async def gen():
+        if body.get("think") and not scripted:
+            yield json.dumps({"message": {"role": "assistant", "content": "", "thinking": "Let me think."},
+                              "done": False}) + "\n"
+        for part in turn:
+            await asyncio.sleep(0)
+            yield json.dumps({"message": {"role": "assistant", "content": "", **part}, "done": False}) + "\n"
+        yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True,
+                          "eval_count": 3, "eval_duration": 100_000_000, "total_duration": 1}) + "\n"
+
+    return StreamingResponse(gen())

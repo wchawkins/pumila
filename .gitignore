@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Local data and secrets: never commit
+data/
+*.db
+*.sqlite*
+.env
+.env.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

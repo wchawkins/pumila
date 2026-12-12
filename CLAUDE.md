@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+**smolcoder** is an on-prem code agent for small local models (Ollama) on low-memory machines.
+The development machine is an M4 Mac Mini with 16 GB.
+- **Engine:** a Python library in `src/smolcoder/core`.
+- **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
+- **License:** Apache-2.0.
+- **Status:** phase 1 (scaffold) is done. The agent loop, tools, router and evals are next.
+
+The phased roadmap is in the README's Roadmap section.
+
+**The design constraint behind everything:** small models and a small GPU memory budget.
+- Keep exactly one model in memory.
+- Swapping models costs about 5 s, so route once per task, never between agent steps.
+- Prefer formats small models handle reliably: native tool calls, search/replace edits, and trimmed tool output.
+
+## Commands
+
+```bash
+./run.sh                                   # create .venv, pip install -e ".[dev]" when pyproject.toml changes, then `smolcoder serve`
+.venv/bin/smolcoder serve --no-browser     # web UI on 127.0.0.1:8000 (refuses non-local hosts)
+.venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
+.venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
+.venv/bin/ruff check src tests             # lint
+```
+
+- **Use `.venv`, not the Anaconda base `python3`.**
+- **macOS gotcha:** new files can get the `hidden` flag, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
+  - `run.sh` clears the flag after each install.
+  - pytest doesn't depend on it, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
+  - Manual fix: `chflags nohidden .venv/lib/python3*/site-packages/*.pth`.
+- **Tests:**
+  - `tests/fixtures/mock_ollama.py` is a fake Ollama.
+  - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
+  - Set scripted chat turns in `mock_ollama.SCRIPT`, and inspect `REQUESTS` and `LOADED` in assertions.
+  - Mark tests that need a real Ollama with `@pytest.mark.live`.
+- **Manual checks against the real Ollama** (`ollama list` shows the installed models) write to the user's real chat history in the per-user data dir. Delete any test conversations you create, or set `SMOLCODER_DATA_DIR` to a temp folder.
+
+## Architecture
+
+**Layers:**
+- `core/` has no FastAPI or CLI imports. The interfaces depend on `core`, never the other way round.
+- `core/llm/ollama.py` (`OllamaBackend`) is the only backend for now. Its method names are the contract that future backends will implement.
+  - `chat_stream()` yields raw Ollama chunks. A failed request yields a single `{"error": ...}` chunk instead of raising.
+  - The non-streaming methods raise `OllamaError(status, message)`.
+  - `show()` returns `capabilities` (tools, thinking, vision, audio). Use it rather than hardcoding what each model supports.
+- `core/models/manager.py` (`ModelManager`) enforces one model in memory:
+  - `activate()`: unload the others, then preload at the chat's `num_ctx`. A request still waiting on the lock is skipped when a newer one arrives.
+  - `ensure_only()` runs before every generation.
+  - Unloading uses `/api/generate` with `keep_alive: 0`, then waits for `/api/ps` to clear.
+  - Preload with the same `num_ctx` the request will use, or Ollama reloads the model.
+- `core/store.py` is SQLite in `platformdirs.user_data_dir("smolcoder")`, or `SMOLCODER_DATA_DIR`.
+  - It opens a new connection per call and uses `ON DELETE CASCADE`.
+  - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.
+  - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
+- `server/app.py` uses `create_app(backend)` as a factory, so tests inject a backend that points at the mock.
+
+**Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
+- `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
+- `{"done": true, "stats": {...}}`
+
+The agent's event protocol will extend this shape. Change both ends together.
+
+**Chat semantics:**
+- The server owns the history; the client sends only the new message.
+- The system prompt goes first.
+- `thinking` is stored and displayed but never sent back to the model.
+- If the model can't think, the server retries once with `think=false` and sends a `notice`.
+- The partial reply is saved in the generator's `finally`, so it survives Stop.
+
+**Frontend (`server/static/app.js`):**
+- No framework, no build step, no third-party JS.
+- `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
+- Destructive actions use two-click confirmation, not `confirm()`.
+- `DEFAULT_MODEL` is `qwen3.5:9b`. Keep `SUGGESTED` models at or under ~10 GB.
+
+## Security rules
+
+- `smolcoder serve` refuses to bind anywhere but localhost.
+- **Before any agent capability (file writes, commands) reaches the web UI, add a startup token plus `Host`/`Origin` checks.** Without them, any website the user visits could drive the agent through CSRF or DNS rebinding.
+- Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it.
+- Writes and commands require approval by default.
+- Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.

@@ -1,0 +1,87 @@
+"""Web server routes, run against the fake Ollama server."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from smolcoder.core.llm import OllamaBackend
+from smolcoder.server.app import create_app
+
+
+@pytest.fixture
+def client(mock_ollama_host):
+    with TestClient(create_app(OllamaBackend(mock_ollama_host))) as c:
+        yield c
+
+
+def lines(resp) -> list[dict]:
+    return [json.loads(x) for x in resp.text.splitlines() if x.strip()]
+
+
+def test_health_and_models(client):
+    assert client.get("/api/health").json()["ok"] is True
+    names = [m["name"] for m in client.get("/api/models").json()]
+    assert "qwen3.5:9b" in names
+
+
+def test_health_when_ollama_down():
+    with TestClient(create_app(OllamaBackend("http://127.0.0.1:9"))) as c:
+        h = c.get("/api/health").json()
+        assert h["ok"] is False
+        assert c.get("/api/models").status_code == 503
+
+
+def test_activate_keeps_one_model_in_memory(client, mock):
+    r = client.post("/api/models/activate", json={"name": "qwen3.5:9b", "num_ctx": 8192}).json()
+    assert r["ok"] and r["unloaded"] == []
+    r = client.post("/api/models/activate", json={"name": "gemma4:12b-it-qat", "num_ctx": 8192}).json()
+    assert r["unloaded"] == ["qwen3.5:9b"]
+    assert list(mock.LOADED) == ["gemma4:12b-it-qat"]
+    assert mock.LOADED["gemma4:12b-it-qat"]["context_length"] == 8192
+
+
+def test_activate_missing_model_gives_readable_404(client):
+    r = client.post("/api/models/activate", json={"name": "nope:1b"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "model 'nope:1b' not found"
+
+
+def test_chat_streams_saves_and_unloads_other_models(client, mock):
+    client.post("/api/models/activate", json={"name": "gemma4:12b-it-qat"})
+    conv = client.post("/api/conversations", json={"model": "qwen3.5:9b", "think": True}).json()
+    client.patch(f"/api/conversations/{conv['id']}", json={"system_prompt": "Be terse.", "num_ctx": 16384})
+
+    out = lines(client.post(f"/api/conversations/{conv['id']}/chat", json={"content": "Hi there"}))
+    assert out[0] == {"thinking": "Let me think."}
+    assert "".join(o.get("content", "") for o in out) == "Hello **world**"
+    assert out[-1]["done"] is True
+    assert list(mock.LOADED) == ["qwen3.5:9b"]  # gemma was unloaded first
+
+    sent = mock.REQUESTS[-1]
+    assert sent["messages"][0] == {"role": "system", "content": "Be terse."}
+    assert sent["options"]["num_ctx"] == 16384 and sent["think"] is True
+
+    saved = client.get(f"/api/conversations/{conv['id']}").json()
+    assert saved["title"] == "Hi there"
+    assert [m["role"] for m in saved["messages"]] == ["user", "assistant"]
+    assert saved["messages"][1]["thinking"] == "Let me think."
+
+
+def test_chat_falls_back_when_model_cannot_think(client):
+    conv = client.post("/api/conversations", json={"model": "nothink:1b", "think": True}).json()
+    out = lines(client.post(f"/api/conversations/{conv['id']}/chat", json={"content": "hi"}))
+    assert "notice" in out[0]
+    assert "".join(o.get("content", "") for o in out) == "Hello **world**"
+
+
+def test_pull_and_delete(client):
+    out = lines(client.post("/api/models/pull", json={"name": "new:1b"}))
+    assert out[-1]["status"] == "success"
+    assert client.delete("/api/models/new:1b").json() == {"ok": True}
+
+
+def test_index_and_static(client):
+    assert client.get("/").status_code == 200
+    assert client.get("/static/app.js").status_code == 200
