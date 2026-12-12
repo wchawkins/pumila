@@ -137,6 +137,8 @@ class EvalResult:
     tool_calls: int = 0
     invalid_calls: int = 0         # unknown tool or arguments that failed validation
     text_calls: int = 0            # tool calls recovered from text instead of native calls
+    loops: int = 0                 # replies cut off because they kept repeating a line
+    repeats: int = 0               # results that told the model it made the same call again and again
     edit_failures: int = 0         # edit_file calls whose old_text didn't match
     rewrites: int = 0              # write_file over a file that already existed (often an edit fallback)
     changed: list[str] = field(default_factory=list)
@@ -263,7 +265,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
         await gen.aclose()
         transcript.close()
     res.seconds = round(time.monotonic() - start, 1)
-    for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls"):
+    for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats"):
         setattr(res, key, int(agent.stats.get(key, 0)))
     for key in ("eval_seconds", "prompt_eval_seconds"):
         setattr(res, key, round(float(agent.stats.get(key, 0.0)), 2))
@@ -421,6 +423,8 @@ def summarize(results: list[EvalResult]) -> dict[str, dict[str, Any]]:
             "text_calls": sum(r.text_calls for r in rs),
             "edit_failures": sum(r.edit_failures for r in rs),
             "rewrites": sum(r.rewrites for r in rs),
+            "loops": sum(r.loops for r in rs),
+            "repeats": sum(r.repeats for r in rs),
         }
     return summary
 
@@ -444,13 +448,14 @@ def report_markdown(results: list[EvalResult]) -> str:
     summary = summarize(results)
     cats = [c for c in CATEGORIES if any(c in s["categories"] for s in summary.values())]
     lines = ["| Model | Passed | " + " | ".join(cats) + " | Median time | Steps | tok/s | Edit fails "
-             "| Rewrites | Invalid calls | Timeouts |",
-             "|---|---|" + "---|" * len(cats) + "---|---|---|---|---|---|---|"]
+             "| Rewrites | Invalid calls | Loops | Repeats | Timeouts |",
+             "|---|---|" + "---|" * len(cats) + "---|---|---|---|---|---|---|---|---|"]
     for model, s in summary.items():
         per = [("{}/{}".format(*s["categories"][c]) if c in s["categories"] else "–") for c in cats]
         lines.append(f"| {model} | {s['passed']}/{s['runs']} | " + " | ".join(per) +
                      f" | {s['median_seconds']} s | {s['mean_steps']} | {s['tokens_per_second']} "
-                     f"| {s['edit_failures']} | {s['rewrites']} | {s['invalid_calls']} | {s['timeouts']} |")
+                     f"| {s['edit_failures']} | {s['rewrites']} | {s['invalid_calls']} | {s['loops']} | {s['repeats']} "
+                     f"| {s['timeouts']} |")
     tasks = sorted({r.task for r in results})
     model_names = list(summary)
     lines += ["", "| Task | " + " | ".join(model_names) + " |", "|---|" + "---|" * len(model_names)]

@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from smolcoder.core.agent import Agent, ApprovalRequest, Decision
-from smolcoder.core.agent.loop import parse_text_tool_calls
+from smolcoder.core.agent.loop import REPEAT_STOP, RepeatedLines, parse_text_tool_calls
 from smolcoder.core.config import Config
 from smolcoder.core.llm import OllamaBackend
 from smolcoder.core.models import ModelManager
@@ -249,3 +249,86 @@ async def test_other_stream_errors_still_end_the_run(mock_ollama_host, mock, pro
     mock.SCRIPT[:] = [[{"error": "model runner has unexpectedly stopped"}]]
     events = await collect(make_agent(mock_ollama_host, proj, mode="read-only"), "list the files")
     assert types(events) == ["error", "done"] and "unexpectedly stopped" in events[0].message
+
+
+# ---------------------------------------------------------------- loops (seen in the evals)
+
+LOOP_LINE = "Wait, I'll check if the regex needs escaping. Yes.\n"
+
+
+async def test_same_call_same_result_gets_a_nudge_then_stops(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("read_file", path="app.py")] * REPEAT_STOP + [say("never reached")]
+    agent = make_agent(mock_ollama_host, proj, mode="read-only")
+    events = await collect(agent, "read app.py")
+    results = [e for e in events if e.type == "tool_result"]
+    assert len(results) == REPEAT_STOP
+    assert ["times in a row" in r.output for r in results] == [False, False, True, True, True]
+    assert types(events)[-2:] == ["error", "done"] and events[-1].reason == "error"
+    assert sum(e.type == "notice" for e in events) == 1
+    # The model saw the note in the tool result itself.
+    tool_msg = mock.REQUESTS[3]["messages"][-1]
+    assert tool_msg["role"] == "tool" and "3 times in a row" in tool_msg["content"]
+    assert agent.stats["repeats"] == 3
+
+
+async def test_a_different_call_resets_the_repeat_count(mock_ollama_host, mock, proj):
+    read = tc("read_file", path="app.py")
+    mock.SCRIPT[:] = [read, read, tc("list_dir", path="."), read, read, say("Done.")]
+    agent = make_agent(mock_ollama_host, proj, mode="read-only")
+    events = await collect(agent, "read app.py")
+    assert events[-1].reason == "complete" and agent.stats["repeats"] == 0
+    assert not any("times in a row" in e.output for e in events if e.type == "tool_result")
+
+
+async def test_looping_reply_is_cut_off_and_the_model_asked_to_act(mock_ollama_host, mock, proj):
+    looping = [{"content": "I'll update the regex.\n"}] + [{"content": LOOP_LINE}] * 6
+    mock.SCRIPT[:] = [looping, tc("list_dir", path="."), say("Done.")]
+    agent = make_agent(mock_ollama_host, proj, mode="read-only")
+    events = await collect(agent, "fix the regex")
+    assert "notice" in types(events) and events[-1].reason == "complete"
+    assert sum(e.type == "content" and e.text == LOOP_LINE for e in events) == 3   # stopped reading at the 3rd
+    retry = mock.REQUESTS[1]["messages"]
+    # History keeps the reply up to where the loop began, then asks the model to act.
+    assert retry[-2] == {"role": "assistant", "content": "I'll update the regex.\n" + LOOP_LINE}
+    assert retry[-1]["role"] == "user" and "repeating" in retry[-1]["content"]
+    assert agent.stats["loops"] == 1
+
+
+async def test_cutting_off_a_reply_closes_the_stream(mock_ollama_host, mock, proj):
+    """Leaving the stream open would let Ollama keep generating the runaway reply."""
+    class Tracking(OllamaBackend):
+        closed = 0
+
+        def chat_stream(self, *args, **kwargs):
+            inner = super().chat_stream(*args, **kwargs)
+
+            async def wrapped():
+                try:
+                    async for chunk in inner:
+                        yield chunk
+                finally:
+                    Tracking.closed += 1
+            return wrapped()
+
+    mock.SCRIPT[:] = [[{"content": LOOP_LINE}] * 6, say("Done.")]
+    backend = Tracking(mock_ollama_host)
+    agent = Agent(backend, ModelManager(backend), Workspace(proj), Config(mode="read-only", model="qwen3.5:9b"))
+    async for ev in agent.run("fix the regex"):
+        if ev.type == "notice":
+            assert Tracking.closed == 1
+            break
+
+
+async def test_repeated_looping_replies_stop_the_run(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [[{"content": LOOP_LINE}] * 4] * 3
+    events = await collect(make_agent(mock_ollama_host, proj, mode="read-only"), "fix the regex")
+    assert [t for t in types(events) if t != "content"] == ["notice", "notice", "error", "done"]
+
+
+def test_repeated_lines_ignore_code_and_short_lines():
+    r = RepeatedLines()
+    code = "```python\n" + "    total = add_item(total, price)\n" * 4 + "```\n"
+    assert not r.feed(code + "Yes.\n" * 5 + "Ran the tests: all passed.\n")
+    assert not r.feed("A line long enough to count, said again.\n" * 2 + "A line long enough")
+    assert not r.looping       # two copies, and the third isn't finished yet
+    assert r.feed(" to count, said again.\n") and r.looping
