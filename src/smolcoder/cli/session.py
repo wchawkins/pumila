@@ -32,6 +32,8 @@ HELP = """[bold]Commands[/]
   /clear          start a new conversation (keeps undo history)
   /help           this help
   /exit           quit (or Ctrl+D)
+At an approval prompt: y = yes, n = no, a = always (that tool, for the rest of the session),
+  s = stop, or type a reason to decline with feedback for the model.
 While the agent works, Ctrl+C stops it."""
 
 EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
@@ -46,22 +48,32 @@ def check_workspace(root: Path) -> str | None:
 
 
 class Session:
-    def __init__(self, config: Config, root: Path, console: Console, interactive: bool):
+    def __init__(self, config: Config, root: Path, console: Console, interactive: bool,
+                 approvals: PromptSession | None = None):
+        """`approvals`: a prompt to ask for approvals on, when the session isn't interactive
+        (for example `smolcoder run` with piped input still has the terminal, via /dev/tty)."""
         self.console = console
         self.backend = OllamaBackend(config.ollama_host)
         self.models = ModelManager(self.backend)
         self.workspace = Workspace(root, allow_secrets=config.allow_secrets)
         self.prompt: PromptSession | None = None
-        approver: Approver
+        self.approver: Approver
         if interactive:
             store.data_dir().mkdir(parents=True, exist_ok=True)
             self.prompt = PromptSession(history=FileHistory(str(store.data_dir() / "cli_history")))
-            approver = TerminalApprover(self.prompt)
+            self.approver = TerminalApprover(self.prompt)
+        elif approvals is not None:
+            self.approver = TerminalApprover(approvals)
         else:
-            approver = AutoDeny()
-        self.agent = Agent(self.backend, self.models, self.workspace, config, approver)
-        self.renderer = Renderer(console)
+            self.approver = AutoDeny()
+        self.agent = Agent(self.backend, self.models, self.workspace, config, self.approver)
+        self.renderer = Renderer(console, workspace=self.workspace)
         self._preload: asyncio.Task | None = None
+
+    @property
+    def declined(self) -> int:
+        """Actions declined because no one could approve them."""
+        return self.approver.declined if isinstance(self.approver, AutoDeny) else 0
 
     # ------------------------------------------------------------ running a task
 
@@ -81,6 +93,7 @@ class Session:
 
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(signal.SIGINT, on_sigint)
+        self.renderer.start()
         try:
             async for ev in gen:
                 self.renderer.event(ev)
@@ -114,10 +127,46 @@ class Session:
         if self.agent.mode == "full-auto":
             c.print("[bold yellow]› full-auto: files will be changed and commands run without asking.[/]")
 
+    async def preflight(self) -> bool:
+        """Before the first prompt: is Ollama running, and is the model installed and able to use tools?
+
+        Problems are reported now, with the fix, instead of after the user has typed a task.
+        Returns True if the model can be preloaded.
+        """
+        c = self.console
+        try:
+            installed = sorted(m["name"] for m in await self.backend.list_models())
+        except httpx.HTTPError:
+            c.print(f"[yellow]› Can't reach Ollama at {escape(self.backend.host)}. "
+                    "Start the Ollama app, or run: ollama serve[/]")
+            return False
+        except OllamaError as e:
+            c.print(f"[yellow]› Ollama returned an error: {escape(e.message)}[/]")
+            return False
+        if self.agent.auto:
+            return False           # the router picks per task, keeping whatever is loaded if it can
+        model = self.agent.model
+        wanted = {model, model if ":" in model else f"{model}:latest"}
+        if not wanted & set(installed):
+            c.print(f"[yellow]› {escape(model)} isn't installed. Install it with: ollama pull {escape(model)}[/]")
+            if installed:
+                c.print(f"[yellow]  Or switch with /model. Installed: {escape(', '.join(installed))}[/]")
+            return False
+        try:
+            info = await self.agent.model_info()
+        except (httpx.HTTPError, OllamaError):
+            return True
+        if "tools" not in info["capabilities"]:
+            c.print(f"[yellow]› {escape(model)} doesn't support tool calling, so it can't act as an agent. "
+                    "Switch with /model (for example qwen3.5:9b).[/]")
+            return False
+        return True
+
     async def repl(self) -> int:
         assert self.prompt is not None
         self.banner()
-        if not self.agent.auto:    # in auto mode the router keeps whatever is loaded, if it can
+        if await self.preflight():
+            # Load the model in the background while the user types (quiet: no output over the prompt).
             self._preload = asyncio.create_task(self._activate(self.agent.model, quiet=True))
         while True:
             try:

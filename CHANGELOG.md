@@ -31,6 +31,14 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Changed
 
+- **CLI:**
+  - On start, the interactive session checks that Ollama is running and the model is installed and can call tools, and says how to fix it, instead of failing on the first task.
+  - Replies render as markdown in a terminal (plain text when piped), one finished block at a time.
+  - In `auto-edit` and `full-auto`, edits and file writes are shown as diffs after they're made.
+  - `smolcoder run` adds piped input to the task (`pytest | smolcoder run "fix the failing test"`), and asks for approvals on the terminal when stdin is piped.
+  - `smolcoder run` exits with 3, not 0, when actions were declined because no one could approve them.
+  - The approval prompt says what "always" covers (every command, or every edit, for the rest of the session), and the summary line shows the elapsed time.
+
 - `edit_file` forgives copied line numbers, indentation slips and collapsed blank lines, but only when the match is unique. In the evals, this cut gemma4:12b-it-qat's failed edits from 36 to 2.
 - The system prompt asks the model to check each requirement before finishing, and to act rather than announce what it will do next.
 
