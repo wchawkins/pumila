@@ -76,7 +76,7 @@ The phased roadmap is in the README's Roadmap section.
 - `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
 - Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
-- Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
+- Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run; Ollama's "invalid arguments in call to tool" stream error, when a model's tool call isn't JSON, counts as an invalid step and gets a retry prompt rather than ending the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
 - `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:
   1. Line-number prefixes copied from `read_file` are dropped.
   2. Indentation and trailing spaces are ignored.
@@ -108,19 +108,25 @@ The phased roadmap is in the README's Roadmap section.
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks`, because the fixtures contain deliberate bugs.
 - **Don't edit prompts while an eval is running.** They're read at run time, so the results would mix two versions.
 
-**What the baseline eval showed (17 tasks, seed 1, thinking off):**
+**What the evals showed (17 tasks, seed 1, thinking off).** "Tuned" means with the loose edit matching and the two prompt rules ("check each requirement before finishing" and "act, don't announce"); its run is in `evals/results/tuned-1`.
 
-| | Passed | Median time | Speed | Failed edits | Timeouts |
-|---|---|---|---|---|---|
-| qwen3.5:9b | 14/17 | 37 s | 31 tok/s | 1 | 0 |
-| gemma4:12b-it-qat | 12/17 | 62 s | 13 tok/s | 36 | 5 |
+| | Passed: baseline → tuned | Time for all 17: baseline → tuned | Failed edits | Timeouts |
+|---|---|---|---|---|
+| qwen3.5:9b | 14 → 16/17 | 10.9 → 11.0 min | 1 → 0 | 0 → 0 |
+| gemma4:12b-it-qat | 12 → 16/17 | 37.1 → 24.0 min | 36 → 2 | 5 → 1 |
+
+What still failed after tuning:
+- qwen3.5:9b: `traceback-keyerror`. It drops an existing `int()` conversion, in both runs.
+- gemma4:12b-it-qat: `fix-pagination`. Ollama couldn't parse its tool call, and the run ended. That's now retried instead.
+
+What the baseline showed:
 
 - **qwen3.5:9b** misses exact requirements, then reports success: the output format, which file the code should go in, and keeping an existing `int()` conversion.
 - **gemma4:12b-it-qat:**
-  - It collapses blank lines and copies line numbers into `old_text`. This was 29 of its 31 misses, and the loose matcher now accepts both.
+  - It collapses blank lines (29 of its 31 misses) and copies line numbers into `old_text` (the other 2). Replayed through the loose matcher, all 31 are now accepted.
   - It sometimes ends a turn by announcing an action instead of calling a tool.
   - It once spent about 270 s on a single step.
-- **Prefill** (`prompt_eval_*`) was about a quarter of wall time for both models. Whether Ollama reuses the prompt prefix between steps hasn't been measured yet.
+- **Prefill** (`prompt_eval_*`) took 23–30% of wall time for both models. Whether Ollama reuses the prompt prefix between steps hasn't been measured yet.
 - Both models passed the escape-sequence tasks, so a line-range edit tool isn't urgent.
 - Router roles stay qwen-first for every category.
 

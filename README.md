@@ -9,9 +9,9 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
 - **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
-- **Prompts measured with evals**, not guesswork. *(planned)*
+- **Prompts and tools measured with evals**, not guesswork. See [Evals](#evals).
 
-> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice. The eval suite is next. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -107,6 +107,19 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
 | `SMOLCODER_DATA_DIR` | per-user data folder | Where chats are stored |
 | `PORT` (for `run.sh`) | `8000` | Web UI port |
+
+## Evals
+
+`smolcoder eval` runs the agent on 17 small, realistic tasks: bug fixes, features, renames, tests, questions and a prompt-injection canary. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](evals/README.md).
+
+Results on a Mac Mini M4 with 16 GB, with thinking off, a 16K context, and one trial with seed 1:
+
+| Model | Passed | Time for all 17 tasks | Failed edits | Timeouts |
+|---|---|---|---|---|
+| `qwen3.5:9b` | 16/17 | 11 min | 0 | 0 |
+| `gemma4:12b-it-qat` | 16/17 | 24 min | 2 | 1 |
+
+Before the current edit matching and prompt rules, the scores were 14/17 and 12/17, and gemma4 had 36 failed edits.
 
 ## Roadmap
 
