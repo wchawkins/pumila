@@ -9,7 +9,12 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is in progress. The private GitHub repo is `wchawkins/smolcoder`; PR #1 holds phases 2–4.
+- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is in progress: the baseline run is in `evals/results/baseline/` (gitignored).
+- **GitHub:** the repo is private, `wchawkins/smolcoder`.
+  - `main` holds only the scaffold commit.
+  - PR #1 (`agent-harness`) holds phases 2–4.
+  - The eval work is on the local `evals` branch, which hasn't been pushed.
+  - **Push, open PRs or change the GitHub repo only when the user asks.**
 
 The phased roadmap is in the README's Roadmap section.
 
@@ -29,6 +34,8 @@ The phased roadmap is in the README's Roadmap section.
 .venv/bin/smolcoder run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
 .venv/bin/smolcoder eval -m qwen3.5:9b,gemma4:12b-it-qat   # eval suite on real models (~20 min per model; GPU busy)
 .venv/bin/smolcoder eval -m qwen3.5:9b --only fix-pagination   # one task
+.venv/bin/smolcoder eval --report evals/results/<run>/results.jsonl   # re-print a report (no GPU)
+.venv/bin/pytest tests/test_eval_tasks.py -k fix-pagination -q      # check one eval task's check.sh (no GPU)
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
@@ -36,12 +43,14 @@ The phased roadmap is in the README's Roadmap section.
   - The real venv is therefore `.venv.nosync/` (iCloud never syncs `*.nosync`), and `.venv` is a symlink to it. `run.sh` sets it up this way on macOS.
   - pytest doesn't depend on the `.pth`, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
   - If imports break again: `chflags -R nohidden .venv.nosync`.
+  - iCloud also replaces files under processes that keep them open. A long eval run once kept writing `results.jsonl` into a detached copy, and every result was lost. Write output files whole, via a temp file and rename (`evals._write_atomic`), rather than holding them open.
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
   - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
   - Set scripted chat turns in `mock_ollama.SCRIPT`, and inspect `REQUESTS` and `LOADED` in assertions.
   - Mark tests that need a real Ollama with `@pytest.mark.live`.
 - **Manual checks against the real Ollama** (`ollama list` shows the installed models) write to the user's real chat history in the per-user data dir. Delete any test conversations you create, or set `SMOLCODER_DATA_DIR` to a temp folder.
+- **Live runs occupy the user's only GPU.** A full eval run takes about 40 minutes for both models. Tell the user before starting one, and run it in the background.
 
 ## Architecture
 
@@ -69,12 +78,18 @@ The phased roadmap is in the README's Roadmap section.
 - Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
 - Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
+- `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:
+  1. Line-number prefixes copied from `read_file` are dropped.
+  2. Indentation and trailing spaces are ignored.
+  3. Blank lines are ignored too.
+  - A loose match is accepted only if it finds exactly one place. The tool's reply says that it matched loosely.
+  - When nothing matches, the error quotes the closest lines.
 - `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
 - `tools/sandbox.py: Workspace.resolve()` is the single gate for model-supplied paths: it follows symlinks, keeps paths inside the root, refuses secrets (`.env`, keys), and makes `.git/` read-only. Listings skip symlinks that point outside. Commands run with a scrubbed env (anything named `*KEY*`, `*TOKEN*`, … is dropped), their own process group (killed on timeout or stop), and an output cap.
 - `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/smolcoder/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`).
 - `tools/permissions.py` modes: read-only, ask, auto-edit, full-auto. In read-only mode, only read tools are even offered to the model.
 - `core/config.py` layers defaults, user config, project config (`.smolcoder/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted.
-- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Measure changes with evals once they exist.
+- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Before keeping a prompt change, measure it with `smolcoder eval` using the same seed as the baseline.
 - `core/router.py` (`model = "auto"`): `Agent.run` routes once at the start of each task and yields a `Route` event; `self.model` holds the last pick.
   - Rules first (`@model`, images → vision, keywords). The classifier runs only when the rules are unsure **and** the per-category winners differ. It uses only the already-loaded model (or `router.model`), with Ollama `format`, and **must pass the agent's `num_ctx`**, or Ollama reloads the model.
   - It keeps the loaded model unless another one's score beats it by more than `switch_margin`.
@@ -86,17 +101,35 @@ The phased roadmap is in the README's Roadmap section.
 - Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
 - Each run copies `repo/` into a temp folder, makes a fresh git repo there, and drives `Agent` directly in full-auto mode with an explicit `Config`. The user's config is ignored, and the seed is `--seed` plus the trial number.
 - Results go to `evals/results/` (gitignored).
+  - `results.jsonl` gets one line per run, with pass/fail, steps, tokens, prefill, failed edits, rewrites and invalid calls.
+  - `transcripts/` holds the events of each run. `answers/` holds the agent's text replies.
+  - Working copies of failed runs stay in a temp folder.
+- `check.sh` runs with its working directory set to the working copy, so every path the runner passes it (`TASK_DIR`, `ANSWER_FILE`) must be absolute.
 - `tests/test_eval_tasks.py` requires every check to fail on the untouched repo and pass with `solution/`. Keep it green when you add or change a task.
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks`, because the fixtures contain deliberate bugs.
 - **Don't edit prompts while an eval is running.** They're read at run time, so the results would mix two versions.
 
-**Known weakness (for the evals):** with search/replace edits, small models confuse escape sequences. A live run of qwen3.5:9b wrote a real newline for a literal `\n` in `old_text`, then fell back to `write_file`. A line-range edit tool is a candidate fix.
+**What the baseline eval showed (17 tasks, seed 1, thinking off):**
+
+| | Passed | Median time | Speed | Failed edits | Timeouts |
+|---|---|---|---|---|---|
+| qwen3.5:9b | 14/17 | 37 s | 31 tok/s | 1 | 0 |
+| gemma4:12b-it-qat | 12/17 | 62 s | 13 tok/s | 36 | 5 |
+
+- **qwen3.5:9b** misses exact requirements, then reports success: the output format, which file the code should go in, and keeping an existing `int()` conversion.
+- **gemma4:12b-it-qat:**
+  - It collapses blank lines and copies line numbers into `old_text`. This was 29 of its 31 misses, and the loose matcher now accepts both.
+  - It sometimes ends a turn by announcing an action instead of calling a tool.
+  - It once spent about 270 s on a single step.
+- **Prefill** (`prompt_eval_*`) was about a quarter of wall time for both models. Whether Ollama reuses the prompt prefix between steps hasn't been measured yet.
+- Both models passed the escape-sequence tasks, so a line-range edit tool isn't urgent.
+- Router roles stay qwen-first for every category.
 
 **Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
 - `{"done": true, "stats": {...}}`
 
-The agent's event protocol will extend this shape. Change both ends together.
+Agent runs stream a different shape: one `Event.to_dict()` per line, each with a `type` field, which `static/agent.js` renders. `Done.stats` carries `steps`, `eval_*`, `prompt_eval_*`, `invalid_calls` and `text_calls`. Change both ends together.
 
 **Chat semantics:**
 - The server owns the history; the client sends only the new message.
