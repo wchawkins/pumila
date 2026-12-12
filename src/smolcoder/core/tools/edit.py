@@ -1,13 +1,18 @@
 """Search/replace editing, the edit format small models get right most often.
 
 The model sends the exact text to replace and its replacement. Matching is
-exact first; if that fails, a match that ignores indentation and trailing
-whitespace is tried. When nothing matches, the error quotes the closest
-lines in the file so the model can correct its `old_text`.
+exact first. If that fails, looser matches are tried, each only when it finds
+exactly one place, to forgive the slips small models make when copying text:
+  1. line-number prefixes copied from read_file ("   12| ") are dropped;
+  2. indentation and trailing whitespace are ignored;
+  3. blank lines are ignored as well (models often collapse two blank lines into one).
+When nothing matches, the error quotes the closest lines in the file so the
+model can correct its `old_text`.
 """
 from __future__ import annotations
 
 import difflib
+import re
 from dataclasses import dataclass
 
 
@@ -20,6 +25,19 @@ class EditResult:
     new_text: str
     replacements: int
     fuzzy: bool
+    note: str = ""       # how a loose match differed, for the tool's reply
+
+
+_LINE_NUMBER = re.compile(r"^\s*\d+\| ?")
+
+
+def _strip_line_numbers(text: str) -> str | None:
+    """Text without read_file's "   12| " prefixes, if every non-blank line has one."""
+    lines = text.split("\n")
+    nonblank = [x for x in lines if x.strip()]
+    if not nonblank or not all(_LINE_NUMBER.match(x) for x in nonblank):
+        return None
+    return "\n".join(_LINE_NUMBER.sub("", x, count=1) for x in lines)
 
 
 def apply_edit(original: str, old: str, new: str, replace_all: bool = False) -> EditResult:
@@ -29,21 +47,38 @@ def apply_edit(original: str, old: str, new: str, replace_all: bool = False) -> 
     if old == new:
         raise EditError("old_text and new_text are identical; nothing to change.")
 
+    notes = []
+    if old not in original:
+        stripped = _strip_line_numbers(old)
+        if stripped is not None:
+            old = stripped
+            new = _strip_line_numbers(new) or new
+            notes.append("removed copied line numbers")
+            if old == new:
+                raise EditError("old_text and new_text are identical; nothing to change.")
+
     count = original.count(old)
     if count == 1 or (count > 1 and replace_all):
-        return EditResult(original.replace(old, new), count, fuzzy=False)
+        return EditResult(original.replace(old, new), count, fuzzy=bool(notes), note=", ".join(notes))
     if count > 1:
         raise EditError(f"old_text matches {count} places. Include more surrounding lines so it matches "
                         "exactly one, or set replace_all to true.")
 
     fuzzy = _fuzzy_line_match(original, old)
     if fuzzy is not None:
+        notes.append("ignored indentation and trailing spaces")
+    else:
+        fuzzy = _fuzzy_line_match(original, old, skip_blank=True)
+        if fuzzy is not None:
+            notes.append("ignored indentation and blank lines")
+    if fuzzy is not None:
         start, end, indent_fix = fuzzy
         lines = original.splitlines(keepends=True)
         replacement = _reindent(new, indent_fix)
         if replacement and not replacement.endswith("\n") and end < len(lines):
             replacement += "\n"
-        return EditResult("".join(lines[:start]) + replacement + "".join(lines[end:]), 1, fuzzy=True)
+        return EditResult("".join(lines[:start]) + replacement + "".join(lines[end:]), 1, fuzzy=True,
+                          note=", ".join(notes))
 
     raise EditError("old_text was not found in the file." + _closest_hint(original, old))
 
@@ -52,40 +87,49 @@ def _norm(line: str) -> str:
     return line.strip()
 
 
-def _fuzzy_line_match(original: str, old: str) -> tuple[int, int, tuple[str, str]] | None:
+def _fuzzy_line_match(original: str, old: str,
+                      skip_blank: bool = False) -> tuple[int, int, tuple[str, str]] | None:
     """Find a unique block of lines equal to `old` when indentation/trailing spaces are ignored.
 
-    Returns (start_line, end_line, (old_indent, file_indent)) so the
-    replacement can be re-indented to match the file.
+    With skip_blank, blank lines are ignored on both sides too, so the block
+    may hold more or fewer blank lines than `old`. Returns (start_line,
+    end_line, (old_indent, file_indent)) so the replacement can be
+    re-indented to match the file.
     """
     file_lines = original.splitlines()
     old_lines = old.strip("\n").splitlines()
+    if skip_blank:
+        old_lines = [x for x in old_lines if x.strip()]
     if not old_lines:
         return None
     target = [_norm(x) for x in old_lines]
-    normed = [_norm(x) for x in file_lines]
+    # positions[k] is the file line behind normed[k]
+    positions = [i for i, x in enumerate(file_lines) if x.strip()] if skip_blank else list(range(len(file_lines)))
+    normed = [_norm(file_lines[i]) for i in positions]
     n = len(target)
-    hits = [i for i in range(len(normed) - n + 1)
-            if normed[i] == target[0] and normed[i:i + n] == target]
+    hits = [k for k in range(len(normed) - n + 1)
+            if normed[k] == target[0] and normed[k:k + n] == target]
     if len(hits) != 1:
         return None
-    i = hits[0]
+    i, end = positions[hits[0]], positions[hits[0] + n - 1] + 1
     first_old = next((x for x in old_lines if x.strip()), "")
-    first_file = next((x for x in file_lines[i:i + n] if x.strip()), "")
+    first_file = next((x for x in file_lines[i:end] if x.strip()), "")
     old_indent = first_old[: len(first_old) - len(first_old.lstrip())]
     file_indent = first_file[: len(first_file) - len(first_file.lstrip())]
-    return i, i + n, (old_indent, file_indent)
+    return i, end, (old_indent, file_indent)
 
 
 def _reindent(text: str, indent_fix: tuple[str, str]) -> str:
     old_indent, file_indent = indent_fix
-    if old_indent == file_indent:
-        return text.strip("\n") + "\n" if text.strip() else ""
     out = []
     for line in text.strip("\n").splitlines():
-        if line.startswith(old_indent):
+        if not line.strip():
+            line = ""                       # no stray whitespace on blank lines
+        elif old_indent == file_indent:
+            pass
+        elif line.startswith(old_indent):
             line = file_indent + line[len(old_indent):]
-        elif line.strip():
+        else:
             line = file_indent + line.lstrip()
         out.append(line)
     return "\n".join(out) + "\n" if out else ""

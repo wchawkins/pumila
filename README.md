@@ -8,7 +8,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
 - **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
-- **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it. *(planned)*
+- **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
 - **Prompts measured with evals**, not guesswork. *(planned)*
 
 > **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice. The eval suite is next. See [Roadmap](#roadmap).

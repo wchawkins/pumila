@@ -299,7 +299,7 @@ REPO_MAP = Tool(
 
 # ---------------------------------------------------------------- edit_file / write_file
 
-async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str, str, bool]:
+async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str, str, str]:
     path = ctx.workspace.resolve(args["path"], for_write=True)
     if not path.is_file():
         raise ToolFailure(f"{args['path']} does not exist. Use write_file to create a new file.")
@@ -308,7 +308,7 @@ async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str,
         res = apply_edit(before, args["old_text"], args["new_text"], bool(args.get("replace_all")))
     except EditError as e:
         raise ToolFailure(str(e)) from e
-    return path, before, res.new_text, res.fuzzy
+    return path, before, res.new_text, res.note
 
 
 async def _edit_preview(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -317,11 +317,11 @@ async def _edit_preview(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 async def _edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
-    path, before, after, fuzzy = await _plan_edit(args, ctx)
+    path, before, after, note = await _plan_edit(args, ctx)
     path.write_text(after, encoding="utf-8")
     rel = ctx.workspace.rel(path)
     diff = truncate_middle(unified_diff(rel, before, after, context=1), max_chars=2500, max_lines=60)
-    note = " (matched ignoring indentation)" if fuzzy else ""
+    note = f" (matched loosely: {note}; check the diff)" if note else ""
     return ToolOutput(True, f"Edited {rel}{note}.\n{diff}", changed_files=[rel])
 
 

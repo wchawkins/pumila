@@ -1,0 +1,1 @@
+`is_phone` in validate.py should also accept phone numbers with an area code written like `(555) 555-0199` (area code in parentheses, then one space). It must keep accepting `555-0199`. Update the validation and add a test for the new format.

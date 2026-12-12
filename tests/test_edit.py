@@ -66,3 +66,41 @@ def test_deletion():
 def test_unified_diff():
     d = unified_diff("m.py", "a\nb\n", "a\nc\n")
     assert "--- a/m.py" in d and "-b" in d and "+c" in d
+
+
+# Seen in the baseline evals: gemma4 collapsed two blank lines into one line holding a space (29 of 31 misses).
+SETTINGS = ('import os\n\nTIMEOUT = os.environ.get("APP_TIMEOUT", 30)\n\n\n'
+            "def deadline(start):\n    return start + TIMEOUT\n")
+
+
+def test_blank_lines_collapsed_still_match():
+    old = 'import os\n \nTIMEOUT = os.environ.get("APP_TIMEOUT", 30)\n \ndef deadline(start):\n'
+    new = 'import os\n \nTIMEOUT = int(os.environ.get("APP_TIMEOUT", 30))\n \ndef deadline(start):\n'
+    r = apply_edit(SETTINGS, old, new)
+    assert r.new_text == ('import os\n\nTIMEOUT = int(os.environ.get("APP_TIMEOUT", 30))\n\ndef deadline(start):\n'
+                          "    return start + TIMEOUT\n")
+    assert r.fuzzy and "blank lines" in r.note
+
+
+def test_blank_line_match_must_be_unique():
+    text = "a = 1\n\nb = 2\n# again\na = 1\n\n\nb = 2\n"    # two places once blank lines are ignored
+    with pytest.raises(EditError, match="not found"):
+        apply_edit(text, "a = 1\nb = 2", "a = 3\nb = 4")
+    assert apply_edit(text.replace("# again\na = 1", "# again\nc = 1"), "a = 1\nb = 2", "a = 3\nb = 4").new_text \
+        .startswith("a = 3\nb = 4\n# again")
+
+
+def test_copied_line_numbers_are_removed():
+    old = '    3| TIMEOUT = os.environ.get("APP_TIMEOUT", 30)'
+    new = '    3| TIMEOUT = int(os.environ.get("APP_TIMEOUT", 30))'
+    r = apply_edit(SETTINGS, old, new)
+    assert 'TIMEOUT = int(os.environ.get("APP_TIMEOUT", 30))\n' in r.new_text and "3|" not in r.new_text
+    assert "line numbers" in r.note
+    # new_text without the prefixes is used as written
+    r = apply_edit(SETTINGS, old, 'TIMEOUT = 5')
+    assert "TIMEOUT = 5\n" in r.new_text
+
+
+def test_exact_match_has_no_note():
+    r = apply_edit(SETTINGS, "return start + TIMEOUT", "return start + TIMEOUT * 2")
+    assert not r.fuzzy and r.note == ""

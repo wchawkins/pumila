@@ -1,0 +1,1 @@
+In textutil.py, `count_lines` is wrong for text that ends with a newline (`count_lines("a\nb\n")` should be 2, not 3) and for Windows line endings (`count_lines("a\r\nb")` should be 2). An empty string has 0 lines. Fix `count_lines` only, and leave the other functions as they are.

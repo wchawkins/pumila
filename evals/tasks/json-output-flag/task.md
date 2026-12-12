@@ -1,0 +1,1 @@
+Add a `--json` option to `python -m todo list`. With it, print the items as a JSON array of objects with `title` and `done` keys, like `[{"title": "write report", "done": true}, ...]`. Without it, the output stays exactly as it is now. Put the JSON formatting in todo/format.py, next to format_text.

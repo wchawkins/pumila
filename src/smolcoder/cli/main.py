@@ -3,6 +3,7 @@
   smolcoder                 interactive session in the current folder
   smolcoder run "task"      run one task and exit
   smolcoder serve           web UI
+  smolcoder eval            score models on the eval tasks
 """
 from __future__ import annotations
 
@@ -109,6 +110,81 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _split(value: str | None) -> list[str]:
+    return [x.strip() for x in (value or "").split(",") if x.strip()]
+
+
+def _eval(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    from rich.console import Console
+    from rich.markdown import Markdown
+
+    from .. import evals
+    from ..core.config import DEFAULT_MODEL
+    from ..core.llm import OllamaBackend
+
+    console = Console(highlight=False)
+
+    def report(results: list[evals.EvalResult]) -> str:
+        md = evals.report_markdown(results)
+        # Rich squeezes wide tables to 80 columns when output isn't a terminal; plain Markdown reads better there.
+        if console.is_terminal:
+            console.print(Markdown(md))
+        else:
+            print(md)
+        console.print("\nSuggested router roles (ranked by pass rate, then speed; few tasks per category, "
+                      "so treat small gaps as noise):")
+        console.print(evals.roles_toml(results), markup=False)
+        return md
+
+    if args.report:
+        results = evals.load_results(Path(args.report))
+        if not results:
+            print(f"No results in {args.report}", file=sys.stderr)
+            return 2
+        report(results)
+        return 0
+
+    tasks_dir = Path(args.tasks).expanduser().resolve()
+    try:
+        tasks = evals.load_tasks(tasks_dir, _split(args.only) or None)
+    except evals.TaskError as e:
+        print(e, file=sys.stderr)
+        return 2
+    out = Path(args.out).expanduser() if args.out else tasks_dir.parent / "results" / datetime.now().strftime(
+        "%Y%m%d-%H%M%S")
+    lib = tasks_dir.parent / "lib.sh"
+    width = max(len(t.id) for t in tasks)
+
+    def on_result(r: evals.EvalResult) -> None:
+        mark = "[green]pass[/]" if r.passed else "[red]FAIL[/]"
+        why = "" if r.reason == "complete" else f" [yellow]({r.reason})[/]"
+        console.print(f"  {r.model}  {r.task:<{width}}  {mark}  {r.steps:>2} steps  {r.seconds:>5.0f} s{why}")
+
+    async def go() -> list[evals.EvalResult]:
+        names = _split(args.models) or [DEFAULT_MODEL]
+        if names == ["all"]:
+            names = await evals.tool_models(OllamaBackend())
+        opts = evals.EvalOptions(models=names, trials=args.trials, seed=args.seed, think=args.think,
+                                 num_ctx=args.num_ctx)
+        console.print(f"{len(tasks)} tasks × {len(names)} model(s) × {args.trials} trial(s) → {out}")
+        return await evals.run_suite(tasks, opts, out, lib if lib.is_file() else None, console.print, on_result)
+
+    try:
+        results = asyncio.run(go())
+    except KeyboardInterrupt:
+        console.print(f"Stopped. Results so far are in {out / 'results.jsonl'}")
+        return 130
+    except evals.TaskError as e:
+        print(e, file=sys.stderr)
+        return 2
+    if not results:
+        return 1
+    (out / "summary.md").write_text(report(results))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="smolcoder", description="An on-prem code agent for small local models.")
     p.add_argument("--version", action="version", version=f"smolcoder {__version__}")
@@ -126,6 +202,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     s.set_defaults(func=_serve)
+
+    e = sub.add_parser("eval", help="score models on the eval tasks (uses the GPU for a while)")
+    e.add_argument("--tasks", default="evals/tasks", metavar="DIR", help="tasks folder (default: evals/tasks)")
+    e.add_argument("-m", "--models", metavar="LIST",
+                   help="comma-separated models, or 'all' for every installed model with tool calling "
+                        "(default: qwen3.5:9b)")
+    e.add_argument("--only", metavar="IDS", help="comma-separated task ids to run")
+    e.add_argument("--trials", type=int, default=1, help="runs per task and model (default 1)")
+    e.add_argument("--seed", type=int, default=1, help="sampling seed for the first trial (default 1)")
+    e.add_argument("--think", action=argparse.BooleanOptionalAction, default=False, help="let models reason")
+    e.add_argument("--num-ctx", type=int, default=16384, help="context window in tokens (default 16384)")
+    e.add_argument("--out", metavar="DIR", help="results folder (default: evals/results/<time>)")
+    e.add_argument("--report", metavar="FILE", help="only print the report for an existing results.jsonl")
+    e.set_defaults(func=_eval)
     return p
 
 

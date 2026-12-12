@@ -27,6 +27,7 @@ class Config:
     mode: str = "ask"
     num_ctx: int = 16384
     temperature: float = 0.2
+    seed: int | None = None             # fixed sampling seed, for reproducible runs (evals)
     think: bool = False
     max_steps: int = 30
     command_timeout: float = 120.0

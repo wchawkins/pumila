@@ -1,0 +1,3 @@
+category = "plan"
+timeout = 180
+max_steps = 15
