@@ -21,3 +21,6 @@ data/
 .idea/
 .vscode/
 .venv.nosync/
+
+# Eval results (transcripts contain local paths)
+evals/results/

@@ -1,0 +1,11 @@
+{
+  "name": "demo",
+  "http": {
+    "port": 8000,
+    "retries": 3
+  },
+  "features": [
+    "login",
+    "export"
+  ]
+}

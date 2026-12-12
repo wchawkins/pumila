@@ -66,7 +66,9 @@ class Agent:
         self.router = Router(backend, roles=rcfg.get("roles"), switch_margin=float(rcfg.get("switch_margin", 0.2)),
                              classifier_model=rcfg.get("model"))
         self.messages: list[dict[str, Any]] = []
-        self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0}
+        # eval_* is generation, prompt_eval_* is prefill; text_calls counts tool calls recovered from text.
+        self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0,
+                      "prompt_eval_count": 0, "prompt_eval_seconds": 0.0, "text_calls": 0, "invalid_calls": 0}
         self._model_info: dict[str, dict] = {}
         self._call_seq = 0
         self._pending: list[str] = []      # tool calls not yet answered (kept for clean stops)
@@ -111,7 +113,10 @@ class Agent:
         return self.registry.schemas(risks)  # type: ignore[arg-type]
 
     def _options(self) -> dict[str, Any]:
-        return {"temperature": self.config.temperature, "num_ctx": self.config.num_ctx}
+        opts: dict[str, Any] = {"temperature": self.config.temperature, "num_ctx": self.config.num_ctx}
+        if self.config.seed is not None:
+            opts["seed"] = self.config.seed
+        return opts
 
     async def run(self, task: str) -> AsyncIterator[Event]:
         steps = 0
@@ -185,6 +190,8 @@ class Agent:
                     if chunk.get("done"):
                         self.stats["eval_count"] += chunk.get("eval_count") or 0
                         self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
+                        self.stats["prompt_eval_count"] += chunk.get("prompt_eval_count") or 0
+                        self.stats["prompt_eval_seconds"] += (chunk.get("prompt_eval_duration") or 0) / 1e9
                 if error:
                     yield Error(str(error))
                     yield Done("error", steps, dict(self.stats))
@@ -193,6 +200,7 @@ class Agent:
                 text = "".join(content)
                 if not calls:
                     calls = parse_text_tool_calls(text, self.registry)
+                    self.stats["text_calls"] += len(calls)
                 assistant: dict[str, Any] = {"role": "assistant", "content": text}
                 if calls:
                     assistant["tool_calls"] = [{"function": {"name": (c.get("function") or {}).get("name"),
@@ -248,12 +256,14 @@ class Agent:
         tool = self.registry.get(name)
         if tool is None:
             self._last_call_valid = False
+            self.stats["invalid_calls"] += 1
             yield ToolCall(call_id, name, args if isinstance(args, dict) else {})
             yield result(False, f"Unknown tool '{name}'. Available tools: {', '.join(self.registry.names())}.")
             return
         problem = tool.validate(args)
         if problem:
             self._last_call_valid = False
+            self.stats["invalid_calls"] += 1
             yield ToolCall(call_id, name, args if isinstance(args, dict) else {})
             yield result(False, problem)
             return

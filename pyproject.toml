@@ -58,6 +58,7 @@ markers = ["live: needs a running Ollama with qwen3.5:9b (skipped unless SMOLCOD
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
+extend-exclude = ["evals/tasks"]   # fixture repos contain deliberate bugs
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "A"]

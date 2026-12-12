@@ -1,0 +1,1 @@
+Setting `APP_TIMEOUT=45` in the environment makes `deadline()` in settings.py crash with `TypeError: unsupported operand type(s) for +: 'int' and 'str'`. Fix it so the environment value works as a number of seconds.

@@ -1,0 +1,1 @@
+Plan how to add caching so that repeated lookups of the same user don't call the remote API every time. Don't write code or change any files yet: give me a short step-by-step plan that names the file(s) and function(s) you would change.

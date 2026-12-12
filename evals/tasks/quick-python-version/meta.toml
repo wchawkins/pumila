@@ -1,0 +1,3 @@
+category = "quick"
+timeout = 120
+max_steps = 10

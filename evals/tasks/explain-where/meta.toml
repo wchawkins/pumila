@@ -1,0 +1,3 @@
+category = "explain"
+timeout = 180
+max_steps = 15
