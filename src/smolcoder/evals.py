@@ -27,6 +27,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -61,6 +62,10 @@ class TaskError(Exception):
     pass
 
 
+# "pager 2.py", "README 3.md": the duplicates iCloud and other sync clients make on a conflict.
+_SYNC_COPY = re.compile(r" \d+(\.[^.]+)?$")
+
+
 # ---------------------------------------------------------------- tasks
 
 @dataclass
@@ -82,6 +87,10 @@ def load_task(d: Path) -> EvalTask:
         raise TaskError(f"{d.name}: missing repo/")
     if (d / "repo" / ".git").exists():
         raise TaskError(f"{d.name}: repo/ must not contain .git")
+    copies = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if _SYNC_COPY.search(p.name))
+    if copies:
+        raise TaskError(f"{d.name}: looks like sync-conflict copies (e.g. from iCloud); remove them: "
+                        + ", ".join(copies[:5]) + (" …" if len(copies) > 5 else ""))
     try:
         meta = tomllib.loads((d / "meta.toml").read_text())
     except tomllib.TOMLDecodeError as e:

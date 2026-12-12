@@ -116,6 +116,10 @@ def test_task_validation(tmp_path):
     with pytest.raises(evals.TaskError, match="Unknown task"):
         evals.load_tasks(tmp_path, only=["nope"])
     (task.dir / "meta.toml").write_text('category = "debug"\n')
+    (task.dir / "repo" / "calc 2.py").write_text(BUGGY)        # an iCloud conflict copy
+    with pytest.raises(evals.TaskError, match="sync-conflict"):
+        evals.load_task(task.dir)
+    (task.dir / "repo" / "calc 2.py").unlink()
     (task.dir / "repo" / ".git").mkdir()
     with pytest.raises(evals.TaskError, match=".git"):
         evals.load_task(task.dir)
