@@ -16,7 +16,38 @@ qwen3.5:9b, thinking off, 16K context. Code: `main`'s agent (the ladder commit `
 | 4 Larger project, or an app from scratch | 1 | 0/3 |
 | 5 Long-horizon | 1 | 0/2 |
 
-Results: `evals/results/baseline-t12`, `baseline-t3` and `ladder-validate` (tiers 3–5, seed 1). gemma4 hasn't been run on the ladder yet.
+Results: `evals/results/baseline-t12`, `baseline-t3` and `ladder-validate` (tiers 3–5, seed 1). gemma4 was first run on the ladder with cycle 1's fixes (below), so it has no baseline of its own.
+
+## Cycle 1 (2026-12-13)
+
+Approved: E2, E1, E6, E5 and H1. Each fix is on its own branch. The kept fixes were stacked (`fix-cycle-1`) and the full ladder rerun on the baseline's seeds.
+
+| Fix | Issue | Branch | Outcome |
+|---|---|---|---|
+| 1 | E2 | `fix-background-processes` | **Kept.** A command's process group is killed when the shell exits; the result says if something was left running. No eval run left a server behind (the baseline left several on ports 8000 and 8765). |
+| 2 | E1 | `fix-exact-requirements` | **Deferred** after 2 attempts. Targeted check (`traceback-keyerror`, `ledger-budgets`, `add-version-flag`; seeds 1–3): baseline 2/9, attempt 1 ("check the task word for word") 1/9, attempt 2 ("let a test do the comparing") 2/9. qwen reports output it never produced; treated as mostly M. |
+| 3 | E6 | `fix-wrong-cd` | **Kept.** A leading `cd` to a missing folder or one outside the root is refused before running, with a hint. Fired 2 times in the regression; no "Not a git repository" derailments. |
+| 4 | E5 | `fix-noop-edit-repeats` | **Kept.** From the second no-op edit to the same file, the result tells the model to stop editing it. Escalated 1 time (qwen) and 5 times (gemma). |
+| 5 | H1 | `fix-dev-servers` | **Kept.** `run_command` takes `background: true` for servers and watchers (stopped with `/jobs` or on quit); `agent.md` stays within budget (443 words, `main` 444). Targeted check (`implement-slugify`, `json-output-flag`): qwen 4/6 (baseline 5/6), gemma 6/6; the regression settled qwen's dip (`json-output-flag` 3/3). qwen used `background: true` 4 times. |
+
+Fixes 1, 3 and 4 are tool changes with unit tests; their eval evidence is the regression run.
+
+**Regression, qwen3.5:9b** (`evals/results/cycle1-qwen`, same seeds as the baseline):
+
+| Tier | Baseline | Cycle 1 |
+|---|---|---|
+| 1 | 20/21 | 20/21 |
+| 2 | 25/30 | 27/30 |
+| 3 | 8/12 | 8/12 |
+| 4 | 0/3 | 2/3 |
+| 5 | 0/2 | 0/2 |
+| Total | 53/68 | 57/68 |
+
+Up: `add-version-flag`, `regex-phone`, `ledger-delete-endpoint` (each 2/3 → 3/3), `pagekit-date-crash` and `pagekit-reading-time` (0/1 → 1/1; one trial each). Down: `ledger-missing-money` 3/3 → 2/3, within the noise. No tier fell, so no bisecting. Still failing: `traceback-keyerror` 0/3 and `ledger-budgets` 0/3 (E1, E3).
+
+**gemma4:12b-it-qat, 1 trial, seed 1** (`evals/results/cycle1-gemma`): tier 1 6/7, tier 2 10/10, tier 3 0/4, tier 4 1/3, tier 5 1/2; 18/26. Five of its 8 failures are timeouts (`ledger-budgets`, `ledger-delete-endpoint`, `ledger-extract-csv`, `notes-web-app`, `pagekit-series`): gemma is slower per step, so the tier 3–5 limits bind it first.
+
+**Still open:** E1 (deferred), E3, E4, E7, H2. E8 and E9 are M.
 
 ## From the evals
 
