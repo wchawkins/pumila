@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-import termios
+import sys
 import time
 from typing import ClassVar
 
@@ -453,8 +453,23 @@ def drop_pending_keys(tty_in=None) -> None:
     from prompt_toolkit.input.typeahead import clear_typeahead
     tty_in = tty_in or get_app_session().input
     clear_typeahead(tty_in)                   # keys prompt_toolkit read but didn't use
+    _flush_terminal_input(tty_in)            # keys still waiting in the terminal
+
+
+def _flush_terminal_input(tty_in) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+        try:
+            for _ in range(4096):              # the console's input buffer
+                if not msvcrt.kbhit():
+                    break
+                msvcrt.getwch()
+        except OSError:
+            pass
+        return
+    import termios
     try:
-        termios.tcflush(tty_in.fileno(), termios.TCIFLUSH)    # keys still waiting in the terminal
+        termios.tcflush(tty_in.fileno(), termios.TCIFLUSH)
     except (OSError, ValueError, AttributeError, NotImplementedError, termios.error):
         pass                                  # not a terminal (tests, pipes)
 

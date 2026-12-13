@@ -15,7 +15,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 
 ## Requirements
 
-- macOS or Linux, Python 3.11+
+- macOS, Linux or Windows, Python 3.11+. On Windows, install [Git for Windows](https://git-scm.com/download/win): the agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
 - [Ollama](https://ollama.com/download) running locally (`ollama --version` should work)
 - At least one model, for example `ollama pull qwen3.5:9b`
 

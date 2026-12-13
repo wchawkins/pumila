@@ -6,6 +6,11 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- **Windows support**, natively:
+  - agent commands run in Git Bash when Git for Windows is installed, otherwise in PowerShell, and the model is told which;
+  - each command runs in a Job Object, so nothing it starts outlives it or smolcoder;
+  - Windows path forms (`/c/x`, `C:\x`) are understood, and NTFS alternate data streams refused;
+  - CI runs the whole test suite on Windows.
 - **Agent engine** (`smolcoder.core`):
   - an async event stream shared by every interface;
   - seven tools: read in windows, list, search, repo map, search/replace edits, write, run commands;
@@ -56,6 +61,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 - **Text encodings** are explicit UTF-8 everywhere, instead of the system default (cp1252 on most Windows machines).
 - `OLLAMA_HOST` is read the way Ollama reads it: `0.0.0.0` or `myhost` without a port means port 11434, and a listen-everywhere address connects to this machine.
 - A filesystem root (such as `C:\`) is refused as a workspace, like `/` already was.
+- Secret files and `.git/` are recognised whatever their case (`.ENV`, `.GIT/config`): macOS and Windows filesystems ignore case.
 - A tool call that Ollama can't parse as JSON now goes back to the model as a retry, instead of ending the run.
 - A reply that keeps repeating the same line is cut off, and the model is asked to act. Before, a model could talk in circles for minutes without calling a tool.
 - A model that makes the same tool call and gets the same result several times in a row is told so; after five, the run stops. Before, it could repeat the call until the step limit.

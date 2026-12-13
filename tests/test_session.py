@@ -10,6 +10,7 @@ from rich.console import Console
 from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter
 from smolcoder.core.agent.events import ApprovalRequest, Decision
 from smolcoder.core.config import Config
+from tests.helpers import needs_symlink
 
 
 @pytest.fixture
@@ -220,6 +221,7 @@ async def test_init_writes_nothing_unless_confirmed(session, mock):
     assert "Not written." in output(session)
 
 
+@needs_symlink
 async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, tmp_path):
     outside = tmp_path / "outside.md"                    # doesn't exist: a dangling link passes .exists()
     (session.workspace.root / "AGENTS.md").symlink_to(outside)

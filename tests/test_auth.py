@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -70,8 +71,9 @@ def test_token_file_is_private_and_stable(tmp_path):
     t1 = load_or_create_token(tmp_path)
     t2 = load_or_create_token(tmp_path)
     assert t1 == t2 and len(t1) >= 32
-    mode = stat.S_IMODE(os.stat(tmp_path / "server_token").st_mode)
-    assert mode == 0o600
+    if sys.platform != "win32":      # Windows has no such mode bits; the per-user data folder protects it
+        mode = stat.S_IMODE(os.stat(tmp_path / "server_token").st_mode)
+        assert mode == 0o600
 
 
 def test_default_token_comes_from_data_dir(mock_ollama_host):

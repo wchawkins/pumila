@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 from pathlib import Path
 
 import httpx
@@ -237,5 +238,9 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     def index():
         return FileResponse(STATIC_DIR / "index.html")
 
+    # On Windows, mimetypes reads the registry, which can map .js or .css to text/plain; browsers then
+    # refuse the stylesheet and, with nosniff, the scripts.
+    mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

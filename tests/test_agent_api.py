@@ -129,5 +129,6 @@ def test_workspace_validation(server, bad):
 
 def test_home_directory_refused(server, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))          # Path.home() on Windows
     r = server.post("/api/agent/sessions", json={"workspace": str(tmp_path)})
     assert r.status_code == 400 and "too broad" in r.text

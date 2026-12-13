@@ -144,6 +144,8 @@ def _tty_prompt():
     try:
         if not sys.stdout.isatty():
             return None
+        if sys.platform == "win32":
+            return PromptSession()          # prompt_toolkit reads the console itself (CONIN$), even with stdin piped
         name = os.ttyname(sys.stdout.fileno())
         tty_in = open(name, encoding="utf-8")  # noqa: SIM115 - kept open for the whole run
         tty_out = open(name, "w", encoding="utf-8")  # noqa: SIM115
@@ -315,7 +317,17 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _utf8_output() -> None:
+    """On Windows, redirected output uses the ANSI code page (cp1252), which can't encode → or ✓ and raises."""
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower().replace("-", "") != "utf8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     args = build_parser().parse_args(argv)
     return args.func(args)
 

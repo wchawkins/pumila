@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -110,7 +111,8 @@ class ApproveReq(BaseModel):
 def _check_workspace(path: str) -> Path:
     root = Path(path).expanduser()
     if not root.is_absolute():
-        raise HTTPException(400, "Use an absolute path, e.g. /Users/you/code/project")
+        example = r"C:\Users\you\code\project" if sys.platform == "win32" else "/Users/you/code/project"
+        raise HTTPException(400, f"Use an absolute path, e.g. {example}")
     root = root.resolve()
     if not root.is_dir():
         raise HTTPException(400, f"Not a folder: {root}")

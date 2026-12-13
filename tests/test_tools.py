@@ -6,6 +6,7 @@ import pytest
 
 from smolcoder.core.tools import Workspace, default_registry, run_tool
 from smolcoder.core.tools.base import ToolContext
+from tests.helpers import windows_only
 
 REG = default_registry()
 
@@ -148,10 +149,20 @@ async def test_a_cd_to_the_wrong_folder_is_refused_before_asking(ctx, tmp_path):
         assert (await cmd.preview({"command": ok}, ctx)).startswith("$ ")
     for bad, why in ((f"cd {root.parent} && pytest -q", "is outside the project"),
                      (f"cd {root}-typo && ls", "doesn't exist"),
-                     ("cd /tmp; ls", "is outside the project")):
+                     (f"cd '{root.parent.parent.as_posix()}'; ls", "is outside the project"),
+                     (f"cd /d {root.parent} && dir", "is outside the project")):        # cmd's form
         with pytest.raises(ToolFailure, match=why) as e:
             await cmd.preview({"command": bad}, ctx)
         assert "leave out the cd" in str(e.value)
+
+
+@windows_only
+async def test_a_git_bash_cd_is_understood(ctx):
+    cmd = REG.get("run_command")
+    drive, rest = ctx.workspace.root.as_posix().split(":", 1)
+    assert (await cmd.preview({"command": f"cd /{drive.lower()}{rest} && ls"}, ctx)).startswith("$ ")
+    with pytest.raises(Exception, match="doesn't exist"):
+        await cmd.preview({"command": f"cd /{drive.lower()}{rest}-typo && ls"}, ctx)
 
 
 def test_validation_messages_are_model_readable():

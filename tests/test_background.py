@@ -2,9 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import re
-import sys
 import time
 
 import pytest
@@ -12,25 +9,11 @@ import pytest
 from smolcoder.core.tools import Workspace, default_registry, run_tool
 from smolcoder.core.tools.base import ToolContext
 from smolcoder.core.tools.sandbox import MAX_JOBS, SandboxError, kill_all_jobs_now
+from tests.helpers import PY, requires_bash, stopped, ticker, ticking
+
+pytestmark = requires_bash
 
 SERVER = "echo ' * Running on http://127.0.0.1:8765'; sleep 30"
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-
-
-async def gone(pid: int, within: float = 3.0) -> bool:
-    end = time.monotonic() + within
-    while time.monotonic() < end:
-        if not alive(pid):
-            return True
-        await asyncio.sleep(0.05)
-    return False
 
 
 @pytest.fixture
@@ -57,13 +40,13 @@ async def test_the_local_address_is_preferred(ws):
     assert job.url() == "http://127.0.0.1:8080"
 
 
-async def test_stopping_a_job_stops_what_it_started(ws):
+async def test_stopping_a_job_stops_what_it_started(ws, tmp_path):
     # Like Flask's reloader: the command starts a child process, which would keep the port.
-    job, _ = await ws.start_background("sleep 60 & echo child $!; echo http://127.0.0.1:1; wait", wait=5)
-    child = int(re.search(r"child (\d+)", job.output()).group(1))
-    assert alive(child)
+    marker = tmp_path / "child-alive"
+    job, _ = await ws.start_background(f"{ticker(marker)} & echo http://127.0.0.1:1; wait", wait=5)
+    assert job is not None and await ticking(marker)
     await ws.stop_job(job)
-    assert await gone(child)
+    assert await stopped(marker)
 
 
 async def test_a_command_that_ends_at_once_is_an_ordinary_result(ws):
@@ -84,7 +67,7 @@ async def test_a_chatty_server_never_blocks(ws):
     # 300 KB of logs: more than a pipe holds. Without draining, the server would block on its next write.
     code = ("import sys, time; print('http://127.0.0.1:1', flush=True); "
             "sys.stdout.write('x' * 300000 + '\\nend of burst\\n'); sys.stdout.flush(); time.sleep(30)")
-    job, _ = await ws.start_background(f'{sys.executable} -c "{code}"', wait=5)
+    job, _ = await ws.start_background(f'{PY} -c "{code}"', wait=5)
     for _ in range(100):
         if job.received > 300000:
             break
@@ -111,11 +94,13 @@ async def test_a_job_that_dies_later_is_reported(ws):
     assert ws.job_news() == ""
 
 
-async def test_jobs_are_killed_when_smolcoder_exits(ws):
-    job, _ = await ws.start_background(SERVER, wait=5)
+async def test_jobs_are_killed_when_smolcoder_exits(ws, tmp_path):
+    marker = tmp_path / "child-alive"
+    job, _ = await ws.start_background(f"echo http://127.0.0.1:1; {ticker(marker)}", wait=5)
+    assert await ticking(marker)
     kill_all_jobs_now()                           # what atexit and the SIGHUP handler run
     await asyncio.wait_for(job.proc.wait(), 3)
-    assert not job.running
+    assert not job.running and await stopped(marker)
 
 
 async def test_run_command_in_the_background(tmp_path):

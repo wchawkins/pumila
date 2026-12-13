@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 import ast
+import base64
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
 from smolcoder.core.llm.ollama import _normalise_host
-from smolcoder.core.tools.sandbox import too_broad
+from smolcoder.core.prompts import render_system_prompt
+from smolcoder.core.tools import procs
+from smolcoder.core.tools.builtin import RUN_COMMAND
+from smolcoder.core.tools.sandbox import Workspace, too_broad
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "smolcoder"
 
@@ -66,3 +72,49 @@ def test_ollama_host_is_read_like_ollama_reads_it(value, url):
 def test_filesystem_roots_and_home_are_too_broad(tmp_path):
     assert too_broad(Path(Path.cwd().anchor)) and too_broad(Path.home())
     assert not too_broad(tmp_path)
+
+
+def test_the_prompt_on_macos_and_linux_is_unchanged(tmp_path):
+    """The eval baseline was measured on this exact prompt and tool description: no shell note there."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX prompt")
+    text = render_system_prompt(root=tmp_path, model="qwen3.5:9b", mode="ask")
+    os_name = "macOS" if sys.platform == "darwin" else "Linux"
+    assert f"working in the user's project at {tmp_path} on {os_name}. Today is" in text
+    assert RUN_COMMAND.description == ("Run a shell command in the workspace root (tests, linters, git status, "
+                                       "builds). Not interactive.")
+
+
+@pytest.mark.parametrize(("kind", "says"), [("bash", "Git Bash: use forward slashes"),
+                                            ("powershell", "PowerShell: join commands with `;`")])
+def test_the_prompt_on_windows_names_the_shell(tmp_path, monkeypatch, kind, says):
+    monkeypatch.setattr(procs, "WINDOWS", True)
+    monkeypatch.setattr(procs, "shell", lambda: procs.Shell(kind, "x", "x"))
+    text = render_system_prompt(root=tmp_path, model="qwen3.5:9b", mode="ask")
+    assert f"at {tmp_path.as_posix()} on " in text and says in text and "`python`, not `python3`" in text
+
+
+def test_powershell_gets_the_command_encoded():
+    argv = procs.Shell("powershell", "pwsh", "PowerShell").argv('Write-Output "a & b"; python x.py')
+    script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16-le")
+    assert 'Write-Output "a & b"; python x.py\n' in script and "exit $smolcoderCode" in script
+    assert "-NoProfile" in argv and "-NonInteractive" in argv
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PowerShell on Windows")
+async def test_powershell_exit_codes_and_output(tmp_path, monkeypatch):
+    ps = shutil.which("powershell") or shutil.which("pwsh")
+    monkeypatch.setattr(procs, "shell", lambda: procs.Shell("powershell", ps, "PowerShell"))
+    ws = Workspace(tmp_path)
+    assert (await ws.run("cmd /c exit 7")).exit_code == 7
+    assert (await ws.run("Get-Item does-not-exist")).exit_code == 1
+    res = await ws.run("cmd /c exit 3; Write-Output 'café'")
+    assert res.exit_code == 0 and "café" in res.output
+    assert (await ws.run("Write-Output ok")).exit_code == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows")
+def test_windows_finds_git_bash_not_wsl():
+    sh = procs.shell()
+    assert sh.kind == "bash", "the Windows CI runner has Git for Windows"
+    assert "system32" not in sh.path.lower()

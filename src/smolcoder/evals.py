@@ -27,6 +27,7 @@ the same settings for every model, so results compare like with like.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -54,6 +55,7 @@ from .core.llm import OllamaBackend, OllamaError
 from .core.models import ModelManager
 from .core.router import CATEGORIES
 from .core.tools import Workspace, default_registry
+from .core.tools.procs import find_git_bash
 
 CHECK_TIMEOUT = 120.0
 # The user's git config may sign commits or run hooks; the fixture repos need neither.
@@ -279,14 +281,32 @@ def apply_solution(task: EvalTask, work: Path) -> str:
     return answer
 
 
+def _check_shell() -> str:
+    """check.sh is POSIX sh; on Windows it runs in Git Bash."""
+    if sys.platform != "win32":
+        return "/bin/sh"
+    bash = find_git_bash()
+    if bash is None:
+        raise TaskError("Evals on Windows need Git Bash: install Git for Windows (https://git-scm.com).")
+    return bash
+
+
+def _sh(path: Path | str) -> str:
+    """A path for sh: forward slashes (Git Bash reads C:/x, while backslashes would be escapes)."""
+    return Path(path).as_posix() if path else ""
+
+
 def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -> tuple[bool, str]:
-    env = dict(os.environ, TASK_DIR=str(task.dir), ANSWER_FILE=str(answer_file), PYTHON=sys.executable,
-               BASE_DIR=str(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, TASK_DIR=_sh(task.dir), ANSWER_FILE=_sh(answer_file), PYTHON=_sh(sys.executable),
+               BASE_DIR=_sh(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
     if lib is not None:
-        env["EVALS_LIB"] = str(lib)
+        env["EVALS_LIB"] = _sh(lib)
+    if sys.platform == "win32":     # task code opens files without an encoding; not cp1252 for UTF-8 files
+        env["PYTHONUTF8"] = "1"
     try:
         # check.sh comes from the eval suite itself, never from the model.
-        p = subprocess.run(["/bin/sh", str(task.dir / "check.sh")], cwd=work, env=env, capture_output=True,  # noqa: S603
+        p = subprocess.run([_check_shell(), _sh(task.dir / "check.sh")], cwd=work, env=env,  # noqa: S603
+                           capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=CHECK_TIMEOUT,
                            stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
@@ -454,6 +474,39 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
     work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
     results: list[EvalResult] = []
+    with _python3_on_windows(work_root):
+        await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
+                          say, on_result)
+    if any(not r.passed for r in results):
+        say(f"Working copies of failed runs are in {work_root}")
+    else:
+        _remove_tree(work_root)
+    return results
+
+
+@contextlib.contextmanager
+def _python3_on_windows(work_root: Path):
+    """Tasks say `python3`, which on Windows is at best the Microsoft Store's stub: during the run, a
+    `python3` on PATH runs `python`. The frozen tasks stay as they are."""
+    if sys.platform != "win32":
+        yield
+        return
+    shim = work_root / "_bin"
+    shim.mkdir()
+    (shim / "python3").write_text('#!/bin/sh\nexec python "$@"\n', encoding="utf-8", newline="\n")
+    (shim / "python3.cmd").write_text("@python %*\r\n", encoding="utf-8", newline="")
+    old = os.environ.get("PATH", "")
+    os.environ["PATH"] = str(shim) + os.pathsep + old
+    try:
+        yield
+    finally:
+        os.environ["PATH"] = old
+
+
+async def _run_models(tasks: list[EvalTask], opts: EvalOptions, backend: OllamaBackend, models: ModelManager,
+                      base: Config, work_root: Path, out_dir: Path, lib: Path | None, results_file: Path,
+                      results: list[EvalResult], say: Callable[[str], None],
+                      on_result: Callable[[EvalResult], None]) -> None:
     for model in opts.models:
         try:
             info = await backend.show(model)
@@ -477,11 +530,6 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
                 on_result(res)
                 if res.passed:
                     _remove_tree(work_root / f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}")
-    if any(not r.passed for r in results):
-        say(f"Working copies of failed runs are in {work_root}")
-    else:
-        _remove_tree(work_root)
-    return results
 
 
 def _remove_tree(path: Path) -> None:
