@@ -28,7 +28,7 @@ py -3 -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
 
 `./run.sh` (or `.\run.ps1` on Windows) does the setup and starts the web UI.
 
-**Tests that only make sense on some systems** use the marks in `tests/helpers.py`: `requires_bash`, `posix_only`, `windows_only` and `needs_symlink`. CI runs the suite on Ubuntu and Windows for every pull request. If you change a tool, the sandbox or anything that runs commands, read the portability notes in `CLAUDE.md`.
+**Tests that only make sense on some systems** use the marks in `tests/helpers.py`: `requires_bash`, `posix_only`, `windows_only` and `needs_symlink`. CI runs the suite on Ubuntu, Windows and macOS for every pull request. If you change a tool, the sandbox or anything that runs commands, read the portability notes in `CLAUDE.md`.
 
 **The package:** `python -m build && python tests/package_smoke.py dist` builds smolcoder and installs the wheel with `install.sh` (or `install.ps1`) into temporary folders, then runs it against the fake Ollama. It needs `build`, `uv`, `fastapi` and `uvicorn` installed. CI runs it too.
 
@@ -64,7 +64,7 @@ Keep the system prompt short. Small models follow a few concrete rules better th
 - **One model in memory.** Never load a second model to save a step. A model swap costs seconds; route once per task.
 - **Same `num_ctx`:** any request to a loaded model must use the context length it was loaded with, or Ollama reloads it.
 - **Layering:** `core/` has no CLI or web imports. The interfaces depend on `core`, not the other way round.
-- **Events are the contract.** The agent's events (`core/agent/events.py`) are rendered by the CLI, the web UI and future IDE adapters. If you change one, update every interface.
+- **Events are the contract.** The agent's events (`core/agent/events.py`) are rendered by the CLI, the web UI and the editor adapter (`acp/`). If you change one, update every interface.
 - **Safety:**
   - Every model-supplied path goes through `Workspace.resolve()`.
   - Writes and commands ask by default.
@@ -74,7 +74,7 @@ Keep the system prompt short. Small models follow a few concrete rules better th
 ## Pull requests
 
 - Keep them focused, with tests for new behaviour.
-- `pytest -q` and `ruff check src tests` must pass. CI runs both on Python 3.11–3.13 (Ubuntu) and 3.13 (Windows).
+- `pytest -q` and `ruff check src tests` must pass. CI runs both on Python 3.11–3.13 (Ubuntu) and 3.13 (Windows, macOS).
 - Describe what changed and why. The PR template has a checklist.
 
 ## Security problems

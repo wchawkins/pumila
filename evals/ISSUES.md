@@ -54,11 +54,11 @@ Up: `add-version-flag`, `regex-phone`, `ledger-delete-endpoint` (each 2/3 → 3/
 | # | Issue | Class | Evidence | Effort |
 |---|---|---|---|---|
 | E1 | **Misses exact requirements, then reports success.** It changes a required output format, drops an existing conversion, or calls the spec's example "just illustrative". | P / M | `traceback-keyerror` 0/3, `ledger-budgets` 0/3, `add-version-flag` 1 failure, `pagekit-date-crash` (dropped the post's time). 8 failed runs, the largest group. | M |
-| E2 | **Background processes outlive the command.** `python3 -m ledger serve &` keeps running after the run ends and holds port 8000, despite the prompt's "never start servers" rule. | T | `ledger-budgets`: 3 of 3 runs started a server; it was still running hours later, twice. | S |
+| E2 | **Background processes outlive the command.** `python3 -m ledger serve &` keeps running after the run ends and holds port 8000, despite the prompt's "never start servers" rule. **Fixed in cycle 1** (fix 1). | T | `ledger-budgets`: 3 of 3 runs started a server; it was still running hours later, twice. | S |
 | E3 | **Step budget spent on manual trial runs.** Up to 25 commands in a 40-step run, poking the CLI by hand instead of finishing the spec. | P / M | `ledger-budgets` hit the step limit 3/3. | M |
 | E4 | **Loses track after the context is condensed.** It redoes a fix it already made and undid. | T / M | Tiers 3–5 trim or summarise 2–3 times a run. `ledger-delete-endpoint` seed 1 redid the same routing change after a summary. | L |
-| E5 | **Repeats edits that change nothing.** "old_text and new_text are identical" 3 times, with other calls in between, so the repeat guard doesn't fire. | T | `pagekit-reading-time` (ran out of steps). | S |
-| E6 | **`cd` into a wrong absolute path.** Commands already run in the project root, but qwen prefixes most of them with `cd <root>` and sometimes gets the path wrong. | T / P | 10 of 327 commands; it derailed `pagekit-reading-time` ("Not a git repository"). 203 more `cd`s were right but unneeded. | S |
+| E5 | **Repeats edits that change nothing.** "old_text and new_text are identical" 3 times, with other calls in between, so the repeat guard doesn't fire. **Fixed in cycle 1** (fix 4). | T | `pagekit-reading-time` (ran out of steps). | S |
+| E6 | **`cd` into a wrong absolute path.** Commands already run in the project root, but qwen prefixes most of them with `cd <root>` and sometimes gets the path wrong. **Fixed in cycle 1** (fix 3). | T / P | 10 of 327 commands; it derailed `pagekit-reading-time` ("Not a git repository"). 203 more `cd`s were right but unneeded. | S |
 | E7 | **Changes its own tests to fit its bugs** instead of fixing the code. | P / M | `habits-cli`, `notes-web-app`. | M |
 | E8 | **Reasoning loops on encoding and escaping**, with many `python3 -c` probes. | M | `implement-slugify` timeout (20 commands, Unicode), `regex-phone` 1 failure (an undone edit). | — |
 | E9 | **Half-fixes:** removes the symptom but loses data. | M | `pagekit-date-crash`. | — |
@@ -69,7 +69,7 @@ Tiers 4–5 mark the ceiling. They improve only as a side effect.
 
 | # | Issue | Class | Notes |
 |---|---|---|---|
-| H1 | smolcoder can't show the web apps it builds. | T | The `background-servers` branch is held: tiers 1–2 fell from 16/17 to 14/17 with it. It must be measured under the cycle's rules, with gemma included. Related to E2. |
+| H1 | smolcoder can't show the web apps it builds. | T | **Fixed in cycle 1** (fix 5): background jobs. Related to E2. |
 | H2 | Replies are Markdown-heavy. | P | The writing-style rule is held. It counts against the `agent.md` budget. |
 
 Session logs (local only) now record real use, so more hands-on issues will come from them.

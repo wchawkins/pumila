@@ -13,5 +13,5 @@
 ## Checklist
 
 - [ ] `core/` still has no CLI or web imports
-- [ ] If an agent event changed: the CLI and the web UI both render it
+- [ ] If an agent event changed: the CLI, the web UI and the editor adapter all render it
 - [ ] New paths from the model go through `Workspace.resolve()`; new routes live inside the app (so they get the token checks)

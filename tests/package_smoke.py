@@ -1,6 +1,6 @@
 """Install the built package the way a user would, and check that it runs.
 
-CI's package job runs this on Ubuntu and Windows (and macOS on main). It also runs locally:
+CI's package job runs this on Ubuntu, Windows and macOS. It also runs locally:
 
     python -m build && python tests/package_smoke.py dist
     python tests/package_smoke.py --pypi [VERSION]      # install the published package instead (default: latest)

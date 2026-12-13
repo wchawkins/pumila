@@ -19,6 +19,6 @@ labels: bug
 - Ollama version (`ollama --version`):
 - Model(s):
 - OS, and memory (e.g. macOS 27, 16 GB):
-- Interface: CLI / web UI
+- Interface: CLI / web UI / editor (which one?)
 
 **Transcript or logs** (remove anything private, such as code or paths you don't want to share)
