@@ -8,6 +8,7 @@ on:
   pull_request:
   schedule:
     - cron: "17 6 * * 1"        # weekly, Monday morning (UTC)
+  workflow_dispatch:             # run by hand: Actions → CodeQL → Run workflow
 
 permissions:
   contents: read
