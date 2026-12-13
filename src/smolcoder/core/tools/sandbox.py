@@ -178,21 +178,22 @@ def kill_all_jobs_now() -> None:
 atexit.register(kill_all_jobs_now)
 
 
-def stop_jobs_on_hangup() -> None:
+def stop_jobs_on_hangup(terminate: bool = False) -> None:
     """Closing the terminal sends SIGHUP, whose default action skips atexit; background jobs run in their
-    own sessions, so they'd survive it. Kill them first, then end the way SIGHUP normally would."""
-    hup = getattr(signal, "SIGHUP", None)
-    if hup is None:                    # Windows: each command's Job Object ends with smolcoder instead
+    own sessions, so they'd survive it. Kill them first, then end the way the signal normally would.
+    `terminate`: SIGTERM too, which is how editors end the agents they start (`smolcoder acp`)."""
+    if WINDOWS:                        # each command's Job Object ends with smolcoder instead
         return
 
     def handler(signum, frame):
         kill_all_jobs_now()
-        signal.signal(hup, signal.SIG_DFL)
-        os.kill(os.getpid(), hup)
-    try:
-        signal.signal(hup, handler)
-    except (ValueError, OSError):      # not the main thread
-        pass
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+    for sig in (signal.SIGHUP, signal.SIGTERM) if terminate else (signal.SIGHUP,):
+        try:
+            signal.signal(sig, handler)
+        except (ValueError, OSError):  # not the main thread
+            pass
 
 
 class Workspace:

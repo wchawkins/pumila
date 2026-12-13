@@ -189,6 +189,58 @@ async def test_undo_after_agent_edit(mock_ollama_host, mock, proj):
     assert (proj / "app.py").read_text() == "def greet():\n    return 'hi'\n"
 
 
+async def test_the_model_is_told_about_an_undo_once(mock_ollama_host, mock, proj):
+    """Seen in an editor: after /undo, the model "noticed" its changes were gone and made them again."""
+    mock.SCRIPT[:] = [tc("write_file", path="app.py", content="broken\n"), say("done"), say("ok"), say("ok")]
+
+    async def approve(req):
+        return Decision(allow=True)
+
+    agent = make_agent(mock_ollama_host, proj, approver=approve)
+    await collect(agent, "t")
+    assert agent.undo() == ["app.py"]
+    await collect(agent, "next")
+    assert mock.REQUESTS[-1]["messages"][-1]["content"] == (
+        "[The user undid your last changes: app.py is back to how they were before. "
+        "Don't make those changes again unless asked.]\n\nnext")
+    await collect(agent, "again")
+    assert mock.REQUESTS[-1]["messages"][-1]["content"] == "again"
+
+
+async def test_undo_leaves_caches_out_of_its_report(mock_ollama_host, mock, proj):
+    """Seen in Zed and VS Code: after the tests ran, /undo listed __pycache__/calc.cpython-313.pyc too."""
+    mock.SCRIPT[:] = [tc("write_file", path="app.py", content="broken\n"),
+                      tc("write_file", path="__pycache__/app.cpython-313.pyc", content="x"), say("done"),
+                      tc("write_file", path=".pytest_cache/v", content="x"), say("done"), say("ok")]
+
+    async def approve(req):
+        return Decision(allow=True)
+
+    agent = make_agent(mock_ollama_host, proj, approver=approve)
+    await collect(agent, "t")
+    assert agent.undo() == ["app.py"]
+    assert not (proj / "__pycache__" / "app.cpython-313.pyc").exists()     # still restored, just not reported
+    await collect(agent, "t2")
+    assert agent.undo() == [".pytest_cache/v"]          # nothing else changed: say what did
+    await collect(agent, "next")
+    assert "app.py" not in mock.REQUESTS[-1]["messages"][-1]["content"]
+    assert ".pytest_cache/v is back" in mock.REQUESTS[-1]["messages"][-1]["content"]
+
+
+async def test_no_undo_note_after_clear(mock_ollama_host, mock, proj):
+    mock.SCRIPT[:] = [tc("write_file", path="app.py", content="broken\n"), say("done"), say("ok")]
+
+    async def approve(req):
+        return Decision(allow=True)
+
+    agent = make_agent(mock_ollama_host, proj, approver=approve)
+    await collect(agent, "t")
+    agent.reset()
+    agent.undo()
+    await collect(agent, "fresh")
+    assert mock.REQUESTS[-1]["messages"][-1]["content"] == "fresh"
+
+
 async def test_project_instructions_and_family_rules_in_prompt(mock_ollama_host, mock, proj):
     (proj / "AGENTS.md").write_text("Always run `make check` before finishing.")
     mock.SCRIPT[:] = [say("ok")]

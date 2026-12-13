@@ -27,7 +27,7 @@ from ..router import Router
 from ..text import estimate_tokens
 from ..tools.base import Tool, ToolContext, ToolRegistry
 from ..tools.builtin import ToolFailure, default_registry, run_tool
-from ..tools.checkpoint import Checkpointer, CheckpointError
+from ..tools.checkpoint import Checkpointer, CheckpointError, is_cache
 from ..tools.permissions import Permissions
 from ..tools.sandbox import SandboxError, Workspace
 from .context import budget_for, elide_old_tool_outputs, message_tokens, render_for_summary, split_for_summary
@@ -119,6 +119,7 @@ class Agent:
         self._last_call: tuple | None = None   # (tool, arguments, result) of the last call
         self._same_calls = 0                    # how many times in a row it has come back identical
         self._no_change_edits: dict[str, int] = {}   # per path: edits that would have changed nothing
+        self._undo_note = ""                    # told to the model with the next task, after an undo
 
     # ------------------------------------------------------------ settings
 
@@ -138,6 +139,21 @@ class Agent:
     def reset(self) -> None:
         """Forget the conversation (checkpoints are kept, so /undo still works)."""
         self.messages.clear()
+        self._undo_note = ""
+
+    def undo(self) -> list[str]:
+        """Restore the files to before the last turn (blocking: run it in a thread). Returns the files
+        restored, leaving out caches such as __pycache__ unless nothing else changed. The model is told
+        with the next task: its history still shows the undone changes, and without the note it
+        "notices" they're gone and makes them again. Raises CheckpointError."""
+        changed = self.checkpoints.undo()
+        changed = [p for p in changed if not is_cache(p)] or changed
+        if changed and self.messages:
+            names = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
+            verb = "is" if len(changed) == 1 else "are"
+            self._undo_note = (f"[The user undid your last changes: {names} {verb} back to how they were before. "
+                               "Don't make those changes again unless asked.]")
+        return changed
 
     def context_usage(self) -> tuple[int, int]:
         """(estimated tokens used, budget) for the current conversation."""
@@ -260,6 +276,8 @@ class Agent:
                 self.messages[0] = {"role": "system", "content": system}
             else:
                 self.messages.insert(0, {"role": "system", "content": system})
+            if self._undo_note:
+                task, self._undo_note = f"{self._undo_note}\n\n{task}", ""
             self.messages.append({"role": "user", "content": task})
 
             think = self.config.think and "thinking" in info["capabilities"]

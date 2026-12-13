@@ -27,6 +27,14 @@ REF_PREFIX = "refs/smolcoder/checkpoints/"
 _GIT_CONFIG = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
 _GIT_ID = {"GIT_AUTHOR_NAME": "smolcoder", "GIT_AUTHOR_EMAIL": "smolcoder@localhost",
            "GIT_COMMITTER_NAME": "smolcoder", "GIT_COMMITTER_EMAIL": "smolcoder@localhost"}
+# Caches a run leaves behind (`python -m pytest` writes __pycache__/ in a repo that doesn't ignore it).
+# Undo restores them like any file, but they're left out of what it reports.
+CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+
+def is_cache(rel: str) -> bool:
+    path = Path(rel)
+    return path.suffix in (".pyc", ".pyo") or any(part in CACHE_DIRS for part in path.parts)
 
 
 class CheckpointError(Exception):

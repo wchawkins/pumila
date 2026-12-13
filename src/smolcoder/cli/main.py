@@ -3,6 +3,7 @@
   smolcoder                 interactive session in the current folder
   smolcoder run "task"      run one task and exit
   smolcoder serve           web UI
+  smolcoder acp             agent for editors (Zed, JetBrains) over the Agent Client Protocol
   smolcoder setup           check this machine; install Ollama and a model
   smolcoder eval            score models on the eval tasks
 """
@@ -195,6 +196,17 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _acp(args: argparse.Namespace) -> int:
+    from ..acp import serve
+
+    if sys.stdin.isatty():
+        print("smolcoder acp is started by an editor (Zed, JetBrains), which talks to it over stdin and stdout.\n"
+              "See the README's \"Use it in your editor\" section. In a terminal, run smolcoder instead.",
+              file=sys.stderr)
+        return 2
+    return serve()
+
+
 def _split(value: str | None) -> list[str]:
     return [x.strip() for x in (value or "").split(",") if x.strip()]
 
@@ -321,6 +333,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     s.set_defaults(func=_serve)
+
+    a = sub.add_parser("acp", help="run as an editor agent (Agent Client Protocol on stdin/stdout)",
+                       description="Started by an editor such as Zed or a JetBrains IDE, not by hand: it talks "
+                                   "JSON-RPC on stdin and stdout. The editor chooses the project folder.")
+    a.set_defaults(func=_acp)
 
     st = sub.add_parser("setup", help="check this machine and install Ollama and a model (asks first)")
     st.add_argument("--check", action="store_true", help="only report what's missing; change nothing")

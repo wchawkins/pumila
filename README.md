@@ -81,6 +81,49 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 **Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted.
 
+## Use it in your editor
+
+`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Your user config applies as usual.
+
+Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which smolcoder` prints (`where smolcoder` on Windows).
+
+**Zed:** in `settings.json` (Agent settings → External Agents → Add Custom Agent):
+
+```json
+{
+  "agent_servers": {
+    "smolcoder": { "type": "custom", "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
+  }
+}
+```
+
+**JetBrains IDEs** (AI Assistant): in the AI Chat menu choose "Add Custom Agent", which opens `~/.jetbrains/acp.json`:
+
+```json
+{
+  "agent_servers": {
+    "smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
+  }
+}
+```
+
+**VS Code** has no built-in support yet. The community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension works; add smolcoder in your user `settings.json`, then pick it under Agents in the ACP panel:
+
+```json
+{
+  "acp.agents": {
+    "smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
+  }
+}
+```
+
+The extension isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A smolcoder extension for VS Code is planned.
+
+For now:
+- Commands run in smolcoder's own sandbox, not in the editor's terminal.
+- Files are read from and written to disk, so save your changes before asking.
+- MCP servers, images and reopening past sessions aren't supported yet.
+
 ## Web UI
 
 `smolcoder serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
@@ -160,7 +203,7 @@ Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three 
 4. ~~Model router: Auto or manual choice~~
 5. ~~Eval suite and tuned system prompts~~
 6. ~~Windows support, `smolcoder setup`, packaging and installers~~
-7. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension
+7. IDE integration: ~~ACP adapter (Zed, JetBrains)~~, then a VS Code extension
 
 ## Contributing
 

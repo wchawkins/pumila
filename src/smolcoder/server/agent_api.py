@@ -219,7 +219,7 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
         if s.busy:
             raise HTTPException(409, "Stop the current task before undoing.")
         try:
-            changed = await asyncio.to_thread(s.agent.checkpoints.undo)
+            changed = await asyncio.to_thread(s.agent.undo)
         except CheckpointError as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True, "restored": changed}

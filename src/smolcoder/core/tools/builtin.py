@@ -325,6 +325,20 @@ async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str,
     return path, before, res.new_text, res.note, crlf
 
 
+async def proposed_change(name: str, args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str | None, str] | None:
+    """What an edit_file or write_file call would do: (path, text before or None for a new file, text after),
+    in LF endings. For interfaces that show whole-file diffs (the ACP adapter). None for other tools.
+    Raises ToolFailure or SandboxError like the tools' own previews."""
+    if name == "edit_file":
+        path, before, after, _, _ = await _plan_edit(args, ctx)
+        return path, before, after
+    if name == "write_file":
+        path = ctx.workspace.resolve(args["path"], for_write=True)
+        before = to_lf(_read_text(path))[0] if path.is_file() else None
+        return path, before, args["content"]
+    return None
+
+
 async def _edit_preview(args: dict[str, Any], ctx: ToolContext) -> str:
     path, before, after, _, _ = await _plan_edit(args, ctx)
     return unified_diff(ctx.workspace.rel(path), before, after)
