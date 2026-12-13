@@ -202,6 +202,13 @@ async def test_edit_asks_with_a_diff_then_undo(client, mock, proj):
     assert "Restored 1 file(s)" in client.said()
 
 
+async def test_each_steps_text_is_its_own_paragraph(client, mock, proj):
+    sid = await client.new_session(proj)
+    mock.SCRIPT[:] = [[{"content": "Let me look:"}, *tc("read_file", path="app.py")], [{"content": "Found it."}]]
+    await client.prompt(sid, "look")
+    assert client.said() == "Let me look:\n\nFound it."
+
+
 async def test_denied_edit_leaves_the_file(client, mock, proj):
     sid = await client.new_session(proj)
     client.answer = lambda params: DENY

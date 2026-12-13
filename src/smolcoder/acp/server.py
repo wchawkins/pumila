@@ -77,6 +77,8 @@ class AcpSession:
         self.models = models                   # choices for the model picker
         self.task: asyncio.Task | None = None
         self.files: dict[str, tuple[Path, str | None]] = {}   # call id -> (path, text before) for edits
+        self._said = False          # this turn's reply has text so far
+        self._new_step = False      # a tool ran since that text: the next text starts a new paragraph
 
     @property
     def busy(self) -> bool:
@@ -166,6 +168,7 @@ class AcpSession:
 
     async def run(self, task: str) -> str:
         reason = "error"
+        self._said = self._new_step = False
         gen = self.agent.run(task)
         try:
             async for ev in gen:
@@ -190,8 +193,13 @@ class AcpSession:
         if t == "thinking":
             await self.update({"sessionUpdate": "agent_thought_chunk", "content": convert.text(d["text"])})
         elif t == "content":
-            await self.say(d["text"])
+            text = d["text"]
+            if self._said and self._new_step:       # each step's text would otherwise run into the last
+                text = "\n\n" + text.lstrip("\n")
+            self._said, self._new_step = True, False
+            await self.say(text)
         elif t == "tool_call":
+            self._new_step = True
             await self.tool_call(d["id"], d["name"], d["args"])
         elif t == "tool_result":
             await self.tool_result(d["id"], d["name"], d["ok"], d["output"])
