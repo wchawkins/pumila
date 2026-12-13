@@ -94,3 +94,45 @@ def test_non_git_journal(tmp_path):
     assert sorted(cp.undo()) == ["a.txt", "new.txt"]
     assert (root / "a.txt").read_text() == "v1\n"
     assert not (root / "new.txt").exists()
+
+
+def test_git_undo_is_byte_exact_under_autocrlf(repo):
+    """Git for Windows sets core.autocrlf=true: without overriding it, a snapshot of a CRLF file comes back
+    LF (or safecrlf refuses the snapshot)."""
+    git(repo, "config", "core.autocrlf", "true")
+    git(repo, "config", "core.safecrlf", "true")
+    (repo / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+    (repo / "mixed.txt").write_bytes(b"lf\ncrlf\r\n")
+    cp = Checkpointer(repo)
+    cp.begin()
+    (repo / "win.txt").write_bytes(b"changed\n")
+    (repo / "mixed.txt").write_bytes(b"changed\n")
+    cp.undo()
+    assert (repo / "win.txt").read_bytes() == b"one\r\ntwo\r\n"
+    assert (repo / "mixed.txt").read_bytes() == b"lf\ncrlf\r\n"
+
+
+@pytest.mark.parametrize("use_git", [True, False])
+def test_a_file_that_cant_be_restored_keeps_the_checkpoint(repo, tmp_path, use_git):
+    root = repo if use_git else tmp_path / "plain"
+    (root / "locked").mkdir(parents=True)
+    cp = Checkpointer(root)
+    assert cp.is_git == use_git
+    cp.begin()
+    cp.record("locked/new.txt")
+    cp.record("a.txt")
+    (root / "locked" / "new.txt").write_text("made by the agent\n")
+    (root / "a.txt").write_text("changed\n")
+    (root / "locked").chmod(0o555)      # its file can't be removed, as when a program holds it open on Windows
+    try:
+        with pytest.raises(CheckpointError, match=r"Restored 1 file\(s\), but couldn't restore locked/new.txt"):
+            cp.undo()
+        if use_git:
+            assert (root / "a.txt").read_text() == "original a\n"
+        else:
+            assert not (root / "a.txt").exists()     # it didn't exist at the checkpoint
+        assert cp.can_undo()
+    finally:
+        (root / "locked").chmod(0o755)
+    cp.undo()                           # once it's free, undoing again finishes the job
+    assert not (root / "locked" / "new.txt").exists() and not cp.can_undo()

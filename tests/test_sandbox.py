@@ -111,3 +111,16 @@ async def test_command_output_is_capped(ws):
     res = await ws.run("yes x | head -c 50000", max_bytes=1000)
     assert len(res.output) < 1200
     assert "output stopped" in res.output
+
+
+def test_output_without_carriage_returns():
+    from smolcoder.core.tools.sandbox import clean_output
+    assert clean_output("a\r\nb\r\n") == "a\nb\n"
+    assert clean_output("get 10%\rget 50%\rget 100%\ndone\n") == "get 100%\ndone\n"
+    assert clean_output("ok\r\n\r\n") == "ok\n\n"
+    assert clean_output("stuck\r") == "stuck"
+
+
+async def test_command_output_has_lf_endings(ws):
+    res = await ws.run("printf 'one\\r\\ntwo\\r\\n'")
+    assert res.output == "one\ntwo\n"

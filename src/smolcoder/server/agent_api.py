@@ -26,6 +26,7 @@ from ..core.llm import OllamaBackend
 from ..core.models import ModelManager
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
+from ..core.tools.sandbox import too_broad
 
 
 class WebSession:
@@ -113,7 +114,7 @@ def _check_workspace(path: str) -> Path:
     root = root.resolve()
     if not root.is_dir():
         raise HTTPException(400, f"Not a folder: {root}")
-    if root == Path("/") or root == Path.home().resolve():
+    if too_broad(root):
         raise HTTPException(400, "That folder is too broad. Choose a project folder.")
     return root
 

@@ -97,6 +97,31 @@ async def test_edit_and_write(ctx):
     assert not no.ok
 
 
+async def test_line_endings_are_kept_byte_for_byte(ctx):
+    """Models write LF. A CRLF file (common on Windows, and in repos from there) must stay CRLF, with no
+    \r\r\n and no loose match; an LF file must stay LF, even where text mode would translate."""
+    root = ctx.workspace.root
+    (root / "win.py").write_bytes(b"def f():\r\n    return 1\r\n\r\nx = f()\r\n")
+    out = await call(ctx, "edit_file", path="win.py",
+                     old_text="def f():\n    return 1\n", new_text="def f():\n    return 2\n")
+    assert out.ok and "loosely" not in out.text and "\r" not in out.text, out.text
+    assert (root / "win.py").read_bytes() == b"def f():\r\n    return 2\r\n\r\nx = f()\r\n"
+    out = await call(ctx, "write_file", path="win.py", content="a = 1\nb = 2\n")
+    assert out.ok and (root / "win.py").read_bytes() == b"a = 1\r\nb = 2\r\n"
+
+    (root / "unix.py").write_bytes(b"a = 1\nb = 2\n")
+    assert (await call(ctx, "edit_file", path="unix.py", old_text="b = 2", new_text="b = 3\nc = 4")).ok
+    assert (root / "unix.py").read_bytes() == b"a = 1\nb = 3\nc = 4\n"
+    assert (await call(ctx, "write_file", path="new.py", content="x\ny\n")).ok
+    assert (root / "new.py").read_bytes() == b"x\ny\n"
+
+    (root / "mixed.txt").write_bytes(b"one\r\ntwo\nthree\n")          # mixed: left as it is
+    assert (await call(ctx, "edit_file", path="mixed.txt", old_text="two\n", new_text="2\n")).ok
+    assert (root / "mixed.txt").read_bytes() == b"one\r\n2\nthree\n"
+    preview = await REG.get("write_file").preview({"path": "win.py", "content": "a = 1\nb = 2\n"}, ctx)
+    assert "\r" not in preview and "-a = 1" not in preview      # same text, other endings: no change shown
+
+
 async def test_previews(ctx):
     edit = REG.get("edit_file")
     diff = await edit.preview({"path": "pkg/core.py", "old_text": "self.n = n", "new_text": "self.n = n * 2"}, ctx)

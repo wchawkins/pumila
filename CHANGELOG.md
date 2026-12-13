@@ -51,6 +51,11 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Fixed
 
+- **Line endings:** editing or rewriting a CRLF file keeps it CRLF (it used to need a loose match and mixed LF lines in); diffs and command output no longer carry stray `\r`.
+- **Undo** is byte-exact under `core.autocrlf` (Git for Windows' default), and a file it can't restore no longer stops it halfway: it restores the rest and keeps the checkpoint so undo can be retried.
+- **Text encodings** are explicit UTF-8 everywhere, instead of the system default (cp1252 on most Windows machines).
+- `OLLAMA_HOST` is read the way Ollama reads it: `0.0.0.0` or `myhost` without a port means port 11434, and a listen-everywhere address connects to this machine.
+- A filesystem root (such as `C:\`) is refused as a workspace, like `/` already was.
 - A tool call that Ollama can't parse as JSON now goes back to the model as a retry, instead of ending the run.
 - A reply that keeps repeating the same line is cut off, and the model is asked to act. Before, a model could talk in circles for minutes without calling a tool.
 - A model that makes the same tool call and gets the same result several times in a row is told so; after five, the run stops. Before, it could repeat the call until the step limit.

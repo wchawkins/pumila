@@ -36,6 +36,12 @@ _KEEP_ENV = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "SHELL", "TMP
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.IGNORECASE)
 
 
+def too_broad(root: Path) -> bool:
+    """A filesystem root (/, C:\\) or the home folder: far too much to hand to an agent."""
+    root = root.resolve()
+    return root.parent == root or root == Path.home().resolve()
+
+
 class SandboxError(Exception):
     """A tool call tried to leave the workspace or touch a protected file."""
 
@@ -92,11 +98,11 @@ class BackgroundJob:
     def output(self) -> str:
         """The first output, and the latest if there's been more since."""
         if self.received <= len(self.head):
-            return self.head.decode(errors="replace")
+            return clean_output(self.head.decode(errors="replace"))
         latest = bytes(self.tail[-(self.received - len(self.head)):])
         gap = self.received - len(self.head) - len(latest)
-        return (self.head.decode(errors="replace") + (f"\n[... {gap} bytes ...]\n" if gap else "")
-                + latest.decode(errors="replace"))
+        return clean_output(self.head.decode(errors="replace") + (f"\n[... {gap} bytes ...]\n" if gap else "")
+                            + latest.decode(errors="replace"))
 
     def url(self) -> str | None:
         """The address it printed, preferring a local one (a server on 0.0.0.0 prints several)."""
@@ -109,7 +115,7 @@ class BackgroundJob:
         parts = []
         new = self.received - self.reported
         if new > 0:
-            text = bytes(self.tail[-min(new, len(self.tail)):]).decode(errors="replace").strip()
+            text = clean_output(bytes(self.tail[-min(new, len(self.tail)):]).decode(errors="replace")).strip()
             if len(text) > max_chars:
                 text = "…" + text[-max_chars:]
             if text:
@@ -119,6 +125,15 @@ class BackgroundJob:
             parts.append(f"(job {self.id} has stopped: exit code {self.proc.returncode})")
             self.reported_exit = True
         return "\n".join(parts)
+
+
+def clean_output(text: str) -> str:
+    """Command output as the model should read it: CRLF as LF, and a line that redraws itself with \r
+    (a progress bar) as only its last state."""
+    text = text.replace("\r\n", "\n")
+    if "\r" not in text:
+        return text
+    return "\n".join(next((p for p in reversed(line.split("\r")) if p), "") for line in text.split("\n"))
 
 
 # Workspaces with background jobs, so they can be stopped when the process exits or its terminal closes.
@@ -170,9 +185,9 @@ class Workspace:
             raise SandboxError(f"'{path}' is outside the workspace ({self.root}).")
         rel = resolved.relative_to(self.root)
         if not self.allow_secrets and self.is_secret(rel):
-            raise SandboxError(f"'{rel}' looks like a secrets file; smolcoder won't open it.")
+            raise SandboxError(f"'{rel.as_posix()}' looks like a secrets file; smolcoder won't open it.")
         if for_write and rel.parts and rel.parts[0] in PROTECTED_WRITE_DIRS:
-            raise SandboxError(f"'{rel}' is inside {rel.parts[0]}/, which the agent may not modify.")
+            raise SandboxError(f"'{rel.as_posix()}' is inside {rel.parts[0]}/, which the agent may not modify.")
         return resolved
 
     def rel(self, path: Path) -> str:
@@ -240,7 +255,7 @@ class Workspace:
             await asyncio.wait({reader, waiter}, timeout=2)
             reader.cancel()
             waiter.cancel()
-        output = b"".join(chunks).decode(errors="replace")
+        output = clean_output(b"".join(chunks).decode(errors="replace"))
         if size > max_bytes:
             output += f"\n[output stopped after {max_bytes} bytes]"
         return CommandResult(None if timed_out else proc.returncode, output, timed_out, left_running)

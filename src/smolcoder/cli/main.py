@@ -145,8 +145,8 @@ def _tty_prompt():
         if not sys.stdout.isatty():
             return None
         name = os.ttyname(sys.stdout.fileno())
-        tty_in = open(name)  # noqa: SIM115 - kept open for the whole run
-        tty_out = open(name, "w")  # noqa: SIM115
+        tty_in = open(name, encoding="utf-8")  # noqa: SIM115 - kept open for the whole run
+        tty_out = open(name, "w", encoding="utf-8")  # noqa: SIM115
     except (OSError, ValueError):
         return None
     return PromptSession(input=create_input(stdin=tty_in), output=create_output(stdout=tty_out))
@@ -274,7 +274,7 @@ def _eval(args: argparse.Namespace) -> int:
         return 2
     if not results:
         return 1
-    (out / "summary.md").write_text(report(results))
+    (out / "summary.md").write_text(report(results), encoding="utf-8")
     return 0
 
 
