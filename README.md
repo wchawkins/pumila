@@ -16,8 +16,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 ## Requirements
 
 - macOS, Linux or Windows, Python 3.11+. On Windows, install [Git for Windows](https://git-scm.com/download/win): the agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
-- [Ollama](https://ollama.com/download) running locally (`ollama --version` should work)
-- At least one model, for example `ollama pull qwen3.5:9b`
+- [Ollama](https://ollama.com/download) and at least one model. `smolcoder setup` checks for both and offers to install them (it asks before every change); `smolcoder setup --check` only reports.
 
 ## Quick start (from source)
 
@@ -28,6 +27,8 @@ cd smolcoder
 ```
 
 Or, inside a virtual environment: `pip install -e ".[dev]"`, then `smolcoder serve`.
+
+Then run `smolcoder setup` (or `.venv/bin/smolcoder setup`). It checks that Ollama is installed and running, reads your memory and free disk space, suggests the model that fits, and downloads it after you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree.
 
 ## Using the agent (CLI)
 
@@ -82,7 +83,7 @@ The server listens only on `127.0.0.1`, requires the token on every request, ref
 
 ## Which models fit in 16 GB?
 
-Keep the model file at or under ~10 GB so the OS and your apps keep enough memory. Sizes are from ollama.com/library, checked December 2026:
+Keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `smolcoder setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
 
 | Model | Size | Notes |
 |---|---|---|

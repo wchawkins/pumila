@@ -15,6 +15,7 @@ from .. import __version__
 from ..core import store
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
+from ..core.models.catalog import SUGGESTED
 from .agent_api import create_agent_router
 from .auth import LocalOnlyAuth, load_or_create_token
 
@@ -98,6 +99,10 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
             return await backend.list_models()
         except httpx.HTTPError as e:
             raise _unreachable(e) from e
+
+    @app.get("/api/models/suggested")
+    def suggested():
+        return [m.to_dict() for m in SUGGESTED]
 
     @app.post("/api/models/pull")
     async def pull(req: PullReq):

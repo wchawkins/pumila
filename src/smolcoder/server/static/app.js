@@ -3,13 +3,8 @@
 // Preferred model when a chat has none and nothing was picked before (if installed).
 const DEFAULT_MODEL = "qwen3.5:9b";
 
-// Picks for a 16 GB Apple Silicon Mac (checked against ollama.com/library, Dec 2026).
-const SUGGESTED = [
-  { name: "qwen3.5:9b", note: "6.6 GB · best all-rounder" },
-  { name: "gemma4:e4b", note: "6.6 GB · fast" },
-  { name: "gemma4:12b-it-qat", note: "7.2 GB · higher quality" },
-  { name: "qwen3.5:4b", note: "3.3 GB · lightweight" },
-];
+// Suggested models come from the server (core/models/catalog.py), the same list `smolcoder setup` uses.
+let SUGGESTED = [];
 
 const $ = (id) => document.getElementById(id);
 const state = { convs: [], conv: null, models: [], controller: null, ollamaOk: false, activateSeq: 0 };
@@ -109,7 +104,8 @@ async function checkHealth() {
   const banner = $("banner");
   if (h.ok) banner.classList.add("hidden");
   else {
-    banner.textContent = "Can't reach Ollama. Open the Ollama app (it lives in the menu bar), then wait a few seconds.";
+    banner.textContent = "Can't reach Ollama. Start the Ollama app, then wait a few seconds. " +
+      "Not installed yet? Run smolcoder setup in a terminal.";
     banner.classList.remove("hidden");
   }
   if (h.ok && !was) loadModels();
@@ -119,6 +115,9 @@ async function checkHealth() {
 
 async function loadModels() {
   try { state.models = await api("/api/models"); } catch { state.models = []; }
+  if (!SUGGESTED.length) {
+    try { SUGGESTED = await api("/api/models/suggested"); } catch { SUGGESTED = []; }
+  }
   state.models.sort((a, b) => a.name.localeCompare(b.name));
   renderModelSelect();
   renderInstalled();
@@ -167,11 +166,12 @@ function renderInstalled() {
   const dl = $("suggestions"), chips = $("suggest-chips");
   dl.innerHTML = ""; chips.innerHTML = "";
   for (const s of SUGGESTED) {
-    dl.insertAdjacentHTML("beforeend", `<option value="${s.name}">${s.note}</option>`);
+    const note = esc(`${s.size_gb} GB · ${s.note}`);
+    dl.insertAdjacentHTML("beforeend", `<option value="${esc(s.name)}">${note}</option>`);
     if (state.models.some((m) => m.name === s.name)) continue;
     const b = document.createElement("button");
     b.type = "button";
-    b.innerHTML = `${s.name} <small>${s.note}</small>`;
+    b.innerHTML = `${esc(s.name)} <small>${note}</small>`;
     b.onclick = () => { $("pull-name").value = s.name; };
     chips.appendChild(b);
   }

@@ -42,6 +42,7 @@ The phased roadmap is in the README's Roadmap section.
 ```bash
 ./run.sh                                   # create .venv, pip install -e ".[dev]" when pyproject.toml changes, then `smolcoder serve`
 .venv/bin/smolcoder serve --no-browser     # web UI on 127.0.0.1:8000 (refuses non-local hosts)
+.venv/bin/smolcoder setup --check          # report Ollama, memory, disk, models, git; changes nothing
 .venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
@@ -210,7 +211,7 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 - No framework, no build step, no third-party JS.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
 - Destructive actions use two-click confirmation, not `confirm()`.
-- `DEFAULT_MODEL` is `qwen3.5:9b`. Keep `SUGGESTED` models at or under ~10 GB.
+- `DEFAULT_MODEL` is `qwen3.5:9b`. The suggested models live in `core/models/catalog.py` (served at `GET /api/models/suggested`; the web UI and `smolcoder setup` both read it). Keep them at or under ~10 GB, mark `tested` only for models measured on the ladder, and recheck sizes on ollama.com/library before a release.
 
 ## Security rules
 
