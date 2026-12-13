@@ -330,7 +330,7 @@ class Session:
             c.print(f"Thinking: [bold]{'on' if self.agent.config.think else 'off'}[/]")
         elif cmd == "/undo":
             try:
-                changed = await asyncio.to_thread(self.agent.checkpoints.undo)
+                changed = await asyncio.to_thread(self.agent.undo)
                 c.print(f"Restored {len(changed)} file(s): " + ", ".join(escape(p) for p in changed)
                         if changed else "Nothing had changed since that checkpoint.")
             except CheckpointError as e:

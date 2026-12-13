@@ -10,6 +10,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Fixed
 
+- After `/undo` (CLI, web UI and editors), the model is told with your next message which files were restored. Before, its history still showed the undone changes, and it would make them again.
 - `install.sh` runs nothing if its download is cut short: everything is in a function called on the last line.
 
 ### Changed

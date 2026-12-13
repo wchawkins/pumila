@@ -119,6 +119,7 @@ class Agent:
         self._last_call: tuple | None = None   # (tool, arguments, result) of the last call
         self._same_calls = 0                    # how many times in a row it has come back identical
         self._no_change_edits: dict[str, int] = {}   # per path: edits that would have changed nothing
+        self._undo_note = ""                    # told to the model with the next task, after an undo
 
     # ------------------------------------------------------------ settings
 
@@ -138,6 +139,19 @@ class Agent:
     def reset(self) -> None:
         """Forget the conversation (checkpoints are kept, so /undo still works)."""
         self.messages.clear()
+        self._undo_note = ""
+
+    def undo(self) -> list[str]:
+        """Restore the files to before the last turn (blocking: run it in a thread). Returns the files
+        restored. The model is told with the next task: its history still shows the undone changes,
+        and without the note it "notices" they're gone and makes them again. Raises CheckpointError."""
+        changed = self.checkpoints.undo()
+        if changed and self.messages:
+            names = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
+            verb = "is" if len(changed) == 1 else "are"
+            self._undo_note = (f"[The user undid your last changes: {names} {verb} back to how they were before. "
+                               "Don't make those changes again unless asked.]")
+        return changed
 
     def context_usage(self) -> tuple[int, int]:
         """(estimated tokens used, budget) for the current conversation."""
@@ -260,6 +274,8 @@ class Agent:
                 self.messages[0] = {"role": "system", "content": system}
             else:
                 self.messages.insert(0, {"role": "system", "content": system})
+            if self._undo_note:
+                task, self._undo_note = f"{self._undo_note}\n\n{task}", ""
             self.messages.append({"role": "user", "content": task})
 
             think = self.config.think and "thinking" in info["capabilities"]
