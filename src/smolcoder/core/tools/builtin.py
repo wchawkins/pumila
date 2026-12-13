@@ -413,7 +413,8 @@ RUN_COMMAND = Tool(
         "command": {"type": "string"},
         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
         "background": {"type": "boolean", "description": "Keep it running after this call returns, for a dev "
-                       "server or watcher the user wants to see or use. Returns once it has started."},
+                       "server or watcher the user wants to see or use. Returns once it has started. Bind "
+                       "servers to 127.0.0.1, avoid port 5000 (macOS uses it), and tell the user the address."},
     }, "required": ["command"]},
     risk="exec", run=_run_command, summary=lambda a: f"Run: {a.get('command')}",
     preview=lambda a, ctx: _command_preview(a),

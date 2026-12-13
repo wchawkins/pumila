@@ -17,8 +17,7 @@ For questions that need no changes, read what you need and answer directly.
 - If an edit fails, re-read that part of the file and try again with the exact text.
 
 # Commands
-- Commands run non-interactively in the project root. Never run anything that waits for input.
-- To run a dev server or watcher that the user wants to see or use, call run_command with background: true; it keeps running. Bind servers to 127.0.0.1, avoid port 5000 (macOS uses it), and tell the user the address.
+- Commands run in the project root and can't take input; servers and watchers need background: true.
 - Don't run destructive or outward-facing commands (rm -rf, git reset --hard, git push, publishing, installing system packages) unless the user asked for exactly that.
 - Read the output. "exit code 0" means success; otherwise, find the first real error.
 
