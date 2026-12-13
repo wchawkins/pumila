@@ -18,6 +18,7 @@ from pathlib import Path
 from .. import __version__
 from ..core.text import truncate_middle
 from ..core.tools import MODES
+from ..core.tools.sandbox import stop_jobs_on_hangup
 
 
 def _agent_options(p: argparse.ArgumentParser, sub: bool = False) -> None:
@@ -66,6 +67,7 @@ def _interactive(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty():
         print("The interactive session needs a terminal. Use: smolcoder run \"task\"", file=sys.stderr)
         return 2
+    stop_jobs_on_hangup()
     return asyncio.run(Session(cfg, root, console, interactive=True).repl())
 
 
@@ -98,7 +100,10 @@ def _run(args: argparse.Namespace) -> int:
 
     async def go() -> int:
         session = Session(cfg, root, console, interactive=bool(interactive), approvals=approvals)
-        reason = await session.run_task(task)
+        try:
+            reason = await session.run_task(task)
+        finally:
+            await session.close()               # background jobs end with smolcoder
         if reason == "complete" and session.declined:
             n = session.declined
             console.print(f"[yellow]› {n} action{'s were' if n != 1 else ' was'} declined because no one "
@@ -106,6 +111,7 @@ def _run(args: argparse.Namespace) -> int:
             return EXIT_CODES["denied"]
         return EXIT_CODES.get(reason, 1)
 
+    stop_jobs_on_hangup()
     return asyncio.run(go())
 
 

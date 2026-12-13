@@ -52,6 +52,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/mode [mode]` | `read-only`, `ask` (default), `auto-edit` (edits don't ask), `full-auto` (nothing asks) |
 | `/think` | toggle thinking |
 | `/undo` | restore files to before the agent's last turn |
+| `/jobs [stop [n]]` | list what the agent started in the background (dev servers, watchers), or stop it |
 | `/stats` | numbers for the last task: time, steps, tokens and speed |
 | `/context` | what fills the context window: instructions, project file, tool definitions, messages, tool results, and the largest single items |
 | `/compact [focus]` | summarise the conversation now to free space, optionally saying what to keep (`/compact keep the failing test names`) |
@@ -59,6 +60,8 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/clear` · `/help` · `/exit` | |
 
 **Undo:** in a git repo, smolcoder snapshots the working tree before the agent's first change in each turn (under `refs/smolcoder/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
+
+**Dev servers:** when you want to see what the agent built, it can start a server in the background (after you approve it, in the default mode). smolcoder shows the address, keeps the server running while you work, lists it in `/jobs`, and stops it when you quit. At most three run at once. A one-shot `smolcoder run` stops them when it finishes.
 
 **Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
 

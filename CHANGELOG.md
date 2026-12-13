@@ -38,6 +38,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
   - `smolcoder run` adds piped input to the task (`pytest | smolcoder run "fix the failing test"`), and asks for approvals on the terminal when stdin is piped.
   - `smolcoder run` exits with 3, not 0, when actions were declined because no one could approve them.
   - Approvals are a question with a short menu ("Run this command?" Yes / Yes, and don't ask again for commands this session / No, and tell it what to do instead / Stop the task), answered with the arrow keys, a number, or y, a, n and s. Once answered, it shrinks to one line ("Run this command? Yes"). The summary line shows the elapsed time.
+  - The agent can start dev servers and watchers in the background (`run_command` with `background: true`): smolcoder shows the address, keeps them running, lists them in `/jobs`, and stops them, with everything they started, when the session ends or the terminal closes. Before, it couldn't run a server at all, so a web app it built couldn't be opened.
   - Typing `/` suggests the commands, with a short description each, and then their options.
   - Each action is one line in plain words once it's done ("Read app.py (40 lines)", "Searched for "timeout": 3 matches in 2 files", "Ran pytest -q: 3 passed in 0.02s"), instead of the tool's name and arguments followed by its raw output.
   - A finished task ends with "✓ Done in 12 s". A reply that ends with a question has no closing line, since it's waiting for you. Steps, tokens and speed moved to the new `/stats`.
