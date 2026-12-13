@@ -168,6 +168,19 @@ async def test_protocol_errors(client):
     assert any(u.get("stray", {}).get("error", {}).get("code") == -32700 for u in client.updates)
 
 
+async def test_jetbrains_style_messages(client, proj):
+    """PyCharm 2026.3 sends a "type" field instead of "jsonrpc": "2.0", and an IDE MCP server we ignore."""
+    client.send({"type": "com.agentclientprotocol.rpc.JsonRpcRequest", "id": 7, "method": "initialize",
+                 "params": {"protocolVersion": 1, "clientCapabilities": {"terminal": False}}})
+    client.send({"type": "com.agentclientprotocol.rpc.JsonRpcRequest", "id": 8, "method": "session/new",
+                 "params": {"cwd": str(proj), "mcpServers": [{"type": "stdio", "name": "ide", "command": "x",
+                                                              "args": [], "env": []}], "_meta": {}}})
+    await settle()
+    replies = {u["stray"]["id"]: u["stray"] for u in client.updates if "stray" in u}
+    assert replies[7]["result"]["protocolVersion"] == 1
+    assert replies[8]["result"]["sessionId"].startswith("sess_")
+
+
 # ---------------------------------------------------------------- prompts
 
 async def test_prompt_streams_the_reply(client, proj):
