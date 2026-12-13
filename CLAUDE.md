@@ -54,9 +54,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 
 - **Use `.venv`, not the Anaconda base `python3`.**
 - **Releasing:** set `__version__` in `src/smolcoder/__init__.py`, turn the CHANGELOG's `[Unreleased]` into `[x.y.z] - date`, merge, then push the tag `vx.y.z`. `release.yml` tests, then builds in a job with only the hash-pinned `build` tool (`.github/requirements/build.txt`), checks the files in another job, refuses a tag that doesn't match the version, waits for approval in the `pypi` environment, publishes with Trusted Publishing and attaches `install.sh`/`install.ps1` to the GitHub Release (the README's install commands download them from the latest release). `verify-release.yml` then installs it from PyPI on all three OSes. An installer fixed between releases can replace the latest release's copy: `gh release upload v<x.y.z> install.sh --clobber`. The installers' `SMOLCODER_PACKAGE` installs something else, such as a local wheel.
-- **Synced folders (iCloud Desktop/Documents, OneDrive, Dropbox):** keep clones out of them.
-  - iCloud marks synced files `hidden`, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`). So `run.sh` makes the venv `.venv.nosync/` (never synced) with `.venv` as a symlink to it, on macOS. pytest doesn't depend on the `.pth`: it sets `pythonpath = ["src", "."]`.
-  - Sync clients also make duplicate files (`file 2.py`, even inside `.git/refs`) and replace files under processes that keep them open. A long eval run once wrote every result into a detached copy. Write output files whole, via a temp file and rename (`evals._write_atomic`), rather than holding them open.
+- **Synced folders (iCloud, OneDrive, Dropbox):** keep clones out of them. They hide files (Python 3.13+ then skips the editable install's `.pth`; that's why `run.sh` makes `.venv.nosync/` on macOS), make duplicate files (`file 2.py`), and swap files under open handles. Write output files whole, via a temp file and rename (`evals._write_atomic`).
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
   - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
@@ -109,9 +107,8 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - **Loop guards** (`loop.py`), both from eval transcripts:
   - `RepeatedLines` watches streamed content and thinking. The same line of 20+ characters (outside code fences) 3 times means the reply is looping. The stream is closed (`contextlib.aclosing`; a bare `break` leaves Ollama generating), history keeps the reply up to the loop, and the model is asked to act. It counts as an invalid step.
   - The same tool call with the same result `REPEAT_NUDGE` (3) times in a row: the tool result says so. At `REPEAT_STOP` (5) the run ends with an error. A different call or result in between resets the count.
-  - Live check (`evals/results/guards-check`: `regex-phone`, `json-output-flag`, `traceback-keyerror`, both models, seeds 2–3): gemma4 4/6 → 6/6 and 20.5 → 13.5 min; qwen 4/6 → 5/6 with no guard firing (so that's run-to-run variance: the same seed doesn't reproduce a run exactly). The line check fired 3 times, each on a genuine loop, and gemma made the edit right after; the call guard nudged and stopped one finished run 70 s sooner, still passing.
   - Edits that would change nothing (`edit.NO_CHANGE`) are counted per file, since other calls in between hide them from the same-call guard. From the second one, the result tells the model to stop editing that file until it has found the real problem.
-  - Both were checked against all recorded transcripts for false positives. Re-check if you change the thresholds. Those runs all had thinking off (the default), so the thinking side of `RepeatedLines` hasn't been checked on real reasoning traces.
+  - Both were checked against all recorded transcripts for false positives; re-check if you change the thresholds. The thinking side of `RepeatedLines` hasn't been checked on real reasoning traces (every run had thinking off).
   - A reply cut off for looping never gets Ollama's `done` chunk, so its tokens are missing from `eval_*` and `prompt_eval_*`. Runs with loops look cheaper than they were.
 - `run_command`'s preview refuses a leading `cd` to an absolute path that is missing or outside the root (qwen prefixes most commands with `cd <root>` and sometimes gets the path wrong). Like a failed edit match, it goes back to the model without asking the user.
 - `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.
@@ -162,33 +159,11 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - pass rates per tier;
   - a "By seed" table, whose spread is the noise band;
   - a "Failed runs" triage row per failure (how it ended, failed or undone edits, `missed` files against `solution/`, the check's key line).
-  - `undone_edits` counts edits that exactly reverse an earlier one, ignoring whitespace. Replayed over 216 old transcripts, it flagged gemma's back-and-forth run (9) and 2 single reverts.
+  - `undone_edits` counts edits that exactly reverse an earlier one, ignoring whitespace.
 
-**What the evals showed (17 tasks, thinking off).** "Tuned" means with the loose edit matching and the two prompt rules ("check each requirement before finishing" and "act, don't announce"). The tuned runs are `evals/results/tuned-1` (seed 1) and `evals/results/confirm-seeds2-3` (seeds 2 and 3); the baseline is one trial, seed 1.
-
-| | Baseline (1 trial) | Tuned (3 trials) | Time for all 17, tuned (mean) | Failed edits, tuned | Timeouts, tuned |
-|---|---|---|---|---|---|
-| qwen3.5:9b | 14/17 | 48/51 (16, 17, 15) | 12.9 min | 1 | 1 |
-| gemma4:12b-it-qat | 12/17 | 46/51 (16, 15, 15) | 25.2 min | 3 | 3 |
-
-What still fails after tuning (passes out of 3):
-- qwen3.5:9b: `traceback-keyerror` 1/3. It drops an existing `int()` conversion; the "check each requirement" rule doesn't catch it.
-- gemma4:12b-it-qat: `plan-cache` 1/3. It writes a generic plan ("File: to be identified") without reading the code.
-- Both: `regex-phone` (qwen 2/3, gemma 1/3). qwen re-ran one identical command 9 times; gemma talked in circles about escaping for minutes, after writing the right regex near the start. The loop guards target these.
-- Several "passes" spent their last ~20 steps repeating an identical call until the step limit (the task was already done). The repeat guard ends those early.
-- The parse-error retry never fired in the 3-trial run (0 invalid calls), so it's still untested on real models.
-- gemma4 occasionally leaks channel markers (`<channel|>`, `thought`) into its content with thinking off: 6 of its 68 transcripts, 3 of them `regex-phone`. Probably its Ollama chat template; not investigated.
-
-What the baseline showed:
-
-- **qwen3.5:9b** misses exact requirements, then reports success: the output format, which file the code should go in, and keeping an existing `int()` conversion.
-- **gemma4:12b-it-qat:**
-  - It collapses blank lines (29 of its 31 misses) and copies line numbers into `old_text` (the other 2). Replayed through the loose matcher, all 31 are now accepted.
-  - It sometimes ends a turn by announcing an action instead of calling a tool.
-  - It once spent about 270 s on a single step.
-- **Prefill** (`prompt_eval_*`) took 23–30% of wall time for both models. Whether Ollama reuses the prompt prefix between steps hasn't been measured yet.
-- Both models passed the escape-sequence tasks, so a line-range edit tool isn't urgent.
-- Router roles stay qwen-first for every category.
+**Reading eval results:** measured results and the open issues are in `evals/ISSUES.md` (the README's Evals section has the summary).
+- Runs aren't reproducible, even with the same seed: Ollama's output differs from the first token. Compare on the same seeds, with several trials, and treat a difference of one or two runs as noise.
+- Known quirks, not yet worked on: prefill (`prompt_eval_*`) takes 23–30% of wall time, and whether Ollama reuses the prompt prefix between steps hasn't been measured; gemma4 sometimes leaks channel markers (`<channel|>`) into its content with thinking off.
 
 **Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
