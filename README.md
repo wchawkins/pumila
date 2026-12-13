@@ -9,26 +9,39 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
 - **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
-- **Prompts and tools measured with evals**, not guesswork. See [Evals](#evals).
+- **Prompts and tools measured with evals**, not guesswork. See [Evals](https://github.com/wchawkins/smolcoder#evals).
 
-> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/smolcoder#roadmap).
 
-## Requirements
+## Install
 
-- macOS, Linux or Windows, Python 3.11+. On Windows, install [Git for Windows](https://git-scm.com/download/win): the agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
-- [Ollama](https://ollama.com/download) and at least one model. `smolcoder setup` checks for both and offers to install them (it asks before every change); `smolcoder setup --check` only reports.
-
-## Quick start (from source)
+**macOS and Linux:**
 
 ```bash
-git clone https://github.com/wchawkins/smolcoder.git
-cd smolcoder
-./run.sh            # creates .venv, installs smolcoder, opens the web UI at http://127.0.0.1:8000
+curl -LsSf https://github.com/wchawkins/smolcoder/releases/latest/download/install.sh | sh
 ```
 
-Or, inside a virtual environment: `pip install -e ".[dev]"`, then `smolcoder serve`.
+**Windows** (PowerShell):
 
-Then run `smolcoder setup` (or `.venv/bin/smolcoder setup`). It checks that Ollama is installed and running, reads your memory and free disk space, suggests the model that fits, and downloads it after you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree.
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/smolcoder/releases/latest/download/install.ps1 | iex"
+```
+
+The installer is short, so you can read it first ([install.sh](https://github.com/wchawkins/smolcoder/blob/main/install.sh), [install.ps1](https://github.com/wchawkins/smolcoder/blob/main/install.ps1)). It installs smolcoder with [uv](https://docs.astral.sh/uv) into its own environment, and uv fetches a suitable Python if you don't have one. If uv is missing, the installer shows Astral's official uv installer and runs it only if you say yes.
+
+**By hand:** `uv tool install smolcoder`, or `pipx install smolcoder`. Python 3.11+ is required.
+
+**Upgrade** with `uv tool upgrade smolcoder` (or `pipx upgrade smolcoder`).
+
+On Windows, also install [Git for Windows](https://git-scm.com/download/win). The agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
+
+## Set up Ollama and a model
+
+```bash
+smolcoder setup
+```
+
+This checks that [Ollama](https://ollama.com) is installed and running. It reads your memory and free disk space, suggests the model that fits, and downloads it once you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree. Nothing changes without a yes. `smolcoder setup --check` only reports.
 
 ## Using the agent (CLI)
 
@@ -123,7 +136,7 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 
 ## Evals
 
-`smolcoder eval` runs the agent on 17 small, realistic tasks: bug fixes, features, renames, tests, questions and a prompt-injection canary. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](evals/README.md).
+`smolcoder eval` runs the agent on 17 small, realistic tasks: bug fixes, features, renames, tests, questions and a prompt-injection canary. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/smolcoder/blob/main/evals/README.md).
 
 Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three trials of each task, seeds 1–3.
 
@@ -150,8 +163,10 @@ Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three 
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+To work on smolcoder itself, clone the repository and run `./run.sh` (macOS and Linux) or `.\run.ps1` (Windows). It creates `.venv`, installs smolcoder in editable mode and opens the web UI.
+
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/wchawkins/smolcoder/blob/main/CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](https://github.com/wchawkins/smolcoder/blob/main/SECURITY.md).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/wchawkins/smolcoder/blob/main/LICENSE)

@@ -327,7 +327,8 @@ def build_parser() -> argparse.ArgumentParser:
     st.set_defaults(func=_setup)
 
     e = sub.add_parser("eval", help="score models on the eval tasks (uses the GPU for a while)")
-    e.add_argument("--tasks", default="evals/tasks", metavar="DIR", help="tasks folder (default: evals/tasks)")
+    e.add_argument("--tasks", default="evals/tasks", metavar="DIR",
+                   help="tasks folder (default: evals/tasks; the tasks are in the smolcoder repository)")
     e.add_argument("-m", "--models", metavar="LIST",
                    help="comma-separated models, or 'all' for every installed model with tool calling "
                         "(default: qwen3.5:9b)")

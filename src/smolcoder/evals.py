@@ -137,7 +137,8 @@ def load_task(d: Path) -> EvalTask:
 def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
     """The tasks in a folder, easiest tier first."""
     if not root.is_dir():
-        raise TaskError(f"No tasks folder at {root}")
+        raise TaskError(f"No tasks folder at {root}. The eval tasks are in the smolcoder repository "
+                        "(evals/tasks): run from a clone, or pass --tasks DIR.")
     dirs = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
     if only:
         missing = set(only) - {d.name for d in dirs}
