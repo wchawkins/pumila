@@ -1,0 +1,52 @@
+name: Verify release
+
+# Installs the published package from PyPI the way users do (install.sh / install.ps1, piped) on every OS,
+# and runs it against the fake Ollama. After each release; by hand (optionally for a version); and on
+# pull requests that change an installer, to try the new installer against the latest release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to install (empty: the latest on PyPI)"
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - install.sh
+      - install.ps1
+      - tests/package_smoke.py
+      - .github/workflows/verify-release.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install from PyPI / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # uv on PATH, so the installers never offer Astral's installer; fastapi and uvicorn for the fake Ollama.
+      - run: python -m pip install uv fastapi uvicorn
+      - name: Install and run
+        shell: bash
+        env:
+          VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            python tests/package_smoke.py --pypi "${VERSION#v}"
+          else
+            python tests/package_smoke.py --pypi
+          fi
