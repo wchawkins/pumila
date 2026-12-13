@@ -39,7 +39,7 @@ def serve() -> int:
     from .jsonrpc import StdioTransport
 
     in_fd, out_fd = _private_stdio()
-    stop_jobs_on_hangup()
+    stop_jobs_on_hangup(terminate=True)     # editors end their agents with SIGTERM
     asyncio.run(AcpServer(StdioTransport(in_fd, out_fd)).run())
     return 0
 

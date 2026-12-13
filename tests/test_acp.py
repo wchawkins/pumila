@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -15,7 +16,7 @@ import pytest
 from smolcoder.acp import convert
 from smolcoder.acp.server import AcpServer
 from smolcoder.core.config import Config
-from tests.helpers import requires_bash
+from tests.helpers import posix_only, requires_bash, stopped, ticker, ticking
 
 
 def tc(name, **args):
@@ -321,52 +322,79 @@ def test_private_stdio_keeps_children_and_prints_out_of_the_stream(tmp_path):
     assert b"stray print" in res.stderr and b"child out" in res.stderr
 
 
-@requires_bash
-def test_stdio_process_keeps_the_stream_clean(mock_ollama_host, mock, proj, tmp_path):
-    """End to end: the editor's side of a real `smolcoder acp` process, with a command that reads
-    stdin and prints to stdout."""
-    config = tmp_path / "config.toml"
-    config.write_text('mode = "full-auto"\n')
-    env = {**os.environ, "OLLAMA_HOST": mock_ollama_host, "SMOLCODER_CONFIG": str(config),
-           "SMOLCODER_DATA_DIR": str(tmp_path / "data")}
-    mock.SCRIPT[:] = [tc("run_command", command="cat; echo hi-from-the-tool"), [{"content": "Done."}]]
-    proc = subprocess.Popen([sys.executable, "-m", "smolcoder.cli.main", "acp"], env=env,  # noqa: S603
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    lines: queue.Queue = queue.Queue()
-    threading.Thread(target=lambda: [lines.put(line) for line in proc.stdout], daemon=True).start()
+class AcpProcess:
+    """A real `smolcoder acp` process, driven from the editor's side."""
 
-    def send(rid, method, params):
-        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}).encode()
-                         + b"\n")
-        proc.stdin.flush()
+    def __init__(self, host: str, tmp_path: Path, mode: str = "full-auto"):
+        config = tmp_path / "config.toml"
+        config.write_text(f'mode = "{mode}"\n')
+        env = {**os.environ, "OLLAMA_HOST": host, "SMOLCODER_CONFIG": str(config),
+               "SMOLCODER_DATA_DIR": str(tmp_path / "data")}
+        self.proc = subprocess.Popen([sys.executable, "-m", "smolcoder.cli.main", "acp"], env=env,  # noqa: S603
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.lines: queue.Queue = queue.Queue()
+        threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
+        self._id = 0
 
-    def until(rid):
+    def call(self, method, params):
+        """Send a request; return (its answer, every message up to it). Every line must be JSON-RPC."""
+        self._id += 1
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method,
+                                          "params": params}).encode() + b"\n")
+        self.proc.stdin.flush()
         seen = []
         while True:
-            msg = json.loads(lines.get(timeout=30))        # every line must be JSON-RPC
+            msg = json.loads(self.lines.get(timeout=30))
             assert msg["jsonrpc"] == "2.0"
             seen.append(msg)
-            if msg.get("id") == rid and "method" not in msg:
+            if msg.get("id") == self._id and "method" not in msg:
                 return msg, seen
 
+    def start(self, root: Path, task: str):
+        assert self.call("initialize", {"protocolVersion": 1})[0]["result"]["protocolVersion"] == 1
+        sid = self.call("session/new", {"cwd": str(root), "mcpServers": []})[0]["result"]["sessionId"]
+        return self.call("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": task}]})
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(10)
+        for f in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            f.close()
+
+
+@requires_bash
+def test_stdio_process_keeps_the_stream_clean(mock_ollama_host, mock, proj, tmp_path):
+    """End to end: a command that reads stdin and prints to stdout, then the editor closes stdin."""
+    mock.SCRIPT[:] = [tc("run_command", command="cat; echo hi-from-the-tool"), [{"content": "Done."}]]
+    acp = AcpProcess(mock_ollama_host, tmp_path)
     try:
-        send(1, "initialize", {"protocolVersion": 1})
-        assert until(1)[0]["result"]["protocolVersion"] == 1
-        send(2, "session/new", {"cwd": str(proj), "mcpServers": []})
-        sid = until(2)[0]["result"]["sessionId"]
-        send(3, "session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": "say hi"}]})
-        reply, seen = until(3)
+        reply, seen = acp.start(proj, "say hi")
         assert reply["result"] == {"stopReason": "end_turn"}
         outputs = [m["params"]["update"]["rawOutput"]["output"] for m in seen
                    if m.get("method") == "session/update"
                    and m["params"]["update"].get("sessionUpdate") == "tool_call_update"]
         assert outputs and "hi-from-the-tool" in outputs[0] and outputs[0].startswith("exit code 0")
+        acp.proc.stdin.close()
+        assert acp.proc.wait(timeout=15) == 0
     finally:
-        proc.stdin.close()
-        try:
-            assert proc.wait(timeout=15) == 0
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.stdout.close()
-            proc.stderr.close()
+        acp.close()
+
+
+@posix_only
+async def test_sigterm_stops_background_jobs(mock_ollama_host, mock, proj, tmp_path):
+    """Editors end their agents with SIGTERM, which skips atexit: a dev server the agent started must not
+    outlive it."""
+    marker = tmp_path / "ticks"
+    mock.SCRIPT[:] = [tc("run_command", command=f"echo http://127.0.0.1:1; {ticker(marker)}", background=True),
+                      [{"content": "Started."}]]
+    acp = AcpProcess(mock_ollama_host, tmp_path)
+    try:
+        reply, _ = acp.start(proj, "start the server")
+        assert reply["result"] == {"stopReason": "end_turn"}
+        assert await ticking(marker)
+        acp.proc.send_signal(signal.SIGTERM)
+        acp.proc.wait(15)
+        assert await stopped(marker)
+    finally:
+        acp.close()
