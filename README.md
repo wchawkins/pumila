@@ -188,6 +188,16 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
 5. ~~Eval suite and tuned system prompts~~
 6. ~~Windows support, `smolcoder setup`, packaging and installers~~
 7. IDE integration: ~~ACP adapter (Zed, JetBrains)~~, then a VS Code extension
+8. Speed: faster runs on the same hardware, with no new features. Each change is measured on the eval ladder before it's kept.
+   - **Prompt reuse.** Each step seems to process the whole prompt again (27–45% of eval time). Find out why, and fix it if smolcoder's requests are the cause.
+   - **A smaller fixed prompt.** The system prompt and tool descriptions (about 1,700 tokens) are sent with every step; tighten them.
+   - **Fewer re-reads after edits.** Show a few lines around each change in the edit result, so the model doesn't spend a step reading the file again.
+   - **No stale file copies in the context.** When a file is read again, drop the older copy from the conversation.
+   - **Keep the model loaded during a session.** Avoid a reload of about 5 s after a few idle minutes.
+   - **Less commentary before tool calls.** Shorter text between actions, as long as accuracy holds.
+   - **Relative paths in commands.** Stop the model prefixing commands with `cd <absolute path>`, which costs time and sometimes points at the wrong folder.
+   - **A right-sized reply reserve.** Hold back less of the context for the model's reply, for fewer trims and summaries.
+   - **Runtime settings in `smolcoder setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
 
 ## Contributing
 
