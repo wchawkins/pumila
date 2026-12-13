@@ -1,0 +1,5 @@
+category = "code_edit"
+tier = 4
+base = "pagekit"
+timeout = 900
+max_steps = 50

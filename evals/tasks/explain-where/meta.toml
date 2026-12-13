@@ -1,3 +1,4 @@
 category = "explain"
+tier = 2
 timeout = 180
 max_steps = 15

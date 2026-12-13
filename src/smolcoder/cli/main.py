@@ -173,6 +173,19 @@ def _split(value: str | None) -> list[str]:
     return [x.strip() for x in (value or "").split(",") if x.strip()]
 
 
+def _tier_trials(spec: str | None) -> dict[int, int]:
+    """'4=1,5=1' → {4: 1, 5: 1}."""
+    from .. import evals
+    out = {}
+    for part in _split(spec):
+        tier, _, n = part.partition("=")
+        try:
+            out[int(tier)] = int(n)
+        except ValueError:
+            raise evals.TaskError(f"--tier-trials looks like 4=1,5=1, not {spec!r}") from None
+    return out
+
+
 def _eval(args: argparse.Namespace) -> int:
     from datetime import datetime
 
@@ -197,17 +210,36 @@ def _eval(args: argparse.Namespace) -> int:
         console.print(evals.roles_toml(results), markup=False)
         return md
 
-    if args.report:
-        results = evals.load_results(Path(args.report))
-        if not results:
-            print(f"No results in {args.report}", file=sys.stderr)
-            return 2
-        report(results)
-        return 0
-
     tasks_dir = Path(args.tasks).expanduser().resolve()
+    if args.report:
+        runs = [evals.load_results(Path(f)) for f in (args.compare, args.report) if f]
+        if not all(runs):
+            print(f"No results in {args.compare if args.compare and not runs[0] else args.report}", file=sys.stderr)
+            return 2
+        try:    # results recorded before tiers existed get their task's tier from the tasks folder
+            known = evals.load_tasks(tasks_dir)
+        except evals.TaskError:
+            known = []
+        for rs in runs:
+            evals.fill_tiers(rs, known)
+        if args.compare:
+            md = evals.compare_markdown(*runs)
+            if console.is_terminal:
+                console.print(Markdown(md))
+            else:
+                print(md)
+        else:
+            report(runs[0])
+        return 0
+    if args.compare:
+        print("--compare goes with --report: smolcoder eval --report AFTER.jsonl --compare BEFORE.jsonl",
+              file=sys.stderr)
+        return 2
+
     try:
-        tasks = evals.load_tasks(tasks_dir, _split(args.only) or None)
+        tiers = evals.parse_tiers(args.tiers) if args.tiers else None
+        tier_trials = _tier_trials(args.tier_trials)
+        tasks = evals.load_tasks(tasks_dir, _split(args.only) or None, tiers)
     except evals.TaskError as e:
         print(e, file=sys.stderr)
         return 2
@@ -219,15 +251,17 @@ def _eval(args: argparse.Namespace) -> int:
     def on_result(r: evals.EvalResult) -> None:
         mark = "[green]pass[/]" if r.passed else "[red]FAIL[/]"
         why = "" if r.reason == "complete" else f" [yellow]({r.reason})[/]"
-        console.print(f"  {r.model}  {r.task:<{width}}  {mark}  {r.steps:>2} steps  {r.seconds:>5.0f} s{why}")
+        console.print(f"  {r.model}  T{r.tier or '-'} {r.task:<{width}}  {mark}  {r.steps:>2} steps  "
+                      f"{r.seconds:>5.0f} s{why}")
 
     async def go() -> list[evals.EvalResult]:
         names = _split(args.models) or [DEFAULT_MODEL]
         if names == ["all"]:
             names = await evals.tool_models(OllamaBackend())
         opts = evals.EvalOptions(models=names, trials=args.trials, seed=args.seed, think=args.think,
-                                 num_ctx=args.num_ctx)
-        console.print(f"{len(tasks)} tasks × {len(names)} model(s) × {args.trials} trial(s) → {out}")
+                                 num_ctx=args.num_ctx, tier_trials=tier_trials)
+        runs = sum(opts.trials_for(t) for t in tasks)
+        console.print(f"{len(tasks)} tasks, {runs} runs per model × {len(names)} model(s) → {out}")
         return await evals.run_suite(tasks, opts, out, lib if lib.is_file() else None, console.print, on_result)
 
     try:
@@ -268,12 +302,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="comma-separated models, or 'all' for every installed model with tool calling "
                         "(default: qwen3.5:9b)")
     e.add_argument("--only", metavar="IDS", help="comma-separated task ids to run")
+    e.add_argument("--tiers", metavar="LIST", help="difficulty tiers to run, e.g. 1-3 or 1,2,4")
     e.add_argument("--trials", type=int, default=1, help="runs per task and model (default 1)")
+    e.add_argument("--tier-trials", metavar="LIST", help="trials for some tiers instead, e.g. 4=1,5=1")
     e.add_argument("--seed", type=int, default=1, help="sampling seed for the first trial (default 1)")
     e.add_argument("--think", action=argparse.BooleanOptionalAction, default=False, help="let models reason")
     e.add_argument("--num-ctx", type=int, default=16384, help="context window in tokens (default 16384)")
     e.add_argument("--out", metavar="DIR", help="results folder (default: evals/results/<time>)")
     e.add_argument("--report", metavar="FILE", help="only print the report for an existing results.jsonl")
+    e.add_argument("--compare", metavar="FILE", help="with --report: compare it with this earlier results.jsonl")
     e.set_defaults(func=_eval)
     return p
 

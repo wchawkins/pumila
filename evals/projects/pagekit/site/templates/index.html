@@ -1,0 +1,16 @@
+{% include "header.html" %}
+<ul class="posts">
+{% for post in paginator.items %}
+  <li>
+    <time datetime="{{ post.date | rfc3339 }}">{{ post.date | date }}</time>
+    <a href="{{ post.url }}">{{ post.title }}</a>
+    <p>{{ post.summary }}</p>
+  </li>
+{% endfor %}
+</ul>
+<nav class="pager">
+  {% if paginator.prev_url %}<a href="{{ paginator.prev_url }}">Newer posts</a>{% endif %}
+  <span>Page {{ paginator.number }} of {{ paginator.total }}</span>
+  {% if paginator.next_url %}<a href="{{ paginator.next_url }}">Older posts</a>{% endif %}
+</nav>
+{% include "footer.html" %}

@@ -4,9 +4,11 @@ A task is a folder:
 
     evals/tasks/<id>/
       task.md      the prompt, sent to the agent as written
-      meta.toml    category = one of the router's categories; optional timeout (s), max_steps
+      meta.toml    category = one of the router's categories; tier = 1-5 (difficulty);
+                   optional timeout (s), max_steps, and base = a shared project in evals/projects/
       check.sh     exit code 0 means pass; runs in the agent's copy of repo/
-      repo/        the starting files (no .git: the runner makes a fresh repo)
+      repo/        the starting files (no .git: the runner makes a fresh repo), copied over
+                   the base project if there is one
       hidden/      optional files the agent never sees (e.g. hidden tests)
       solution/    a reference solution: files that replace repo/ files, and ANSWER.md
                    for questions. tests/test_eval_tasks.py checks that every check.sh fails
@@ -14,6 +16,7 @@ A task is a folder:
 
 check.sh runs with these environment variables:
     TASK_DIR     the task folder (for hidden/ and the original repo/)
+    BASE_DIR     the base project's folder, or empty
     ANSWER_FILE  everything the agent wrote as text (for questions)
     PYTHON       the Python running smolcoder
     EVALS_LIB    shell helpers to source (evals/lib.sh), if present
@@ -76,6 +79,20 @@ class EvalTask:
     category: str
     timeout: float = 300.0
     max_steps: int = 30
+    tier: int = 0               # difficulty, 1-5; 0 when meta.toml doesn't say
+    base: Path | None = None    # a shared project copied in before repo/
+
+    def file(self, rel: str) -> Path | None:
+        """A file of the starting repo (repo/ over the base project), or None."""
+        for root in (self.dir / "repo", self.base):
+            if root is not None and (root / rel).is_file():
+                return root / rel
+        return None
+
+    def solution_files(self) -> list[str]:
+        sol = self.dir / "solution"
+        return sorted(p.relative_to(sol).as_posix() for p in sol.rglob("*")
+                      if p.is_file() and p.name != "ANSWER.md") if sol.is_dir() else []
 
 
 def load_task(d: Path) -> EvalTask:
@@ -83,28 +100,39 @@ def load_task(d: Path) -> EvalTask:
     for name in ("task.md", "meta.toml", "check.sh"):
         if not (d / name).is_file():
             raise TaskError(f"{d.name}: missing {name}")
-    if not (d / "repo").is_dir():
-        raise TaskError(f"{d.name}: missing repo/")
-    if (d / "repo" / ".git").exists():
-        raise TaskError(f"{d.name}: repo/ must not contain .git")
-    copies = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if _SYNC_COPY.search(p.name))
-    if copies:
-        raise TaskError(f"{d.name}: looks like sync-conflict copies (e.g. from iCloud); remove them: "
-                        + ", ".join(copies[:5]) + (" …" if len(copies) > 5 else ""))
     try:
         meta = tomllib.loads((d / "meta.toml").read_text())
     except tomllib.TOMLDecodeError as e:
         raise TaskError(f"{d.name}: meta.toml: {e}") from e
+    base = None
+    if "base" in meta:
+        base = d.parent.parent / "projects" / str(meta["base"])
+        if not base.is_dir():
+            raise TaskError(f"{d.name}: no base project at {base}")
+    if not (d / "repo").is_dir() and base is None:
+        raise TaskError(f"{d.name}: missing repo/")
+    if (d / "repo" / ".git").exists():
+        raise TaskError(f"{d.name}: repo/ must not contain .git")
+    copies = sorted(p.relative_to(root.parent).as_posix() for root in (d, base) if root is not None
+                    for p in root.rglob("*") if _SYNC_COPY.search(p.name))
+    if copies:
+        raise TaskError(f"{d.name}: looks like sync-conflict copies (e.g. from iCloud); remove them: "
+                        + ", ".join(copies[:5]) + (" …" if len(copies) > 5 else ""))
+    tier = meta.get("tier", 0)
+    if "tier" in meta and (not isinstance(tier, int) or not 1 <= tier <= 5):
+        raise TaskError(f"{d.name}: tier must be a whole number from 1 to 5")
     category = meta.get("category")
     if category not in CATEGORIES:
         raise TaskError(f"{d.name}: category must be one of {', '.join(CATEGORIES)}")
     prompt = (d / "task.md").read_text().strip()
     if not prompt:
         raise TaskError(f"{d.name}: task.md is empty")
-    return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)))
+    return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)),
+                    tier, base.resolve() if base else None)
 
 
-def load_tasks(root: Path, only: list[str] | None = None) -> list[EvalTask]:
+def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
+    """The tasks in a folder, easiest tier first."""
     if not root.is_dir():
         raise TaskError(f"No tasks folder at {root}")
     dirs = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
@@ -115,7 +143,24 @@ def load_tasks(root: Path, only: list[str] | None = None) -> list[EvalTask]:
         dirs = [d for d in dirs if d.name in only]
     if not dirs:
         raise TaskError(f"No tasks in {root}")
-    return [load_task(d) for d in dirs]
+    tasks = [load_task(d) for d in dirs]
+    if tiers:
+        tasks = [t for t in tasks if t.tier in tiers]
+        if not tasks:
+            raise TaskError(f"No tasks in tier(s) {', '.join(map(str, sorted(tiers)))}")
+    return sorted(tasks, key=lambda t: (t.tier, t.id))
+
+
+def parse_tiers(spec: str) -> set[int]:
+    """'1-3' or '1,2,4' → {1, 2, 3} or {1, 2, 4}."""
+    tiers: set[int] = set()
+    for part in filter(None, (x.strip() for x in spec.split(","))):
+        lo, _, hi = part.partition("-")
+        try:
+            tiers.update(range(int(lo), int(hi or lo) + 1))
+        except ValueError:
+            raise TaskError(f"Tiers look like 1-3 or 1,2,4, not {spec!r}") from None
+    return tiers
 
 
 # ---------------------------------------------------------------- one run
@@ -126,6 +171,8 @@ class EvalResult:
     category: str
     model: str
     trial: int
+    seed: int | None = None        # the sampling seed of this trial (filled from run.json for older results)
+    tier: int = 0
     passed: bool = False
     reason: str = "stopped"        # the agent's Done reason, or "timeout"
     steps: int = 0
@@ -141,7 +188,9 @@ class EvalResult:
     repeats: int = 0               # results that told the model it made the same call again and again
     edit_failures: int = 0         # edit_file calls whose old_text didn't match
     rewrites: int = 0              # write_file over a file that already existed (often an edit fallback)
+    undone_edits: int = 0          # edits that reversed an earlier edit to the same file (going back and forth)
     changed: list[str] = field(default_factory=list)
+    missed: list[str] = field(default_factory=list)   # files the reference solution changes and this run didn't
     error: str = ""
     check_output: str = ""
 
@@ -193,8 +242,13 @@ def _git(work: Path, *args: str) -> str:
 
 
 def prepare_workdir(task: EvalTask, work: Path) -> None:
-    """A fresh copy of the task's repo/, committed, so checkpoints work and changes can be listed."""
-    shutil.copytree(task.dir / "repo", work)
+    """A fresh copy of the base project and the task's repo/ over it, committed, so checkpoints
+    work and changes can be listed."""
+    work.mkdir(parents=True)
+    skip = shutil.ignore_patterns("__pycache__", "*.pyc")
+    for src in (task.base, task.dir / "repo"):
+        if src is not None and src.is_dir():
+            shutil.copytree(src, work, dirs_exist_ok=True, ignore=skip)
     _git(work, "init", "-q")
     (work / ".git" / "info").mkdir(parents=True, exist_ok=True)
     (work / ".git" / "info" / "exclude").write_text(GIT_EXCLUDE)
@@ -226,7 +280,7 @@ def apply_solution(task: EvalTask, work: Path) -> str:
 
 def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -> tuple[bool, str]:
     env = dict(os.environ, TASK_DIR=str(task.dir), ANSWER_FILE=str(answer_file), PYTHON=sys.executable,
-               PYTHONDONTWRITEBYTECODE="1")
+               BASE_DIR=str(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
     if lib is not None:
         env["EVALS_LIB"] = str(lib)
     try:
@@ -248,9 +302,9 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     seed = None if base.seed is None else base.seed + trial
     cfg = replace(base, model=model, max_steps=task.max_steps, seed=seed)
     agent = Agent(backend, models, Workspace(work), cfg)    # full-auto: nothing waits for approval
-    res = EvalResult(task.id, task.category, model, trial)
+    res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier)
     answer: list[str] = []
-    valid_edits: set[str] = set()
+    edits = _Edits()
     transcript = Transcript(out_dir / "transcripts" / f"{slug}.jsonl")
     start = time.monotonic()
     gen = agent.run(task.prompt)
@@ -258,7 +312,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
         async with asyncio.timeout(task.timeout):
             async for ev in gen:
                 transcript.add(ev)
-                _tally(res, ev, answer, task, valid_edits)
+                _tally(res, ev, answer, task, edits)
     except TimeoutError:
         res.reason = "timeout"
     finally:
@@ -275,6 +329,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     answer_file.parent.mkdir(parents=True, exist_ok=True)
     answer_file.write_text("".join(answer).strip() + "\n", encoding="utf-8")
     res.changed = changed_files(work)
+    res.missed = [f for f in task.solution_files() if f not in res.changed]
     res.passed, res.check_output = await asyncio.to_thread(run_check, task, work, answer_file, lib)
     return res
 
@@ -282,7 +337,18 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
 _EDIT_TOOL = default_registry().get("edit_file")
 
 
-def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, valid_edits: set[str]) -> None:
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+@dataclass
+class _Edits:
+    """Well-formed edit_file calls of one run, to count failed edits and edits that undo earlier ones."""
+    pending: dict[str, tuple[str, str, str]] = field(default_factory=dict)   # call id → (path, old, new)
+    applied: list[tuple[str, str, str]] = field(default_factory=list)
+
+
+def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, edits: _Edits) -> None:
     kind = ev.type
     if kind == "content":
         answer.append(ev.text)  # type: ignore[attr-defined]
@@ -290,15 +356,24 @@ def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, valid_
         res.tool_calls += 1
         if answer and not answer[-1].endswith("\n"):
             answer.append("\n")
-        path = ev.args.get("path")  # type: ignore[attr-defined]
-        if ev.name == "edit_file" and _EDIT_TOOL and _EDIT_TOOL.validate(ev.args) is None:  # type: ignore[attr-defined]
-            valid_edits.add(ev.id)  # type: ignore[attr-defined]
-        if ev.name == "write_file" and isinstance(path, str) and (task.dir / "repo" / path).is_file():  # type: ignore[attr-defined]
+        args = ev.args  # type: ignore[attr-defined]
+        path = args.get("path")
+        if ev.name == "edit_file" and _EDIT_TOOL and _EDIT_TOOL.validate(args) is None:  # type: ignore[attr-defined]
+            edits.pending[ev.id] = (path, _squash(args["old_text"]), _squash(args["new_text"]))  # type: ignore[attr-defined]
+        if ev.name == "write_file" and isinstance(path, str) and task.file(path):  # type: ignore[attr-defined]
             res.rewrites += 1
     elif kind == "tool_result":
-        # Only well-formed edits whose old_text didn't match; malformed calls count as invalid_calls.
-        if ev.id in valid_edits and not ev.ok:  # type: ignore[attr-defined]
+        edit = edits.pending.pop(ev.id, None)  # type: ignore[attr-defined]
+        if edit is None:
+            return
+        if not ev.ok:  # type: ignore[attr-defined]
+            # Only well-formed edits whose old_text didn't match; malformed calls count as invalid_calls.
             res.edit_failures += 1
+            return
+        path, old, new = edit
+        if old != new and (path, new, old) in edits.applied:
+            res.undone_edits += 1
+        edits.applied.append(edit)
     elif kind == "error":
         res.error = ev.message  # type: ignore[attr-defined]
     elif kind == "done":
@@ -316,6 +391,10 @@ class EvalOptions:
     num_ctx: int = 16384
     temperature: float = 0.2
     ollama_host: str | None = None
+    tier_trials: dict[int, int] = field(default_factory=dict)   # tier → trials, overriding `trials`
+
+    def trials_for(self, task: EvalTask) -> int:
+        return self.tier_trials.get(task.tier, self.trials)
 
 
 def prompts_fingerprint() -> str:
@@ -326,6 +405,18 @@ def prompts_fingerprint() -> str:
         h.update(p.relative_to(root).as_posix().encode())
         h.update(p.read_bytes())
     return h.hexdigest()[:10]
+
+
+def _commit(folder: Path) -> str:
+    """The git commit a folder is checked out at, with "+changes" if it has uncommitted ones; or ""."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True,  # noqa: S603
+                                  timeout=10, stdin=subprocess.DEVNULL).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    head = git("rev-parse", "--short", "HEAD")
+    return head + ("+changes" if head and git("status", "--porcelain", "--", ".") else "")
 
 
 async def tool_models(backend: OllamaBackend) -> list[str]:
@@ -349,8 +440,14 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     if results_file.exists() and results_file.stat().st_size:
         raise TaskError(f"{out_dir} already has results; choose another --out")
     out_dir.mkdir(parents=True, exist_ok=True)
+    code = Path(__file__).resolve().parent
+    tasks_dir = tasks[0].dir.parent if tasks else None
+    # Where the code, prompts and tasks came from: long runs use a frozen worktree, and this shows it.
     header = {"smolcoder": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
-              "options": asdict(opts), "tasks": [t.id for t in tasks]}
+              "options": asdict(opts), "tasks": [t.id for t in tasks],
+              "code": str(code), "code_commit": _commit(code),
+              "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
+              "lib": str(lib) if lib else ""}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n")
     work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
     results: list[EvalResult] = []
@@ -366,8 +463,10 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
         except OllamaError as e:
             say(f"Skipping {model}: {e.message}")
             continue
-        for trial in range(opts.trials):
+        for trial in range(max((opts.trials_for(t) for t in tasks), default=0)):
             for task in tasks:
+                if trial >= opts.trials_for(task):
+                    continue
                 res = await run_one(task, model, trial, backend, models, base, work_root, out_dir, lib)
                 results.append(res)
                 # Rewrite the whole file each time: robust to a sync client replacing it mid-run.
@@ -385,12 +484,27 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
 
 def load_results(path: Path) -> list[EvalResult]:
     names = {f.name for f in fields(EvalResult)}
+    try:   # results from before seeds were recorded: the seed was options.seed + trial
+        base_seed = json.loads((path.parent / "run.json").read_text())["options"]["seed"]
+    except (OSError, ValueError, KeyError, TypeError):
+        base_seed = None
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             data = json.loads(line)
-            out.append(EvalResult(**{k: v for k, v in data.items() if k in names}))
+            r = EvalResult(**{k: v for k, v in data.items() if k in names})
+            if "seed" not in data and base_seed is not None:
+                r.seed = base_seed + r.trial
+            out.append(r)
     return out
+
+
+def fill_tiers(results: list[EvalResult], tasks: list[EvalTask]) -> None:
+    """Give results recorded before tiers existed the tier their task has now."""
+    tiers = {t.id: t.tier for t in tasks}
+    for r in results:
+        if not r.tier:
+            r.tier = tiers.get(r.task, 0)
 
 
 # ---------------------------------------------------------------- reporting
@@ -406,15 +520,18 @@ def summarize(results: list[EvalResult]) -> dict[str, dict[str, Any]]:
     summary = {}
     for model, rs in by_model.items():
         cats: dict[str, list[int]] = {}
+        tiers: dict[int, list[int]] = {}
         for r in rs:
-            c = cats.setdefault(r.category, [0, 0])
-            c[0] += r.passed
-            c[1] += 1
+            for group, key in ((cats, r.category), (tiers, r.tier)):
+                c = group.setdefault(key, [0, 0])  # type: ignore[attr-defined]
+                c[0] += r.passed
+                c[1] += 1
         gen_s = sum(r.eval_seconds for r in rs)
         summary[model] = {
             "runs": len(rs),
             "passed": sum(r.passed for r in rs),
             "categories": cats,
+            "tiers": dict(sorted(tiers.items())),
             "median_seconds": round(_median([r.seconds for r in rs]), 1),
             "mean_steps": round(statistics.mean(r.steps for r in rs), 1),
             "tokens_per_second": round(sum(r.eval_count for r in rs) / gen_s, 1) if gen_s else 0.0,
@@ -426,6 +543,7 @@ def summarize(results: list[EvalResult]) -> dict[str, dict[str, Any]]:
             "rewrites": sum(r.rewrites for r in rs),
             "loops": sum(r.loops for r in rs),
             "repeats": sum(r.repeats for r in rs),
+            "undone_edits": sum(r.undone_edits for r in rs),
         }
     return summary
 
@@ -445,27 +563,135 @@ def suggest_roles(results: list[EvalResult]) -> dict[str, list[str]]:
     return roles
 
 
+def _frac(pn: list[int] | tuple[int, int] | None) -> str:
+    return f"{pn[0]}/{pn[1]}" if pn else "–"
+
+
 def report_markdown(results: list[EvalResult]) -> str:
     summary = summarize(results)
+    tiers = sorted({r.tier for r in results if r.tier})
     cats = [c for c in CATEGORIES if any(c in s["categories"] for s in summary.values())]
-    lines = ["| Model | Passed | " + " | ".join(cats) + " | Median time | Steps | tok/s | Edit fails "
-             "| Rewrites | Invalid calls | Loops | Repeats | Timeouts |",
-             "|---|---|" + "---|" * len(cats) + "---|---|---|---|---|---|---|---|---|"]
+    groups = [f"Tier {t}" for t in tiers] + cats
+    lines = ["| Model | Passed | " + " | ".join(groups) + " | Median time | Steps | tok/s | Edit fails "
+             "| Undone edits | Rewrites | Invalid calls | Loops | Repeats | Timeouts |",
+             "|---|---|" + "---|" * len(groups) + "---|---|---|---|---|---|---|---|---|---|"]
     for model, s in summary.items():
-        per = [("{}/{}".format(*s["categories"][c]) if c in s["categories"] else "–") for c in cats]
+        per = [_frac(s["tiers"].get(t)) for t in tiers] + [_frac(s["categories"].get(c)) for c in cats]
         lines.append(f"| {model} | {s['passed']}/{s['runs']} | " + " | ".join(per) +
                      f" | {s['median_seconds']} s | {s['mean_steps']} | {s['tokens_per_second']} "
-                     f"| {s['edit_failures']} | {s['rewrites']} | {s['invalid_calls']} | {s['loops']} | {s['repeats']} "
-                     f"| {s['timeouts']} |")
-    tasks = sorted({r.task for r in results})
+                     f"| {s['edit_failures']} | {s['undone_edits']} | {s['rewrites']} | {s['invalid_calls']} "
+                     f"| {s['loops']} | {s['repeats']} | {s['timeouts']} |")
+    task_tier = {r.task: r.tier for r in results}
+    tasks = sorted(task_tier, key=lambda t: (task_tier[t], t))
     model_names = list(summary)
-    lines += ["", "| Task | " + " | ".join(model_names) + " |", "|---|" + "---|" * len(model_names)]
+    lines += ["", "| Task | Tier | " + " | ".join(model_names) + " |", "|---|---|" + "---|" * len(model_names)]
     for t in tasks:
         cells = []
         for m in model_names:
             rs = [r for r in results if r.task == t and r.model == m]
             cells.append(" ".join(("✓" if r.passed else "✗") + f" {r.seconds:.0f}s" for r in rs) or "–")
-        lines.append(f"| {t} | " + " | ".join(cells) + " |")
+        lines.append(f"| {t} | {task_tier[t] or '–'} | " + " | ".join(cells) + " |")
+    lines += _by_seed(results)
+    lines += _triage(results)
+    return "\n".join(lines) + "\n"
+
+
+def _by_seed(results: list[EvalResult]) -> list[str]:
+    """Passes per tier for each seed: the spread between seeds is the run-to-run noise."""
+    seeds = sorted({r.seed for r in results if r.seed is not None})
+    if len(seeds) < 2:
+        return []
+    lines = ["", "**By seed.** The spread between seeds is run-to-run noise: a change smaller than it "
+             "is not evidence.", "",
+             "| Model | Tier | " + " | ".join(f"seed {s}" for s in seeds) + " | Spread |",
+             "|---|---|" + "---|" * len(seeds) + "---|"]
+    for model in dict.fromkeys(r.model for r in results):
+        rs = [r for r in results if r.model == model]
+        for tier in [*sorted({r.tier for r in rs}), None]:
+            cells, passes = [], []
+            for seed in seeds:
+                sel = [r for r in rs if r.seed == seed and (tier is None or r.tier == tier)]
+                if sel:
+                    passes.append(sum(r.passed for r in sel))
+                    cells.append(f"{passes[-1]}/{len(sel)}")
+                else:
+                    cells.append("–")
+            if len(passes) < 2 and tier is not None:
+                continue
+            label = "all" if tier is None else (tier or "–")
+            lines.append(f"| {model} | {label} | " + " | ".join(cells) + f" | {max(passes) - min(passes)} |")
+    return lines
+
+
+def _check_gist(output: str) -> str:
+    """The most telling line of a failed check: the assertion or error, else its last line."""
+    lines = [x.strip() for x in output.splitlines() if x.strip()]
+    for x in lines:
+        if re.match(r"^(\w+\.)*\w*(Error|Exception)\b", x) and not x.startswith("Traceback"):
+            return x[:140]
+    return lines[-1][:140] if lines else ""
+
+
+def _signals(r: EvalResult) -> str:
+    out = [f"{r.steps} steps"]
+    for n, what in ((r.edit_failures, "failed edit"), (r.undone_edits, "undone edit"), (r.rewrites, "rewrite"),
+                    (r.invalid_calls, "invalid call"), (r.loops, "loop"), (r.repeats, "repeat")):
+        if n:
+            out.append(f"{n} {what}{'s' if n > 1 else ''}")
+    if r.missed:
+        out.append("didn't change " + ", ".join(r.missed[:3]) + (" …" if len(r.missed) > 3 else ""))
+    if not r.changed and r.category in ("code_edit", "debug"):
+        out.append("changed nothing")
+    return "; ".join(out)
+
+
+def _triage(results: list[EvalResult]) -> list[str]:
+    failed = [r for r in results if not r.passed]
+    if not failed:
+        return []
+    lines = ["", "**Failed runs.** A starting point for reading the transcripts, not a diagnosis.", "",
+             "| Task | Tier | Model | Seed | Ended | Signals | Check says |", "|---|---|---|---|---|---|---|"]
+    for r in sorted(failed, key=lambda r: (r.tier, r.task, r.model, r.seed or 0)):
+        ended = r.reason + (f": {r.error[:60]}" if r.error else "")
+        gist = _check_gist(r.check_output).replace("|", "\\|")
+        lines.append(f"| {r.task} | {r.tier or '–'} | {r.model} | {r.seed if r.seed is not None else '–'} "
+                     f"| {ended.replace('|', '/')} | {_signals(r)} | {gist} |")
+    return lines
+
+
+def compare_markdown(before: list[EvalResult], after: list[EvalResult]) -> str:
+    """Passes before and after a change, on the runs both have (same model, task and seed)."""
+    def key(r: EvalResult) -> tuple[str, str, int]:
+        return (r.model, r.task, r.seed if r.seed is not None else r.trial)
+    old = {key(r): r for r in before}
+    new = {key(r): r for r in after}
+    both = sorted(old.keys() & new.keys())
+    if not both:
+        return "No runs in common: compare runs of the same models, tasks and seeds.\n"
+    tier = {k: new[k].tier or old[k].tier for k in both}
+    lines = ["| Model | Tier | Before | After | Change |", "|---|---|---|---|---|"]
+    for model in dict.fromkeys(k[0] for k in both):
+        ks = [k for k in both if k[0] == model]
+        for t in [*sorted({tier[k] for k in ks}), None]:
+            sel = [k for k in ks if t is None or tier[k] == t]
+            b, a = sum(old[k].passed for k in sel), sum(new[k].passed for k in sel)
+            label = "**all**" if t is None else (t or "–")
+            lines.append(f"| {model} | {label} | {b}/{len(sel)} | {a}/{len(sel)} | {a - b:+d} |")
+    per_task: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    for k in both:
+        c = per_task[(k[0], k[1])]
+        c[0] += old[k].passed
+        c[1] += new[k].passed
+        c[2] += 1
+    changed = [(m, t, c) for (m, t), c in per_task.items() if c[0] != c[1]]
+    lines += ["", "| Task | Model | Before | After |", "|---|---|---|---|"]
+    for m, t, (b, a, n) in sorted(changed, key=lambda x: (x[2][1] - x[2][0], x[1])):
+        lines.append(f"| {t} | {m} | {b}/{n} | {a}/{n} |")
+    if not changed:
+        lines.append("| (no task changed) | | | |")
+    skipped = len(old) + len(new) - 2 * len(both)
+    if skipped:
+        lines += ["", f"{skipped} run(s) appear in only one of the two and aren't compared."]
     return "\n".join(lines) + "\n"
 
 

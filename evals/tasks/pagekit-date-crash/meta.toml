@@ -1,0 +1,5 @@
+category = "debug"
+tier = 4
+base = "pagekit"
+timeout = 900
+max_steps = 50

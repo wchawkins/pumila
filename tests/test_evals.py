@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,7 @@ def say(text):
 
 
 def make_task(root: Path, tid="fix-add", category="debug", check="restore tests\nhidden_tests",
-              timeout=60, files=None) -> evals.EvalTask:
+              timeout=60, files=None, meta="") -> evals.EvalTask:
     d = root / tid
     (d / "repo" / "tests").mkdir(parents=True)
     (d / "hidden").mkdir()
@@ -38,7 +39,7 @@ def make_task(root: Path, tid="fix-add", category="debug", check="restore tests\
         (d / "repo" / rel).write_text(text)
     (d / "hidden" / "test_add.py").write_text(HIDDEN)
     (d / "task.md").write_text("add() is wrong; fix it.\n")
-    (d / "meta.toml").write_text(f'category = "{category}"\ntimeout = {timeout}\n')
+    (d / "meta.toml").write_text(f'category = "{category}"\ntimeout = {timeout}\n{meta}')
     (d / "check.sh").write_text(f'set -e\n. "$EVALS_LIB"\n{check}\n')
     return evals.load_task(d)
 
@@ -141,7 +142,8 @@ async def test_suite_results_and_report(mock_ollama_host, mock, tmp_path):
     assert evals.load_results(out / "results.jsonl") == results
     assert evals.suggest_roles(results) == {"debug": ["qwen3.5:9b", "gemma4:12b-it-qat"]}
     md = evals.report_markdown(results)
-    assert "| qwen3.5:9b | 1/1 |" in md and "| fix-add | ✓" in md
+    assert "| qwen3.5:9b | 1/1 |" in md and "| fix-add | – | ✓" in md
+    assert "| fix-add | – | gemma4:12b-it-qat | 1 | complete | 1 steps; changed nothing | AssertionError" in md
 
     assert main(["eval", "--report", str(out / "results.jsonl")]) == 0
 
@@ -196,3 +198,110 @@ async def test_a_server_started_in_an_eval_run_is_stopped(mock_ollama_host, mock
                       say("Started it.")]
     await run(mock_ollama_host, task, tmp_path)
     assert started and started[0] is not None and not started[0].running
+
+
+def test_tiers_order_and_filter(tmp_path):
+    make_task(tmp_path, tid="b-hard", meta="tier = 3\n")
+    make_task(tmp_path, tid="a-hard", meta="tier = 3\n")
+    make_task(tmp_path, tid="z-easy", meta="tier = 1\n")
+    assert [t.id for t in evals.load_tasks(tmp_path)] == ["z-easy", "a-hard", "b-hard"]     # easiest first
+    assert [t.id for t in evals.load_tasks(tmp_path, tiers={3})] == ["a-hard", "b-hard"]
+    assert evals.parse_tiers("1-3") == {1, 2, 3} and evals.parse_tiers("1,4") == {1, 4}
+    with pytest.raises(evals.TaskError, match="No tasks in tier"):
+        evals.load_tasks(tmp_path, tiers={5})
+    with pytest.raises(evals.TaskError, match="Tiers look like"):
+        evals.parse_tiers("hard")
+    (tmp_path / "z-easy" / "meta.toml").write_text('category = "debug"\ntier = 9\n')
+    with pytest.raises(evals.TaskError, match="tier must be"):
+        evals.load_task(tmp_path / "z-easy")
+
+
+def test_base_project_under_the_task_repo(tmp_path):
+    """A task can start from a shared project in evals/projects, with its own repo/ files laid over it."""
+    project = tmp_path / "projects" / "shop"
+    (project / "tests").mkdir(parents=True)
+    (project / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (project / "tests" / "__init__.py").write_text("")
+    (project / "tests" / "test_calc.py").write_text(HIDDEN)
+    (project / "README.md").write_text("shop\n")
+    task = make_task(tmp_path / "tasks", files={"calc.py": BUGGY}, meta='base = "shop"\n')
+    for p in (task.dir / "repo" / "tests").iterdir():
+        p.unlink()
+    (task.dir / "repo" / "tests").rmdir()
+    task = evals.load_task(task.dir)
+
+    work = tmp_path / "work"
+    evals.prepare_workdir(task, work)
+    assert (work / "calc.py").read_text() == BUGGY                 # the task's file wins
+    assert (work / "README.md").is_file() and (work / "tests" / "test_calc.py").is_file()
+    assert task.file("README.md") == project.resolve() / "README.md" and task.file("nope.py") is None
+
+    (work / "tests" / "test_calc.py").write_text("")              # weakening the tests doesn't help:
+    (work / "calc.py").write_text(project.joinpath("calc.py").read_text())
+    ok, out = evals.run_check(task, work, tmp_path / "answer.txt", LIB)
+    assert ok, out                                                # restore brought back the base's tests
+    assert (work / "tests" / "test_calc.py").read_text() == HIDDEN
+
+    (project / "calc 2.py").write_text("")                         # an iCloud conflict copy in the project
+    with pytest.raises(evals.TaskError, match="shop/calc 2.py"):
+        evals.load_task(task.dir)
+    (project / "calc 2.py").unlink()
+    (task.dir / "meta.toml").write_text('category = "debug"\nbase = "missing"\n')
+    with pytest.raises(evals.TaskError, match="no base project"):
+        evals.load_task(task.dir)
+
+
+async def test_undone_edits_and_missed_files(mock_ollama_host, mock, tmp_path):
+    task = make_task(tmp_path / "tasks")
+    (task.dir / "solution").mkdir()
+    (task.dir / "solution" / "calc.py").write_text(BUGGY.replace("-", "+"))
+    (task.dir / "solution" / "NOTES.md").write_text("x\n")
+    task = evals.load_task(task.dir)
+    there = tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b")
+    back = tc("edit_file", path="calc.py", old_text="return a + b ", new_text="return a - b")   # trailing space
+    mock.SCRIPT[:] = [there, back, there, back, say("Done.")]
+    res, _ = await run(mock_ollama_host, task, tmp_path)
+    assert res.undone_edits == 3 and res.edit_failures == 0
+    assert res.changed == [] and res.missed == ["NOTES.md", "calc.py"]
+    assert "3 undone edits" in evals._signals(res) and "didn't change NOTES.md, calc.py" in evals._signals(res)
+
+
+async def test_fewer_trials_for_some_tiers(mock_ollama_host, mock, tmp_path):
+    root = tmp_path / "tasks"
+    make_task(root, tid="easy", category="explain", check='answer_has "calc"', meta="tier = 1\n")
+    make_task(root, tid="hard", category="explain", check='answer_has "calc"', meta="tier = 4\n")
+    tasks = evals.load_tasks(root)
+    mock.SCRIPT[:] = [say("calc.py")] * 3
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], trials=2, tier_trials={4: 1}, ollama_host=mock_ollama_host)
+    out = tmp_path / "results"
+    results = await evals.run_suite(tasks, opts, out, LIB, lambda s: None, lambda r: None)
+    assert [(r.task, r.seed, r.tier) for r in results] == [("easy", 1, 1), ("hard", 1, 4), ("easy", 2, 1)]
+    run = json.loads((out / "run.json").read_text())
+    assert run["code"].endswith("smolcoder") and run["tasks_dir"] == str(root.resolve()) and run["lib"] == str(LIB)
+    md = evals.report_markdown(results)
+    assert "| Tier 1 | Tier 4 |" in md and "| qwen3.5:9b | 1 | 1/1 | 1/1 | 0 |" in md   # by seed
+
+
+def test_compare_on_matching_seeds(tmp_path):
+    def r(task, seed, passed, tier=2):
+        return evals.EvalResult(task, "debug", "m", seed - 1, seed=seed, tier=tier, passed=passed)
+    before = [r("a", 1, True), r("a", 2, False), r("b", 1, True), r("c", 1, False, tier=3)]
+    after = [r("a", 1, True), r("a", 2, True), r("b", 1, False), r("c", 1, True, tier=3), r("d", 1, True)]
+    md = evals.compare_markdown(before, after)
+    assert "| m | 2 | 2/3 | 2/3 | +0 |" in md and "| m | 3 | 0/1 | 1/1 | +1 |" in md
+    assert "| m | **all** | 2/4 | 3/4 | +1 |" in md
+    assert "| b | m | 1/1 | 0/1 |" in md and "| a | m | 1/2 | 2/2 |" in md
+    assert "1 run(s) appear in only one" in md
+
+    # Results from before seeds were recorded take them from run.json: options.seed + trial.
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "run.json").write_text(json.dumps({"options": {"seed": 5}}))
+    (old / "results.jsonl").write_text(json.dumps({"task": "a", "category": "debug", "model": "m", "trial": 1}) + "\n")
+    assert evals.load_results(old / "results.jsonl")[0].seed == 6
+
+    new = tmp_path / "new"
+    new.mkdir()
+    (new / "results.jsonl").write_text(json.dumps(asdict(r("a", 6, True))) + "\n")
+    assert main(["eval", "--report", str(new / "results.jsonl"), "--compare", str(old / "results.jsonl")]) == 0
+    assert main(["eval", "--compare", str(old / "results.jsonl")]) == 2
