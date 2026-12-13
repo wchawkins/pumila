@@ -301,6 +301,8 @@ def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -
                BASE_DIR=_sh(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
     if lib is not None:
         env["EVALS_LIB"] = _sh(lib)
+    if sys.platform == "win32":     # task code opens files without an encoding; not cp1252 for UTF-8 files
+        env["PYTHONUTF8"] = "1"
     try:
         # check.sh comes from the eval suite itself, never from the model.
         p = subprocess.run([_check_shell(), _sh(task.dir / "check.sh")], cwd=work, env=env,  # noqa: S603

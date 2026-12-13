@@ -74,7 +74,7 @@ class Habits(unittest.TestCase):
 
     def test_default_file_and_real_today(self):
         env = {k: v for k, v in os.environ.items() if k != "HABITS_FILE"}
-        env["HOME"] = self.tmp.name
+        env["HOME"] = env["USERPROFILE"] = self.tmp.name      # USERPROFILE: Path.home() on Windows
         code, out, _ = self.run_cli("add", "walk", today=None, env=env)
         self.assertEqual((code, out), (0, "Added walk\n"))
         self.assertTrue((Path(self.tmp.name) / ".habits.json").exists())

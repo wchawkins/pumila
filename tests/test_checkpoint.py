@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -123,7 +126,10 @@ def test_a_file_that_cant_be_restored_keeps_the_checkpoint(repo, tmp_path, use_g
     cp.record("a.txt")
     (root / "locked" / "new.txt").write_text("made by the agent\n")
     (root / "a.txt").write_text("changed\n")
-    (root / "locked").chmod(0o555)      # its file can't be removed, as when a program holds it open on Windows
+    if sys.platform == "win32":
+        held = (root / "locked" / "new.txt").open()     # a program holding it open: Windows won't delete it
+    else:
+        (root / "locked").chmod(0o555)                  # the closest POSIX equivalent
     try:
         with pytest.raises(CheckpointError, match=r"Restored 1 file\(s\), but couldn't restore locked/new.txt"):
             cp.undo()
@@ -133,6 +139,31 @@ def test_a_file_that_cant_be_restored_keeps_the_checkpoint(repo, tmp_path, use_g
             assert not (root / "a.txt").exists()     # it didn't exist at the checkpoint
         assert cp.can_undo()
     finally:
-        (root / "locked").chmod(0o755)
+        if sys.platform == "win32":
+            held.close()
+        else:
+            (root / "locked").chmod(0o755)
     cp.undo()                           # once it's free, undoing again finishes the job
     assert not (root / "locked" / "new.txt").exists() and not cp.can_undo()
+
+
+def test_unchanged_crlf_files_come_back_byte_exact(tmp_path):
+    """Under autocrlf the index holds LF blobs for CRLF files on disk; a snapshot that reused them would
+    'restore' LF over the user's CRLF file (seen on Windows CI)."""
+    root = tmp_path / "r"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "core.autocrlf", "true")
+    git(root, "config", "user.name", "t")
+    git(root, "config", "user.email", "t@example.com")
+    (root / "a.txt").write_bytes(b"one\r\ntwo\r\n")
+    past = time.time() - 60                     # older than the index: git trusts its stat data, not "racy"
+    os.utime(root / "a.txt", (past, past))
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "init")          # stored as LF
+    cp = Checkpointer(root)
+    cp.begin()
+    (root / "a.txt").write_bytes(b"changed\r\n")
+    cp.undo()
+    assert (root / "a.txt").read_bytes() == b"one\r\ntwo\r\n"
+    assert git(root, "status", "--porcelain") == ""

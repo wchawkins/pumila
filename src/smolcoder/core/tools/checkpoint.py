@@ -46,6 +46,7 @@ class Checkpointer:
         self.is_git = (root / ".git").exists() and shutil.which("git") is not None
         self._stack: list[_Checkpoint] = []
         self._active: _Checkpoint | None = None
+        self._autocrlf_on: bool | None = None
 
     # ---- git plumbing ----
 
@@ -58,12 +59,26 @@ class Checkpointer:
         except subprocess.CalledProcessError as e:
             raise CheckpointError(e.stderr.decode(errors="replace").strip() or str(e)) from e
 
+    def _autocrlf(self) -> bool:
+        """Whether the repo's own config converts line endings (our git calls override it)."""
+        if self._autocrlf_on is None:
+            try:
+                value = subprocess.run(["git", "config", "--get", "core.autocrlf"],  # noqa: S603
+                                       cwd=self.root, capture_output=True, timeout=20).stdout
+            except (OSError, subprocess.SubprocessError):
+                value = b""
+            self._autocrlf_on = value.strip().lower() in (b"true", b"input")
+        return self._autocrlf_on
+
     def _snapshot_tree(self, index_dir: str) -> tuple[str, dict[str, str]]:
         index = os.path.join(index_dir, "index")
         real_index = self._git("rev-parse", "--git-path", "index").decode().strip()
         real_index_path = Path(real_index) if os.path.isabs(real_index) else self.root / real_index
-        if real_index_path.exists():
-            shutil.copyfile(real_index_path, index)   # speeds up `add -A` on big repos
+        # Starting from the real index speeds up `add -A` on big repos: files whose stat data matches keep
+        # their index entry. Under core.autocrlf those entries are the converted (LF) blobs, not the bytes
+        # on disk, and undo must restore the bytes: then every file is hashed afresh.
+        if real_index_path.exists() and not self._autocrlf():
+            shutil.copyfile(real_index_path, index)
         env = {"GIT_INDEX_FILE": index}
         self._git("add", "-A", env=env)
         return self._git("write-tree", env=env).decode().strip(), env
