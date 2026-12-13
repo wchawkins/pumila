@@ -13,7 +13,7 @@ We'll acknowledge the report, keep you updated while we investigate, and credit 
 
 ## Supported versions
 
-smolcoder is pre-alpha. Only the latest `main` gets security fixes.
+smolcoder is pre-alpha. Security fixes go into the next release; only the latest release (and `main`) is supported.
 
 ## What's in scope
 

@@ -158,14 +158,15 @@ Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three 
 2. ~~Agent engine and CLI: tools, workspace sandbox, approvals, git checkpoints and undo~~
 3. ~~Agent mode in the web UI, protected by a startup token~~
 4. ~~Model router: Auto or manual choice~~
-5. Eval suite and tuned system prompts
-6. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension
+5. ~~Eval suite and tuned system prompts~~
+6. ~~Windows support, `smolcoder setup`, packaging and installers~~
+7. IDE integration: ACP adapter (Zed, JetBrains), then a VS Code extension
 
 ## Contributing
 
 To work on smolcoder itself, clone the repository and run `./run.sh` (macOS and Linux) or `.\run.ps1` (Windows). It creates `.venv`, installs smolcoder in editable mode and opens the web UI.
 
-Contributions are welcome. See [CONTRIBUTING.md](https://github.com/wchawkins/smolcoder/blob/main/CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](https://github.com/wchawkins/smolcoder/blob/main/SECURITY.md).
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/wchawkins/smolcoder/blob/main/CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](https://github.com/wchawkins/smolcoder/blob/main/SECURITY.md). Everyone taking part follows the [code of conduct](https://github.com/wchawkins/smolcoder/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
