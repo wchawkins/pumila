@@ -52,8 +52,17 @@ class Delete(unittest.TestCase):
         self.assertEqual((status, json.loads(body)), (404, {"error": "no expense with id 42"}))
 
     def test_other_routes_still_work(self):
-        self.assertEqual(call(self.app, "GET", "/api/expenses/2")[0], 404)
         self.assertEqual(call(self.app, "GET", "/api/expenses")[0], 200)
+        self.assertEqual(call(self.app, "GET", "/api/expenses.csv")[0], 200)
+        # The spec says nothing about GET on one expense: a 404 or 405, or that one expense, is fine.
+        # Answering with the whole list (an over-broad route) is not.
+        status, body = call(self.app, "GET", "/api/expenses/2")
+        if status == 200:
+            data = json.loads(body)
+            self.assertIsInstance(data, dict, "GET /api/expenses/2 answered with the whole list")
+            self.assertEqual(data.get("id"), 2)
+        else:
+            self.assertIn(status, (404, 405))
 
 
 if __name__ == "__main__":
