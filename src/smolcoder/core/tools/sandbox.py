@@ -42,6 +42,7 @@ class CommandResult:
     exit_code: int | None      # None when the command timed out
     output: str                # stdout and stderr, interleaved
     timed_out: bool = False
+    left_running: bool = False     # it started processes that outlived it; they were stopped
 
 
 class Workspace:
@@ -89,8 +90,9 @@ class Workspace:
     async def run(self, command: str, timeout: float = 120.0, max_bytes: int = 2_000_000) -> CommandResult:
         """Run a shell command in the workspace root.
 
-        The command gets its own process group so a timeout (or the user
-        pressing Stop) kills it and everything it started.
+        The command gets its own process group. When the shell exits, times
+        out or is stopped, everything still in that group is killed, so
+        nothing it started (`server &`) outlives it or holds its output open.
         """
         proc = await asyncio.create_subprocess_exec(
             "/bin/sh", "-c", command,
@@ -110,23 +112,46 @@ class Workspace:
                     chunks.append(data[: max_bytes - size])
                 size += len(data)
 
-        timed_out = False
+        async def shell_exit() -> None:
+            # Not proc.wait(): since Python 3.12 it also waits for the output pipe to
+            # close, which a background child (`server &`) holds open indefinitely.
+            # returncode is set as soon as the shell itself exits.
+            while proc.returncode is None:
+                await asyncio.sleep(0.02)
+
+        reader = asyncio.ensure_future(read_all())
+        timed_out = left_running = False
         try:
-            await asyncio.wait_for(asyncio.gather(read_all(), proc.wait()), timeout)
+            await asyncio.wait_for(shell_exit(), timeout)
+            # The shell is done. Give its last output a moment to arrive, then
+            # stop anything it left running in the background.
+            await asyncio.wait({reader}, timeout=0.3)
+            left_running = _group_alive(proc.pid)
         except TimeoutError:
             timed_out = True
         finally:
-            if proc.returncode is None:
-                _kill_group(proc.pid)
-                await proc.wait()
+            _kill_group(proc.pid)
+            # A process that left the group (setsid) could still hold the pipe: don't wait on it forever.
+            waiter = asyncio.ensure_future(proc.wait())
+            await asyncio.wait({reader, waiter}, timeout=2)
+            reader.cancel()
+            waiter.cancel()
         output = b"".join(chunks).decode(errors="replace")
         if size > max_bytes:
             output += f"\n[output stopped after {max_bytes} bytes]"
-        return CommandResult(None if timed_out else proc.returncode, output, timed_out)
+        return CommandResult(None if timed_out else proc.returncode, output, timed_out, left_running)
 
 
-def _kill_group(pid: int) -> None:
+def _group_alive(pgid: int) -> bool:
     try:
-        os.killpg(pid, signal.SIGKILL)
+        os.killpg(pgid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def _kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass

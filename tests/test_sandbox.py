@@ -85,6 +85,28 @@ async def test_command_timeout_kills_process_group(ws):
     assert not marker.exists(), "background child should have been killed with the group"
 
 
+async def test_background_processes_dont_outlive_the_command(ws):
+    marker = ws.root / "server_still_running"
+    start = time.monotonic()
+    res = await ws.run(f"echo started; (sleep 1.5; touch {marker}) &", timeout=10)
+    assert res.exit_code == 0 and not res.timed_out
+    assert res.left_running and "started" in res.output
+    assert time.monotonic() - start < 3, "a background child holding the output mustn't make it wait"
+    time.sleep(2)
+    assert not marker.exists(), "the background child should have been stopped"
+
+    res = await ws.run(f"(sleep 1.5; touch {marker}) > /dev/null 2>&1 &")
+    assert res.left_running
+    time.sleep(2)
+    assert not marker.exists()
+
+
+async def test_an_ordinary_command_leaves_nothing_behind(ws):
+    res = await ws.run("echo a; sleep 0.2; echo b")
+    assert res.exit_code == 0 and not res.left_running
+    assert res.output.split() == ["a", "b"]
+
+
 async def test_command_output_is_capped(ws):
     res = await ws.run("yes x | head -c 50000", max_bytes=1000)
     assert len(res.output) < 1200
