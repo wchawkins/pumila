@@ -4,6 +4,10 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `smolcoder acp`: the agent in editors that speak the Agent Client Protocol (Zed, JetBrains IDEs). Replies, tool calls and approval diffs show in the editor; approvals, model and thinking are editor menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Commands still run in smolcoder's sandbox, and files are read from disk.
+
 ### Fixed
 
 - `install.sh` runs nothing if its download is cut short: everything is in a function called on the last line.

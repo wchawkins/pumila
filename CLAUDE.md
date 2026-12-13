@@ -7,9 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **smolcoder** is an on-prem code agent for small local models (Ollama) on low-memory machines.
 The eval numbers below come from an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
-- **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
+- **Interfaces:** a CLI (`smolcoder`), a browser UI served by `smolcoder serve`, and an ACP adapter for editors (`smolcoder acp`: Zed, JetBrains). A VS Code extension comes later.
 - **License:** Apache-2.0.
-- **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–5 of the README's roadmap are done; the ACP adapter (IDE integration) is next. Eval results go to `evals/results/` (gitignored).
+- **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–6 of the README's roadmap are done, and the ACP adapter of phase 7; a VS Code extension is next. Eval results go to `evals/results/` (gitignored).
 - **How improvements are made** (the maintainer's process): measure, then list, then fix, without feature sprawl.
   1. The eval suite is a five-tier difficulty ladder.
   2. A baseline run is explained issue by issue in `evals/ISSUES.md` before anything is fixed. The maintainer approves the top issues.
@@ -83,6 +83,12 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
 - `server/app.py` uses `create_app(backend, token, extra_hosts)` as a factory, so tests inject a backend that points at the mock and pass `extra_hosts=("testserver",)` and a Bearer token.
 - `server/agent_api.py`: in-memory `WebSession`s. A run is an asyncio task that pushes event dicts into a queue, and `POST /api/agent/sessions/{id}/run` streams them. Approvals are futures keyed by `call_id`, resolved by `POST .../approve`. Closing the stream or `POST .../stop` cancels the run. **Starlette's TestClient buffers streams**, so mid-stream tests (approvals) run a real uvicorn in a thread (`tests/test_agent_api.py`).
+- `acp/` (`smolcoder acp`) is the editor interface: the Agent Client Protocol v1, newline-delimited JSON-RPC on stdio. It depends on `core` only.
+  - `jsonrpc.py` is our own small `Peer` (no SDK dependency). Each incoming request runs in its own task, so `session/cancel` arrives mid-prompt. A handler can return `Reply(result, then=…)` to send notifications after its result (the slash commands after `session/new`).
+  - `acp.serve()` keeps private copies of fds 0 and 1, then points fd 0 at the null device and fd 1 at stderr (and the Win32 std handles too). Nothing a tool runs can read the editor's messages or print into the stream; `tests/test_acp.py` checks this in a child process.
+  - `server.py`: `AcpSession` wraps one `Agent` and renders its events as `session/update`. The **approver**, not the `ApprovalRequest` event, sends `session/request_permission`, so it's sent once. Edit and write approvals carry the whole-file diff from `builtin.proposed_change`. Done reasons map to stop reasons in `convert.py`; a cancelled run answers `cancelled`.
+  - Mode, model and thinking are `configOptions` (plus legacy `modes`). Slash commands are handled before the agent runs, only when the first word is a known command (a prompt starting with a path is a task).
+  - Files are read from and written to disk and commands run in our sandbox, not through the editor's `fs/` and `terminal/` methods. No MCP, images or `session/load` yet.
 - `server/static/agent.js` renders the event stream; `app.js` handles chat and models. They share the helpers in `app.js` (`api`, `esc`, `renderMarkdown`, `readNdjson`).
 
 **Agent engine (`core/agent`, `core/tools`):**
