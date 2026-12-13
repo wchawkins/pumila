@@ -19,6 +19,7 @@ LOADED: dict[str, dict] = {}      # name -> {"context_length": int}
 REQUESTS: list[dict] = []         # every /api/chat body, for assertions
 SCRIPT: list[list[dict]] = []     # queued chat turns
 LOADS: list[tuple[str, int]] = []  # every (re)load: a new model, or the same one at a different num_ctx
+STICKY_CONTEXT = False  # like Ollama's MLX runner: a loaded model keeps its context whatever num_ctx asks
 CLASSIFY: dict = {"category": "debug"}  # reply to structured-output (format=...) requests, e.g. the router
 CAPABILITIES = {"qwen3.5:9b": ["completion", "tools", "thinking", "vision"],
                 "gemma4:12b-it-qat": ["completion", "tools", "thinking", "vision", "audio"],
@@ -35,10 +36,14 @@ def reset() -> None:
     LOADS.clear()
     CLASSIFY.clear()
     CLASSIFY["category"] = "debug"
+    global STICKY_CONTEXT
+    STICKY_CONTEXT = False
 
 
 
 def _load(name: str, num_ctx: int) -> None:
+    if STICKY_CONTEXT and name in LOADED:
+        return
     if LOADED.get(name, {}).get("context_length") != num_ctx:
         LOADS.append((name, num_ctx))
     LOADED[name] = {"context_length": num_ctx}

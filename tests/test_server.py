@@ -46,6 +46,21 @@ def test_activate_keeps_one_model_in_memory(client, mock):
     assert mock.LOADED["gemma4:12b-it-qat"]["context_length"] == 8192
 
 
+def test_activate_reloads_a_model_left_at_another_context(client, mock):
+    # Another app (Zed's agent) loaded qwen at 262K; the MLX runner keeps that context on a plain load.
+    mock.STICKY_CONTEXT = True
+    mock.LOADED["qwen3.5:9b"] = {"context_length": 262144}
+    r = client.post("/api/models/activate", json={"name": "qwen3.5:9b", "num_ctx": 16384}).json()
+    assert r["unloaded"] == [] and r["reloaded_from_ctx"] == 262144
+    assert mock.LOADED["qwen3.5:9b"]["context_length"] == 16384
+    assert mock.LOADS == [("qwen3.5:9b", 16384)]
+
+    # Already at the wanted context: nothing is reloaded.
+    r = client.post("/api/models/activate", json={"name": "qwen3.5:9b", "num_ctx": 16384}).json()
+    assert "reloaded_from_ctx" not in r
+    assert mock.LOADS == [("qwen3.5:9b", 16384)]
+
+
 def test_activate_missing_model_gives_readable_404(client):
     r = client.post("/api/models/activate", json={"name": "nope:1b"})
     assert r.status_code == 404
