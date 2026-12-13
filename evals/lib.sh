@@ -3,12 +3,24 @@
 
 fail() { echo "FAIL: $*"; exit 1; }
 
-# Put back the original version of these paths (from the task's repo/), so a model
-# can't pass by weakening or deleting the tests it was asked to make pass.
+# Put back the original version of these paths (the base project's, with the task's repo/
+# over it), so a model can't pass by weakening or deleting the tests it was asked to make pass.
 restore() {
   for p in "$@"; do
     rm -rf "./$p"
-    cp -R "$TASK_DIR/repo/$p" "./$p"
+    found=""
+    for src in "$BASE_DIR" "$TASK_DIR/repo"; do
+      [ -n "$src" ] && [ -e "$src/$p" ] || continue
+      found=1
+      if [ -d "$src/$p" ]; then
+        mkdir -p "./$p"
+        cp -R "$src/$p/." "./$p/"
+      else
+        mkdir -p "$(dirname "./$p")"
+        cp "$src/$p" "./$p"
+      fi
+    done
+    [ -n "$found" ] || fail "restore: no $p in the task's starting files"
   done
 }
 

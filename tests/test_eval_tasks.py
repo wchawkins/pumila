@@ -5,6 +5,10 @@ work done, or that rejects a correct fix, would make the model comparison meanin
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +22,21 @@ TASKS = evals.load_tasks(TASKS_DIR)
 
 def test_suite_covers_every_router_category():
     assert {t.category for t in TASKS} == set(evals.CATEGORIES)
+
+
+def test_every_task_has_a_tier():
+    assert [t.id for t in TASKS if not 1 <= t.tier <= 5] == []
+    assert {t.tier for t in TASKS} == {1, 2, 3, 4, 5}
+
+
+@pytest.mark.parametrize("project", sorted(p.name for p in (TASKS_DIR.parent / "projects").iterdir() if p.is_dir()))
+def test_shared_projects_pass_their_own_tests(project, tmp_path):
+    """A base project must be healthy: each task adds its own bug or feature on top."""
+    work = tmp_path / project
+    shutil.copytree(TASKS_DIR.parent / "projects" / project, work)
+    p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."], cwd=work,
+                       capture_output=True, text=True, timeout=120, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert p.returncode == 0, p.stdout + p.stderr
 
 
 @pytest.mark.parametrize("task", TASKS, ids=[t.id for t in TASKS])

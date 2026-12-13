@@ -1,3 +1,4 @@
 category = "quick"
+tier = 1
 timeout = 120
 max_steps = 10

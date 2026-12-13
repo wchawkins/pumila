@@ -1,0 +1,1 @@
+The integration tests in tests/test_build.py started failing when I added my latest post, site/content/posts/python-tips.md (I made it with `python3 -m pagekit new`). The post itself is fine and should stay as it is. Find the cause and fix it.

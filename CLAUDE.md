@@ -10,6 +10,16 @@ The development machine is an M4 Mac Mini with 16 GB.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
 - **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is done, with results in `evals/results/` (gitignored). Phase 6 (repo setup: CI, CONTRIBUTING, SECURITY, templates) is under way.
+- **How improvements are made now** (the user's choice, Dec 2026): measure, then list, then fix, without feature sprawl.
+  1. The eval suite is a five-tier difficulty ladder.
+  2. A baseline run is explained issue by issue in `evals/ISSUES.md` before anything is fixed. The user approves the top issues.
+  3. One fix cycle takes at most 5 issues:
+     - one change per issue, measured on the same seeds;
+     - at most 2 attempts each;
+     - no new tools;
+     - `agent.md` must not grow.
+     Then stop until the user asks for another cycle.
+  4. Small local models won't match cloud agents. The aim is for tiers 1–2 to be dependable and tier 3 as good as it can get. Tiers 4–5 mark the ceiling.
 - **GitHub:** the repo is private, `wchawkins/smolcoder`.
   - Work goes to `main` through pull requests from feature branches. The user merges them with merge commits.
   - Phases 2–4 came in through PR #1; the eval suite through PR #2.
@@ -39,6 +49,8 @@ The phased roadmap is in the README's Roadmap section.
 .venv/bin/smolcoder eval -m qwen3.5:9b,gemma4:12b-it-qat   # eval suite on real models (~20 min per model; GPU busy)
 .venv/bin/smolcoder eval -m qwen3.5:9b --only fix-pagination   # one task
 .venv/bin/smolcoder eval --report evals/results/<run>/results.jsonl   # re-print a report (no GPU)
+.venv/bin/smolcoder eval --report <after>/results.jsonl --compare <before>/results.jsonl   # same seeds, per tier
+.venv/bin/smolcoder eval --tiers 1-3 --trials 3 --tier-trials 4=1,5=1   # by difficulty tier
 .venv/bin/pytest tests/test_eval_tasks.py -k fix-pagination -q      # check one eval task's check.sh (no GPU)
 ```
 
@@ -117,7 +129,15 @@ The phased roadmap is in the README's Roadmap section.
 - `core/project_init.py` (`/init`): the facts in `AGENTS.md` (commands, layout, languages) come from scanning files, through `git ls-files` when it's a repo so ignored folders are skipped. The model writes only a 2–4 sentence overview (`prompts/init.md`), and the user confirms before anything is written. A 9B model asked to describe a whole project pads it with generic advice, and the file is sent with every request.
 
 **Evals (`src/smolcoder/evals.py`, `evals/`):**
-- Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
+- Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category, `tier` 1–5, optional `base`), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
+- **Tiers.**
+  - 1–2: the original 17 small tasks.
+  - 3: four tasks on `evals/projects/ledger`, a medium project.
+  - 4: two tasks on `evals/projects/pagekit`, too big for 16K, plus `notes-web-app` from scratch.
+  - 5: `pagekit-series`, and `habits-cli` from scratch.
+  - A task with `base` starts from the shared project with its own `repo/` over it. Bugs live in a task's overlay, never in the project: `test_eval_tasks.py` checks that each project's own tests pass.
+  - `restore` in `lib.sh` puts back the base's files, then the overlay's.
+- **The ladder is frozen** once a task has had a real run. After that, change a task only for a bug in the task itself, never because a model fails it.
 - Each run copies `repo/` into a temp folder, makes a fresh git repo there, and drives `Agent` directly in full-auto mode with an explicit `Config`. The user's config is ignored, and the seed is `--seed` plus the trial number.
 - Results go to `evals/results/` (gitignored).
   - `results.jsonl` gets one line per run, with pass/fail, steps, tokens, prefill, failed edits, rewrites and invalid calls.
@@ -125,8 +145,15 @@ The phased roadmap is in the README's Roadmap section.
   - Working copies of failed runs stay in a temp folder.
 - `check.sh` runs with its working directory set to the working copy, so every path the runner passes it (`TASK_DIR`, `ANSWER_FILE`) must be absolute.
 - `tests/test_eval_tasks.py` requires every check to fail on the untouched repo and pass with `solution/`. Keep it green when you add or change a task.
-- Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks`, because the fixtures contain deliberate bugs.
-- **Don't edit prompts while an eval is running.** They're read at run time, so the results would mix two versions.
+- Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks` and `evals/projects`, because fixtures contain deliberate bugs.
+- **Don't edit prompts or tasks while an eval is running.** They're read at run time, so the results would mix two versions.
+  - Long runs use a git worktree of the measured commit, outside iCloud: `PYTHONPATH=<wt>/src … eval --tasks <wt>/evals/tasks --out evals/results/<name>`.
+  - `run.json` records the code and tasks folders and their commits.
+- **The report also shows:**
+  - pass rates per tier;
+  - a "By seed" table, whose spread is the noise band;
+  - a "Failed runs" triage row per failure (how it ended, failed or undone edits, `missed` files against `solution/`, the check's key line).
+  - `undone_edits` counts edits that exactly reverse an earlier one, ignoring whitespace. Replayed over 216 old transcripts, it flagged gemma's back-and-forth run (9) and 2 single reverts.
 
 **What the evals showed (17 tasks, thinking off).** "Tuned" means with the loose edit matching and the two prompt rules ("check each requirement before finishing" and "act, don't announce"). The tuned runs are `evals/results/tuned-1` (seed 1) and `evals/results/confirm-seeds2-3` (seeds 2 and 3); the baseline is one trial, seed 1.
 

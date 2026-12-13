@@ -1,0 +1,1 @@
+My March report is missing money. `python3 -m ledger list` shows four food expenses in March that add up to $61.25, but `python3 -m ledger report 2024-03` says food is $48.75. I think January's report was wrong too. My data is in ledger.json in this folder. Please find the cause and fix it.

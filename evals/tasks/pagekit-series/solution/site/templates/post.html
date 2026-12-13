@@ -1,0 +1,17 @@
+{% include "header.html" %}
+<article class="post">
+  <h1>{{ page.title }}</h1>
+  <p class="meta"><time datetime="{{ page.date | rfc3339 }}">{{ page.date | date }}</time>{% if page.tags %} · {% for tag in page.tags %}<a href="{{ tag | tag_url }}">{{ tag }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+  {% if page.series %}
+  <aside class="series">Part {{ page.series_part }} of {{ page.series_total }} in <a href="{{ page.series | series_url }}">{{ page.series }}</a>
+    {% if page.series_prev %}<a href="{{ page.series_prev.url }}">← Previous: {{ page.series_prev.title }}</a>{% endif %}
+    {% if page.series_next %}<a href="{{ page.series_next.url }}">Next: {{ page.series_next.title }} →</a>{% endif %}
+  </aside>
+  {% endif %}
+  {{ page.content | safe }}
+</article>
+<nav class="pager">
+  {% if older %}<a href="{{ older.url }}">← {{ older.title }}</a>{% endif %}
+  {% if newer %}<a href="{{ newer.url }}">{{ newer.title }} →</a>{% endif %}
+</nav>
+{% include "footer.html" %}

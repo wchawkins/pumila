@@ -1,0 +1,4 @@
+category = "code_edit"
+tier = 5
+timeout = 1200
+max_steps = 60

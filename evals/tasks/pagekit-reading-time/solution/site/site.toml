@@ -1,0 +1,11 @@
+[site]
+title = "Notes from the workshop"
+base_url = "https://workshop.example.com"
+author = "Riley Park"
+description = "Small projects, written up."
+posts_per_page = 4
+permalink = "/posts/{slug}/"
+
+[build]
+feed_items = 10
+words_per_minute = 180

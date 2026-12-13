@@ -1,0 +1,8 @@
+body { font: 17px/1.6 Georgia, serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+header.site, footer.site { display: flex; justify-content: space-between; color: #666; font-size: 0.9rem; }
+header.site nav a { margin-left: 1rem; }
+.meta, time { color: #777; font-size: 0.9rem; }
+pre { background: #f4f1ea; padding: 0.75rem; overflow-x: auto; }
+ul.posts { list-style: none; padding: 0; }
+ul.posts li { margin-bottom: 1.25rem; }
+.pager { display: flex; justify-content: space-between; margin-top: 2rem; }
