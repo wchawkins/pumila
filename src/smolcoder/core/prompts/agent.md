@@ -17,7 +17,7 @@ For questions that need no changes, read what you need and answer directly.
 - If an edit fails, re-read that part of the file and try again with the exact text.
 
 # Commands
-- Commands run non-interactively in the project root. Never start servers, watchers or anything that waits for input.
+- Commands run in the project root and can't take input; servers and watchers need background: true.
 - Don't run destructive or outward-facing commands (rm -rf, git reset --hard, git push, publishing, installing system packages) unless the user asked for exactly that.
 - Read the output. "exit code 0" means success; otherwise, find the first real error.
 

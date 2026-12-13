@@ -371,13 +371,39 @@ WRITE_FILE = Tool(
 
 # ---------------------------------------------------------------- run_command
 
+BACKGROUND_WAIT = 5.0         # seconds a background command gets to start (less once it prints a URL)
+
+
 async def _run_command(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    if args.get("background"):
+        return await _start_background(args, ctx)
     timeout = min(float(args.get("timeout_seconds") or ctx.command_timeout), 600.0)
     res = await ctx.workspace.run(args["command"], timeout=timeout)
     out = truncate_middle(res.output.strip(), max_chars=6000, max_lines=120) or "(no output)"
+    news = ctx.workspace.job_news()              # e.g. a server's traceback after the model curled it
+    news = f"\n\n{news}" if news else ""
     if res.timed_out:
-        return ToolOutput(False, f"Timed out after {timeout:.0f}s and was stopped.\n{out}")
-    return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code}\n{out}")
+        return ToolOutput(False, f"Timed out after {timeout:.0f}s and was stopped. If it's a server or "
+                                 f"watcher meant to keep running, use background: true.\n{out}{news}")
+    if res.left_running:
+        out += ("\n[It left processes running in the background; they were stopped. To keep a server or "
+                "watcher running, call run_command with background: true.]")
+    return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code}\n{out}{news}")
+
+
+async def _start_background(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+    wait = min(float(args.get("timeout_seconds") or BACKGROUND_WAIT), 60.0)
+    job, res = await ctx.workspace.start_background(args["command"], wait=wait)
+    if res is not None:
+        out = truncate_middle(res.output.strip(), max_chars=6000, max_lines=120) or "(no output)"
+        return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code} (it ended within {wait:.0f}s, "
+                                              f"so it isn't running in the background)\n{out}")
+    assert job is not None
+    url = job.url()
+    out = truncate_middle(job.output().strip(), max_chars=3000, max_lines=40) or "(no output yet)"
+    return ToolOutput(True, f"running in the background as job {job.id}" + (f" at {url}" if url else "")
+                            + ". It keeps running after this call; later output is added to the results of "
+                            f"your next commands.\n{out}")
 
 
 RUN_COMMAND = Tool(
@@ -386,6 +412,9 @@ RUN_COMMAND = Tool(
     parameters={"type": "object", "properties": {
         "command": {"type": "string"},
         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
+        "background": {"type": "boolean", "description": "Keep it running after this call returns, for a dev "
+                       "server or watcher the user wants to see or use. Returns once it has started. Bind "
+                       "servers to 127.0.0.1, avoid port 5000 (macOS uses it), and tell the user the address."},
     }, "required": ["command"]},
     risk="exec", run=_run_command, summary=lambda a: f"Run: {a.get('command')}",
     preview=lambda a, ctx: _command_preview(a, ctx),
@@ -396,7 +425,9 @@ _LEADING_CD = re.compile(r"""\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|$)"""
 
 async def _command_preview(args: dict[str, Any], ctx: ToolContext) -> str:
     _check_leading_cd(args.get("command", ""), ctx.workspace.root)
-    return f"$ {args.get('command')}"
+    keeps = "\n(keeps running in the background until you stop it with /jobs, or quit)" \
+        if args.get("background") else ""
+    return f"$ {args.get('command')}{keeps}"
 
 
 def _check_leading_cd(command: str, root: Path) -> None:

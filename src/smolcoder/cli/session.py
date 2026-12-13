@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import os
 import signal
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -30,7 +31,7 @@ from ..core.text import estimate_tokens
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
 from ..core.tools.sandbox import SandboxError
-from .render import AutoDeny, Renderer, StopRun, TerminalApprover, working_label
+from .render import AutoDeny, Renderer, StopRun, TerminalApprover, _elapsed, working_label
 
 # name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
 COMMANDS = {
@@ -38,6 +39,7 @@ COMMANDS = {
     "/mode": ("[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"),
     "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
     "/undo": ("", "restore files to before the agent's last turn"),
+    "/jobs": ("[stop [n]]", "list what's running in the background (dev servers), or stop it"),
     "/context": ("", "show what fills the context window"),
     "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
     "/compact": ("[focus]", "summarise the conversation so far to free space"),
@@ -85,7 +87,7 @@ class SlashCompleter(Completer):
                 if name.startswith(cmd):
                     yield Completion(name, start_position=-len(cmd), display_meta=desc)
             return
-        options = {"/mode": list(MODES), "/model": ["auto", *self.models]}.get(cmd, [])
+        options = {"/mode": list(MODES), "/model": ["auto", *self.models], "/jobs": ["stop"]}.get(cmd, [])
         for option in options:
             if option.startswith(arg) and option != arg:
                 yield Completion(option, start_position=-len(arg))
@@ -232,6 +234,17 @@ class Session:
         return True
 
     async def repl(self) -> int:
+        try:
+            return await self._repl()
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        """End the session: stop background jobs (dev servers the agent started)."""
+        for job in await self.workspace.stop_all_jobs():
+            self.console.print(f"[dim]Stopped {escape(job.command[:60])} (background job {job.id}).[/]")
+
+    async def _repl(self) -> int:
         assert self.prompt is not None
         self.banner()
         if await self.preflight():
@@ -313,6 +326,8 @@ class Session:
                         if changed else "Nothing had changed since that checkpoint.")
             except CheckpointError as e:
                 c.print(f"[yellow]{escape(str(e))}[/]")
+        elif cmd == "/jobs":
+            await self.jobs_command(arg)
         elif cmd == "/stats":
             render_stats(c, self.renderer.last_stats)
         elif cmd == "/context":
@@ -405,6 +420,34 @@ class Session:
             return False
         return answer.strip().lower() in ("y", "yes")
 
+
+    async def jobs_command(self, arg: str) -> None:
+        c = self.console
+        jobs = list(self.workspace.jobs.values())
+        sub, _, which = arg.partition(" ")
+        which = which.strip()
+        if sub == "stop":
+            targets = jobs if which in ("", "all") else [j for j in jobs if str(j.id) == which]
+            if not targets:
+                c.print("Nothing to stop." if not jobs else f"There's no background job {escape(which)}; see /jobs.")
+                return
+            for job in targets:
+                await self.workspace.stop_job(job)
+                c.print(f"Stopped {escape(job.command[:60])} (job {job.id}).")
+            return
+        if sub:
+            c.print("Use /jobs to list what's running, or /jobs stop [number].")
+            return
+        if not jobs:
+            c.print("Nothing is running in the background.")
+            return
+        for job in jobs:
+            url = job.url()
+            state = (f"running for {_elapsed(time.monotonic() - job.started)}" if job.running
+                     else f"[yellow]stopped (exit code {job.proc.returncode})[/]")
+            c.print(f"  {job.id}. {escape(job.command[:70])}" + (f" · [cyan]{escape(url)}[/]" if url else "")
+                    + f" · {state}")
+        c.print("[dim]/jobs stop 1 stops one; /jobs stop stops them all. They also stop when you quit.[/]")
 
 CONTEXT_COLORS = ["blue", "cyan", "magenta", "green", "yellow", "bright_yellow", "red", "bright_blue"]
 

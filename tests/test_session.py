@@ -247,3 +247,28 @@ async def test_an_action_no_one_could_approve_says_so(session, mock):
     mock.SCRIPT[:] = [tc("edit_file", path="a.txt", old_text="v1", new_text="v2"), [{"content": "Couldn't edit."}]]
     await session.run_task("Change v1 to v2.")
     assert "Didn't edit a.txt: it needed approval, and there was no one to ask" in output(session)
+
+
+SERVER = "echo ' * Running on http://127.0.0.1:8765'; sleep 30"
+
+
+async def test_jobs_lists_and_stops_background_commands(session, mock):
+    await session.command("/mode full-auto")
+    mock.SCRIPT[:] = [tc("run_command", command=SERVER, background=True), [{"content": "It's running."}]]
+    await session.run_task("Start the dev server.")
+    assert "Started" in output(session) and "http://127.0.0.1:8765" in output(session)
+    await session.command("/jobs")
+    assert "1. echo" in output(session) and "running for" in output(session)
+    await session.command("/jobs stop 1")
+    assert "Stopped echo" in output(session) and not session.workspace.jobs
+    await session.command("/jobs")
+    assert "Nothing is running in the background." in output(session)
+
+
+async def test_closing_the_session_stops_background_commands(session, mock):
+    await session.command("/mode full-auto")
+    mock.SCRIPT[:] = [tc("run_command", command=SERVER, background=True), [{"content": "It's running."}]]
+    await session.run_task("Start the dev server.")
+    job = next(iter(session.workspace.jobs.values()))
+    await session.close()
+    assert not job.running and "(background job 1)" in output(session)
