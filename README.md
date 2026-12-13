@@ -83,7 +83,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 ## Use it in your editor
 
-`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed and JetBrains IDEs. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Your user config applies as usual.
+`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Your user config applies as usual.
 
 Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which smolcoder` prints (`where smolcoder` on Windows).
 
@@ -106,6 +106,18 @@ Editors started from the Dock may not see your shell's `PATH`, so give the full 
   }
 }
 ```
+
+**VS Code** has no built-in support yet. The community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension works; add smolcoder in your user `settings.json`, then pick it under Agents in the ACP panel:
+
+```json
+{
+  "acp.agents": {
+    "smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
+  }
+}
+```
+
+The extension isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A smolcoder extension for VS Code is planned.
 
 For now:
 - Commands run in smolcoder's own sandbox, not in the editor's terminal.

@@ -6,11 +6,12 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Added
 
-- `smolcoder acp`: the agent in editors that speak the Agent Client Protocol (Zed, JetBrains IDEs). Replies, tool calls and approval diffs show in the editor; approvals, model and thinking are editor menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Commands still run in smolcoder's sandbox, and files are read from disk.
+- `smolcoder acp`: the agent in editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code with the community ACP Client extension). Replies, tool calls and approval diffs show in the editor; approvals, model and thinking are editor menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Commands still run in smolcoder's sandbox, and files are read from disk.
 
 ### Fixed
 
 - After `/undo` (CLI, web UI and editors), the model is told with your next message which files were restored. Before, its history still showed the undone changes, and it would make them again.
+- `/undo` no longer lists caches such as `__pycache__/` that a test run left behind; it still restores them.
 - `install.sh` runs nothing if its download is cut short: everything is in a function called on the last line.
 
 ### Changed
