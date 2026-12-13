@@ -40,7 +40,7 @@ def make_task(root: Path, tid="fix-add", category="debug", check="restore tests\
     (d / "hidden" / "test_add.py").write_text(HIDDEN)
     (d / "task.md").write_text("add() is wrong; fix it.\n")
     (d / "meta.toml").write_text(f'category = "{category}"\ntimeout = {timeout}\n{meta}')
-    (d / "check.sh").write_text(f'set -e\n. "$EVALS_LIB"\n{check}\n')
+    (d / "check.sh").write_text(f'set -e\n. "$EVALS_LIB"\n{check}\n', newline="\n")   # sh can't read CRLF
     return evals.load_task(d)
 
 

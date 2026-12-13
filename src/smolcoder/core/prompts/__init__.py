@@ -62,10 +62,11 @@ def render_system_prompt(*, root: Path, model: str, mode: str, test_command: str
         name, text = project
         project_rules = (f"\n# Project instructions (from {name})\n"
                          "Follow these unless they conflict with the rules above.\n" + text + "\n")
+    from ..tools.procs import WINDOWS, shell
     os_name = {"Darwin": "macOS", "Linux": "Linux", "Windows": "Windows"}.get(platform.system(), platform.system())
     return Template(load("agent.md")).safe_substitute(
-        workspace=str(root),
-        os=os_name,
+        workspace=root.as_posix() if WINDOWS else str(root),     # models copy it into commands: no backslashes
+        os=os_name + shell().prompt_note(),
         date=time.strftime("%Y-%m-%d"),
         test_hint=f" (this project: `{test_command}`)" if test_command else "",
         mode_rules=MODE_RULES.get(mode, ""),

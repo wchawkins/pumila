@@ -6,6 +6,7 @@ import subprocess
 
 from smolcoder.core.project_init import overview_request, render_agents_md, scan
 from smolcoder.core.prompts import project_instructions
+from tests.helpers import needs_symlink
 
 
 def test_node_project(tmp_path):
@@ -43,6 +44,7 @@ def test_draft_without_an_overview_still_has_the_facts(tmp_path):
     assert f.name in overview_request(f)[1]["content"]
 
 
+@needs_symlink
 def test_files_outside_the_project_are_not_read(tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("TOP SECRET")

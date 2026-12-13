@@ -92,6 +92,7 @@ class SlashCompleter(Completer):
             if option.startswith(arg) and option != arg:
                 yield Completion(option, start_position=-len(arg))
 
+_UNSET = object()
 EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
 
 
@@ -159,8 +160,12 @@ class Session:
             if current:
                 current.cancel()
 
-        with contextlib.suppress(NotImplementedError):
+        previous_sigint: object = _UNSET
+        try:
             loop.add_signal_handler(signal.SIGINT, on_sigint)
+        except NotImplementedError:         # Windows' event loop: a plain handler that hands over to the loop
+            with contextlib.suppress(ValueError):          # not the main thread
+                previous_sigint = signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(on_sigint))
         self.renderer.start()
         try:
             async for ev in gen:
@@ -179,6 +184,8 @@ class Session:
             self.renderer.idle()
             with contextlib.suppress(NotImplementedError):
                 loop.remove_signal_handler(signal.SIGINT)
+            if previous_sigint is not _UNSET:
+                signal.signal(signal.SIGINT, previous_sigint)  # type: ignore[arg-type]
             await gen.aclose()
         return reason
 

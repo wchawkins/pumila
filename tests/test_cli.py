@@ -105,6 +105,7 @@ def test_step_limit_exit_code(proj, mock):
 
 def test_refuses_home_directory(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))          # Path.home() on Windows
     assert main(["run", "-C", str(tmp_path), "x"]) == 2
     assert "too broad" in capsys.readouterr().err
 

@@ -17,7 +17,8 @@ from typing import Any
 from ..text import truncate_middle
 from .base import Tool, ToolContext, ToolOutput, ToolRegistry
 from .edit import EditError, apply_edit, restore_endings, to_lf, unified_diff
-from .sandbox import SandboxError, Workspace
+from .procs import WINDOWS, shell
+from .sandbox import SandboxError, Workspace, native_path
 
 READ_MAX_LINES = 250
 LIST_MAX_ENTRIES = 300
@@ -423,7 +424,8 @@ async def _start_background(args: dict[str, Any], ctx: ToolContext) -> ToolOutpu
 
 RUN_COMMAND = Tool(
     name="run_command",
-    description="Run a shell command in the workspace root (tests, linters, git status, builds). Not interactive.",
+    description=("Run a shell command in the workspace root (tests, linters, git status, builds). Not interactive."
+                 + (f" It runs in {shell().label}." if WINDOWS else "")),
     parameters={"type": "object", "properties": {
         "command": {"type": "string"},
         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
@@ -435,7 +437,8 @@ RUN_COMMAND = Tool(
     preview=lambda a, ctx: _command_preview(a, ctx),
 )
 
-_LEADING_CD = re.compile(r"""\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|$)""")
+# `cd /d C:\x` is cmd's form; Git Bash's paths look like /c/x (see sandbox.native_path).
+_LEADING_CD = re.compile(r"""\s*cd\s+(?:/d\s+)?("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|$)""", re.IGNORECASE)
 
 
 async def _command_preview(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -452,14 +455,18 @@ def _check_leading_cd(command: str, root: Path) -> None:
     m = _LEADING_CD.match(command)
     if not m:
         return
-    target = Path(m.group(1).strip("'\"")).expanduser()
+    try:
+        target = Path(native_path(m.group(1).strip("'\""))).expanduser()
+    except SandboxError:
+        return                          # not a path the check can judge; the shell will say
     if not target.is_absolute():
         return
     resolved = target.resolve(strict=False)
     if resolved.is_dir() and (resolved == root or resolved.is_relative_to(root)):
         return
     where = "doesn't exist" if not resolved.exists() else "is outside the project"
-    raise ToolFailure(f"Not run: {target} {where}. Commands already run in the project root ({root}), "
+    raise ToolFailure(f"Not run: {target.as_posix()} {where}. Commands already run in the project root "
+                      f"({root.as_posix()}), "
                       "so leave out the cd, or use a path relative to the root.")
 
 

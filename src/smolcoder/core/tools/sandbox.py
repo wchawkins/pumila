@@ -22,6 +22,8 @@ import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .procs import WINDOWS, ProcessGroup
+
 # Files the agent may not read or write unless the user explicitly allows them.
 SECRET_PATTERNS = (
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
@@ -33,7 +35,33 @@ PROTECTED_WRITE_DIRS = (".git",)
 # Environment variables passed to commands; anything that looks like a secret is dropped.
 _KEEP_ENV = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "SHELL", "TMPDIR", "VIRTUAL_ENV",
              "PYTHONPATH", "GOPATH", "CARGO_HOME", "RUSTUP_HOME", "JAVA_HOME", "NVM_DIR")
+# Windows programs need these to start at all (SYSTEMROOT: Winsock; COMSPEC, PATHEXT: finding programs)
+# or to find the user's folders and a temp dir (without TEMP, Python's tempfile falls back to the cwd).
+_KEEP_ENV_WINDOWS = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",
+                     "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+                     "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "SYSTEMDRIVE", "PSMODULEPATH",
+                     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "MSYSTEM")
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.IGNORECASE)
+
+
+def _name_key(name: str) -> str:
+    """A file name as the filesystem compares it. macOS and Windows ignore case (`.ENV` opens `.env`), and
+    Windows also drops trailing dots and spaces (`.env.` opens `.env`)."""
+    name = name.lower()
+    return (name.rstrip(". ") or name) if WINDOWS else name
+
+
+def native_path(path: str) -> str:
+    """On Windows, a model-supplied path in Git Bash's form (`/c/Users/me`) as Windows writes it, and an
+    NTFS alternate data stream (`.env:secret`, `x::$DATA`) refused outright."""
+    if not WINDOWS:
+        return path
+    m = re.match(r"^/([a-zA-Z])(/|$)", path)
+    if m:
+        path = f"{m.group(1).upper()}:/{path[m.end():]}"
+    if ":" in path[2:] or (":" in path[:2] and not re.match(r"^[a-zA-Z]:", path)):
+        raise SandboxError(f"'{path}' names an alternate data stream; use a plain file path.")
+    return path
 
 
 def too_broad(root: Path) -> bool:
@@ -79,6 +107,7 @@ class BackgroundJob:
     reported: int = 0             # bytes already shown to the model
     reported_exit: bool = False
     reader: asyncio.Task | None = None
+    group: ProcessGroup | None = None
 
     @property
     def pid(self) -> int:
@@ -152,13 +181,17 @@ atexit.register(kill_all_jobs_now)
 def stop_jobs_on_hangup() -> None:
     """Closing the terminal sends SIGHUP, whose default action skips atexit; background jobs run in their
     own sessions, so they'd survive it. Kill them first, then end the way SIGHUP normally would."""
+    hup = getattr(signal, "SIGHUP", None)
+    if hup is None:                    # Windows: each command's Job Object ends with smolcoder instead
+        return
+
     def handler(signum, frame):
         kill_all_jobs_now()
-        signal.signal(signal.SIGHUP, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGHUP)
+        signal.signal(hup, signal.SIG_DFL)
+        os.kill(os.getpid(), hup)
     try:
-        signal.signal(signal.SIGHUP, handler)
-    except (ValueError, OSError):      # not the main thread, or no SIGHUP on this platform
+        signal.signal(hup, handler)
+    except (ValueError, OSError):      # not the main thread
         pass
 
 
@@ -177,7 +210,7 @@ class Workspace:
         """Turn a model-supplied path into an absolute path inside the workspace."""
         if not isinstance(path, str) or not path.strip():
             raise SandboxError("Path must be a non-empty string.")
-        raw = Path(path.strip())
+        raw = Path(native_path(path.strip()))
         candidate = raw if raw.is_absolute() else self.root / raw
         # resolve() follows symlinks, including ones in parent directories.
         resolved = candidate.resolve(strict=False)
@@ -186,7 +219,7 @@ class Workspace:
         rel = resolved.relative_to(self.root)
         if not self.allow_secrets and self.is_secret(rel):
             raise SandboxError(f"'{rel.as_posix()}' looks like a secrets file; smolcoder won't open it.")
-        if for_write and rel.parts and rel.parts[0] in PROTECTED_WRITE_DIRS:
+        if for_write and rel.parts and _name_key(rel.parts[0]) in PROTECTED_WRITE_DIRS:
             raise SandboxError(f"'{rel.as_posix()}' is inside {rel.parts[0]}/, which the agent may not modify.")
         return resolved
 
@@ -196,14 +229,20 @@ class Workspace:
 
     @staticmethod
     def is_secret(rel: Path) -> bool:
-        return any(fnmatch.fnmatch(rel.name, pat) for pat in SECRET_PATTERNS)
+        name = _name_key(rel.name)
+        return any(fnmatch.fnmatchcase(name, pat) for pat in SECRET_PATTERNS)
 
     # ---- commands ----
 
     def command_env(self) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k in _KEEP_ENV and not _SECRET_ENV.search(k)}
+        keep = _KEEP_ENV + _KEEP_ENV_WINDOWS if WINDOWS else _KEEP_ENV
+        # Windows environment names are case-insensitive (os.environ upper-cases them there).
+        env = {k: v for k, v in os.environ.items()
+               if (k.upper() if WINDOWS else k) in keep and not _SECRET_ENV.search(k)}
         env.update({"TERM": "dumb", "NO_COLOR": "1", "PAGER": "cat", "GIT_PAGER": "cat",
                     "GIT_TERMINAL_PROMPT": "0", "PYTHONUNBUFFERED": "1", "CI": "1"})
+        if WINDOWS:     # Python's own output in UTF-8, not the console code page, which can't print most text
+            env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
         return env
 
     async def run(self, command: str, timeout: float = 120.0, max_bytes: int = 2_000_000) -> CommandResult:
@@ -213,13 +252,8 @@ class Workspace:
         out or is stopped, everything still in that group is killed, so
         nothing it started (`server &`) outlives it or holds its output open.
         """
-        proc = await asyncio.create_subprocess_exec(
-            "/bin/sh", "-c", command,
-            cwd=self.root, env=self.command_env(),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
+        group = await ProcessGroup.start(command, self.root, self.command_env())
+        proc = group.proc
         chunks: list[bytes] = []
         size = 0
 
@@ -245,11 +279,11 @@ class Workspace:
             # The shell is done. Give its last output a moment to arrive, then
             # stop anything it left running in the background.
             await asyncio.wait({reader}, timeout=0.3)
-            left_running = _group_alive(proc.pid)
+            left_running = group.alive()
         except TimeoutError:
             timed_out = True
         finally:
-            _kill_group(proc.pid)
+            group.close()
             # A process that left the group (setsid) could still hold the pipe: don't wait on it forever.
             waiter = asyncio.ensure_future(proc.wait())
             await asyncio.wait({reader, waiter}, timeout=2)
@@ -271,14 +305,9 @@ class Workspace:
         if sum(j.running for j in self.jobs.values()) >= MAX_JOBS:
             raise SandboxError(f"{MAX_JOBS} background commands are already running. Stop one first "
                                "(the user can with /jobs), or reuse one that's running.")
-        proc = await asyncio.create_subprocess_exec(
-            "/bin/sh", "-c", command,
-            cwd=self.root, env=self.command_env(),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
-        job = BackgroundJob(self._next_job, command, proc)
+        group = await ProcessGroup.start(command, self.root, self.command_env())
+        proc = group.proc
+        job = BackgroundJob(self._next_job, command, proc, group=group)
 
         async def drain() -> None:
             assert proc.stdout is not None
@@ -297,7 +326,7 @@ class Workspace:
                     break
         if not job.running:
             await asyncio.wait({job.reader}, timeout=1.0)
-            _kill_group(proc.pid)                     # anything it left behind in its group
+            group.close()                             # anything it left behind in its group
             return None, CommandResult(proc.returncode, job.output())
         self._next_job += 1
         self.jobs[job.id] = job
@@ -306,13 +335,15 @@ class Workspace:
         return job, None
 
     async def stop_job(self, job: BackgroundJob) -> None:
-        """Stop a job and everything it started: SIGTERM to its process group, then SIGKILL."""
-        _signal_group(job.pid, signal.SIGTERM)
+        """Stop a job and everything it started: SIGTERM to its process group (CTRL_BREAK on Windows),
+        then SIGKILL (ending its Job Object)."""
+        assert job.group is not None
+        job.group.terminate()
         try:
             await asyncio.wait_for(asyncio.shield(job.proc.wait()), STOP_GRACE_SECONDS)
         except TimeoutError:
             pass
-        _kill_group(job.pid)                          # stragglers, even after the leader exited
+        job.group.close()                             # stragglers, even after the leader exited
         try:                                          # proc.wait() also waits for the pipe (Python 3.12+),
             await asyncio.wait_for(asyncio.shield(job.proc.wait()), 2)   # which a process that left
         except TimeoutError:                          # the group could hold open
@@ -331,7 +362,8 @@ class Workspace:
     def kill_jobs_now(self) -> None:
         """SIGKILL every job's process group without waiting: for exits that can't await."""
         for job in self.jobs.values():
-            _kill_group(job.pid)
+            if job.group is not None:
+                job.group.kill()
 
     def job_news(self) -> str:
         """New output from background jobs (e.g. a server's traceback after a request), for the model."""
@@ -341,22 +373,3 @@ class Workspace:
             if text:
                 notes.append(f"[background job {job.id} ({job.command[:60]}):]\n{text}")
         return "\n".join(notes)
-
-
-def _group_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-        return True
-    except (ProcessLookupError, PermissionError):
-        return False
-
-
-def _signal_group(pid: int, sig: int) -> None:
-    try:
-        os.killpg(pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def _kill_group(pid: int) -> None:
-    _signal_group(pid, signal.SIGKILL)
