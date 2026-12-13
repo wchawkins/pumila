@@ -280,6 +280,22 @@ async def test_a_different_call_resets_the_repeat_count(mock_ollama_host, mock, 
     assert not any("times in a row" in e.output for e in events if e.type == "tool_result")
 
 
+async def test_edits_that_change_nothing_escalate_per_file(mock_ollama_host, mock, proj):
+    same = tc("edit_file", path="app.py", old_text="def f", new_text="def f")
+    other = tc("edit_file", path="util.py", old_text="x", new_text="x")
+    # Different calls in between, so the same-call guard never sees a repeat.
+    mock.SCRIPT[:] = [same, tc("list_dir", path="."), other, same, tc("read_file", path="app.py"), same,
+                      say("Done.")]
+    (proj / "util.py").write_text("x = 1\n")
+    agent = make_agent(mock_ollama_host, proj, mode="full-auto")
+    events = await collect(agent, "fix app.py")
+    edits = [e.output for e in events if e.type == "tool_result" and "identical" in e.output]
+    assert len(edits) == 4 and all("isn't in this text" in e for e in edits)
+    assert ["changed nothing" in e for e in edits] == [False, False, True, True]
+    assert "2 edits to app.py that changed nothing" in edits[2] and "3 edits to app.py" in edits[3]
+    assert events[-1].reason == "complete"
+
+
 async def test_looping_reply_is_cut_off_and_the_model_asked_to_act(mock_ollama_host, mock, proj):
     looping = [{"content": "I'll update the regex.\n"}] + [{"content": LOOP_LINE}] * 6
     mock.SCRIPT[:] = [looping, tc("list_dir", path="."), say("Done.")]
