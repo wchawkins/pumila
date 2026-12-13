@@ -113,6 +113,22 @@ async def test_run_command(ctx):
     assert not out.ok and "Timed out" in out.text
 
 
+async def test_a_cd_to_the_wrong_folder_is_refused_before_asking(ctx, tmp_path):
+    from smolcoder.core.tools.builtin import ToolFailure
+    cmd = REG.get("run_command")
+    root = ctx.workspace.root
+    (root / "sub").mkdir()
+    for ok in (f"cd {root} && pytest -q", f"cd '{root}/sub'; ls", "cd sub && ls", "cd ../elsewhere && ls",
+               "pytest -q", "echo cd /nowhere"):
+        assert (await cmd.preview({"command": ok}, ctx)).startswith("$ ")
+    for bad, why in ((f"cd {root.parent} && pytest -q", "is outside the project"),
+                     (f"cd {root}-typo && ls", "doesn't exist"),
+                     ("cd /tmp; ls", "is outside the project")):
+        with pytest.raises(ToolFailure, match=why) as e:
+            await cmd.preview({"command": bad}, ctx)
+        assert "leave out the cd" in str(e.value)
+
+
 def test_validation_messages_are_model_readable():
     err = REG.get("edit_file").validate({"path": "a.py", "old_text": "x"})
     assert "new_text" in err and "takes: path*, old_text*, new_text*, replace_all" in err
