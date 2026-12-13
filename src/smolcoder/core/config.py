@@ -9,7 +9,9 @@ mode or other safety settings.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
@@ -42,6 +44,27 @@ class Config:
 def user_config_path() -> Path:
     override = os.environ.get("SMOLCODER_CONFIG")
     return Path(override) if override else Path(user_config_dir("smolcoder", appauthor=False)) / "config.toml"
+
+
+def set_user_setting(key: str, value: str) -> Path:
+    """Set a top-level string setting in the user config, keeping the rest of the file as it is.
+
+    Replaces the key's line if it's set at the top level, else adds it at the top: TOML keys after a
+    [table] header belong to that table.
+    """
+    path = user_config_path()
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    new = f"{key} = {json.dumps(value)}"
+    pattern = re.compile(rf"^\s*{re.escape(key)}\s*=")
+    top_level = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    existing = next((i for i in range(top_level) if pattern.match(lines[i])), None)
+    if existing is None:
+        lines.insert(0, new)
+    else:
+        lines[existing] = new
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 def _read_toml(path: Path) -> dict[str, Any]:

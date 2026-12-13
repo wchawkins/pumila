@@ -6,6 +6,13 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- **`smolcoder setup`** gets a machine ready and asks before every change:
+  - checks that Ollama is installed and running; if it's missing, shows Ollama's own installer command (from ollama.com) and runs it only after a yes;
+  - reads memory and free disk space, suggests the model that fits (`qwen3.5:9b` at 16 GB, `qwen3.5:4b` below), downloads it with a progress bar and checks it supports tool calls;
+  - checks for git, and on Windows for Git Bash;
+  - `--check` only reports, and exits non-zero if something is missing.
+  - The suggested models live in one place, shared with the web UI.
+  - When Ollama or the model is missing, the CLI, `serve` and the web UI point to it.
 - **Windows support**, natively:
   - agent commands run in Git Bash when Git for Windows is installed, otherwise in PowerShell, and the model is told which;
   - each command runs in a Job Object, so nothing it starts outlives it or smolcoder;

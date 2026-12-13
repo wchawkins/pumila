@@ -217,6 +217,7 @@ class Session:
         except httpx.HTTPError:
             c.print(f"[yellow]› Can't reach Ollama at {escape(self.backend.host)}. "
                     "Start the Ollama app, or run: ollama serve[/]")
+            c.print("[yellow]  Not installed yet? smolcoder setup checks this machine and can install it.[/]")
             return False
         except OllamaError as e:
             c.print(f"[yellow]› Ollama returned an error: {escape(e.message)}[/]")
@@ -226,7 +227,8 @@ class Session:
         model = self.agent.model
         wanted = {model, model if ":" in model else f"{model}:latest"}
         if not wanted & set(installed):
-            c.print(f"[yellow]› {escape(model)} isn't installed. Install it with: ollama pull {escape(model)}[/]")
+            c.print(f"[yellow]› {escape(model)} isn't installed. Install it with: ollama pull {escape(model)}[/]"
+                    "\n[yellow]  (or run smolcoder setup, which suggests a model for this machine)[/]")
             if installed:
                 c.print(f"[yellow]  Or switch with /model. Installed: {escape(', '.join(installed))}[/]")
             return False

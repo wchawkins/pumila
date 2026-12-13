@@ -3,6 +3,7 @@
   smolcoder                 interactive session in the current folder
   smolcoder run "task"      run one task and exit
   smolcoder serve           web UI
+  smolcoder setup           check this machine; install Ollama and a model
   smolcoder eval            score models on the eval tasks
 """
 from __future__ import annotations
@@ -154,6 +155,27 @@ def _tty_prompt():
     return PromptSession(input=create_input(stdin=tty_in), output=create_output(stdout=tty_out))
 
 
+def _setup(args: argparse.Namespace) -> int:
+    from rich.console import Console
+
+    from .setup import Setup
+
+    return asyncio.run(Setup(Console(highlight=False), check_only=args.check).run())
+
+
+def _ollama_answers() -> bool:
+    import httpx
+
+    from ..core.config import load_config
+    from ..core.llm import OllamaBackend, OllamaError
+
+    try:
+        asyncio.run(OllamaBackend(load_config().ollama_host).version())
+        return True
+    except (httpx.HTTPError, OllamaError):
+        return False
+
+
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -165,6 +187,8 @@ def _serve(args: argparse.Namespace) -> int:
     app = create_app()
     url = f"http://{'[::1]' if args.host == '::1' else args.host}:{args.port}/?token={app.state.token}"
     print(f"smolcoder web UI → {url}\n(this link signs your browser in; Ctrl+C to stop)")
+    if not _ollama_answers():
+        print("Ollama isn't running. Start it, or run `smolcoder setup` to check this machine and install it.")
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
@@ -297,6 +321,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     s.set_defaults(func=_serve)
+
+    st = sub.add_parser("setup", help="check this machine and install Ollama and a model (asks first)")
+    st.add_argument("--check", action="store_true", help="only report what's missing; change nothing")
+    st.set_defaults(func=_setup)
 
     e = sub.add_parser("eval", help="score models on the eval tasks (uses the GPU for a while)")
     e.add_argument("--tasks", default="evals/tasks", metavar="DIR", help="tasks folder (default: evals/tasks)")

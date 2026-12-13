@@ -22,6 +22,7 @@ LOADS: list[tuple[str, int]] = []  # every (re)load: a new model, or the same on
 CLASSIFY: dict = {"category": "debug"}  # reply to structured-output (format=...) requests, e.g. the router
 CAPABILITIES = {"qwen3.5:9b": ["completion", "tools", "thinking", "vision"],
                 "gemma4:12b-it-qat": ["completion", "tools", "thinking", "vision", "audio"],
+                "qwen3.5:4b": ["completion", "tools", "thinking", "vision"],
                 "nothink:1b": ["completion"]}
 
 
