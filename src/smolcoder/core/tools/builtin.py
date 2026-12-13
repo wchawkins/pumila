@@ -388,12 +388,33 @@ RUN_COMMAND = Tool(
         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
     }, "required": ["command"]},
     risk="exec", run=_run_command, summary=lambda a: f"Run: {a.get('command')}",
-    preview=lambda a, ctx: _command_preview(a),
+    preview=lambda a, ctx: _command_preview(a, ctx),
 )
 
+_LEADING_CD = re.compile(r"""\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;|$)""")
 
-async def _command_preview(args: dict[str, Any]) -> str:
+
+async def _command_preview(args: dict[str, Any], ctx: ToolContext) -> str:
+    _check_leading_cd(args.get("command", ""), ctx.workspace.root)
     return f"$ {args.get('command')}"
+
+
+def _check_leading_cd(command: str, root: Path) -> None:
+    """Small models prefix commands with `cd <the project path>` and sometimes get the path wrong,
+    then misread the errors that follow. Commands already start in the root: refuse a leading
+    cd to an absolute path that is missing or outside the project, before anyone is asked."""
+    m = _LEADING_CD.match(command)
+    if not m:
+        return
+    target = Path(m.group(1).strip("'\"")).expanduser()
+    if not target.is_absolute():
+        return
+    resolved = target.resolve(strict=False)
+    if resolved.is_dir() and (resolved == root or resolved.is_relative_to(root)):
+        return
+    where = "doesn't exist" if not resolved.exists() else "is outside the project"
+    raise ToolFailure(f"Not run: {target} {where}. Commands already run in the project root ({root}), "
+                      "so leave out the cd, or use a path relative to the root.")
 
 
 BUILTIN_TOOLS = [READ_FILE, LIST_DIR, SEARCH, REPO_MAP, EDIT_FILE, WRITE_FILE, RUN_COMMAND]
