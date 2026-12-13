@@ -87,6 +87,9 @@ def run(cmd: list[str], env: dict, cwd: Path) -> subprocess.CompletedProcess:
 
 
 def main() -> None:
+    # The output includes smolcoder's ✓ marks; a Windows console may default to a legacy code page.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     dist = Path(sys.argv[1] if len(sys.argv) > 1 else "dist").resolve()
     wheel = check_contents(dist)
     version = wheel.name.split("-")[1]
