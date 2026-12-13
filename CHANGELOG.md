@@ -4,6 +4,8 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - `smolcoder acp`: the agent in editors that speak the Agent Client Protocol (Zed, JetBrains IDEs, and VS Code with the community ACP Client extension). Replies, tool calls and approval diffs show in the editor; approvals, model and thinking are editor menus; `/undo`, `/clear`, `/compact`, `/context` and `/jobs` work as in the terminal. Commands still run in smolcoder's sandbox, and files are read from disk.
@@ -100,5 +102,6 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/smolcoder/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wchawkins/smolcoder/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wchawkins/smolcoder/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wchawkins/smolcoder/releases/tag/v0.1.0

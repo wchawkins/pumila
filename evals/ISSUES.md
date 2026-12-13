@@ -49,6 +49,8 @@ Up: `add-version-flag`, `regex-phone`, `ledger-delete-endpoint` (each 2/3 → 3/
 
 **Still open:** E1 (deferred), E3, E4, E7, H2. E8 and E9 are M.
 
+**Check before 0.2.0** (2026-12-13, `evals/results/pre020-qwen`): tiers 1–2 on `main` after Windows support and the editor adapter, qwen3.5:9b, seeds 1–3: tier 1 21/21, tier 2 26/30, 47/51 in all, the same as cycle 1. Spread between seeds: 1. Only `implement-slugify` (+1) and `add-version-flag` (−1) moved; `traceback-keyerror` still fails 0/3 (E1). An earlier tiers 1–2 check (`xplat-qwen`, 44/51) didn't hold up.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
