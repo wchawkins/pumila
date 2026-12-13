@@ -3,6 +3,7 @@
 CI's package job runs this on Ubuntu and Windows (and macOS on main). It also runs locally:
 
     python -m build && python tests/package_smoke.py dist
+    python tests/package_smoke.py --pypi [VERSION]      # install the published package instead (default: latest)
 
 It checks what the wheel and the source archive contain, starts the fake Ollama, then installs the
 wheel with the real install.sh (or install.ps1 on Windows) into temporary uv tool folders, and runs the
@@ -13,6 +14,7 @@ Not a pytest test: it builds nothing itself and takes about a minute.
 """
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -86,23 +88,37 @@ def run(cmd: list[str], env: dict, cwd: Path) -> subprocess.CompletedProcess:
     return r
 
 
+def latest_on_pypi() -> str:
+    with urllib.request.urlopen("https://pypi.org/pypi/smolcoder/json", timeout=30) as r:  # noqa: S310
+        return json.load(r)["info"]["version"]
+
+
 def main() -> None:
     # The output includes smolcoder's ✓ marks; a Windows console may default to a legacy code page.
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-    dist = Path(sys.argv[1] if len(sys.argv) > 1 else "dist").resolve()
-    wheel = check_contents(dist)
-    version = wheel.name.split("-")[1]
+    args = sys.argv[1:]
+    if args[:1] == ["--pypi"]:
+        # What a user gets: the installer's default (latest) or a given version, from PyPI.
+        version = args[1] if len(args) > 1 else latest_on_pypi()
+        package = None if len(args) == 1 else f"smolcoder=={version}"
+        print(f"installing smolcoder {version} from PyPI")
+    else:
+        wheel = check_contents(Path(args[0] if args else "dist").resolve())
+        version = wheel.name.split("-")[1]
+        package = str(wheel)
     port = free_port()
     ollama = start_fake_ollama(port)
     try:
         with tempfile.TemporaryDirectory() as tmp_name:
             tmp = Path(tmp_name)
-            env = {**os.environ,
-                   "SMOLCODER_PACKAGE": str(wheel), "SMOLCODER_NO_MODIFY_PATH": "1",
+            env = {**os.environ, "SMOLCODER_NO_MODIFY_PATH": "1",
                    "UV_TOOL_DIR": str(tmp / "tools"), "UV_TOOL_BIN_DIR": str(tmp / "bin"),
                    "OLLAMA_HOST": f"127.0.0.1:{port}",
                    "SMOLCODER_CONFIG": str(tmp / "config.toml"), "SMOLCODER_DATA_DIR": str(tmp / "data")}
+            env.pop("SMOLCODER_PACKAGE", None)
+            if package:
+                env["SMOLCODER_PACKAGE"] = package
             if WINDOWS:
                 # The way users run it: the script's text piped into Invoke-Expression (irm ... | iex).
                 installer = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",

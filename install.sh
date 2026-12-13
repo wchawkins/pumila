@@ -52,47 +52,53 @@ find_uv() {
     return 1
 }
 
-UV="$(find_uv || true)"
-if [ -z "$UV" ]; then
-    say "smolcoder installs with uv, Astral's Python package manager (https://docs.astral.sh/uv)."
-    say "uv isn't installed. Astral's official installer is:"
-    say "    curl -LsSf $UV_INSTALLER | sh"
-    if ! ask "Run it now?" n; then
-        say "Nothing was changed. Install uv yourself and run this again, or use pipx: pipx install smolcoder"
-        exit 1
-    fi
-    curl -LsSf "$UV_INSTALLER" | sh
+# Everything runs from main, called on the last line: if the download is cut short, a partial
+# script defines functions and does nothing.
+main() {
     UV="$(find_uv || true)"
     if [ -z "$UV" ]; then
-        say "uv was installed, but this script can't find it. Open a new terminal and run this again."
-        exit 1
-    fi
-fi
-
-say "Installing smolcoder with $UV"
-"$UV" tool install --upgrade "$PACKAGE"
-
-BIN_DIR="$("$UV" tool dir --bin)"
-SMOLCODER="$BIN_DIR/smolcoder"
-case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *)
-        if [ "${SMOLCODER_NO_MODIFY_PATH:-}" = 1 ]; then
-            say "Add $BIN_DIR to your PATH to run smolcoder by name."
-        else
-            "$UV" tool update-shell
-            say "Open a new terminal (or add $BIN_DIR to PATH) to run smolcoder by name."
+        say "smolcoder installs with uv, Astral's Python package manager (https://docs.astral.sh/uv)."
+        say "uv isn't installed. Astral's official installer is:"
+        say "    curl -LsSf $UV_INSTALLER | sh"
+        if ! ask "Run it now?" n; then
+            say "Nothing was changed. Install uv yourself and run this again, or use pipx: pipx install smolcoder"
+            exit 1
         fi
-        ;;
-esac
-
-"$SMOLCODER" --version
-if ask "Run smolcoder setup now (checks for Ollama and a model, and asks before each change)?" y; then
-    if (: </dev/tty) 2>/dev/null; then
-        "$SMOLCODER" setup </dev/tty
-    else
-        "$SMOLCODER" setup --check || true
+        curl -LsSf "$UV_INSTALLER" | sh
+        UV="$(find_uv || true)"
+        if [ -z "$UV" ]; then
+            say "uv was installed, but this script can't find it. Open a new terminal and run this again."
+            exit 1
+        fi
     fi
-else
-    say "Next: run smolcoder setup"
-fi
+
+    say "Installing smolcoder with $UV"
+    "$UV" tool install --upgrade "$PACKAGE"
+
+    BIN_DIR="$("$UV" tool dir --bin)"
+    SMOLCODER="$BIN_DIR/smolcoder"
+    case ":$PATH:" in
+        *":$BIN_DIR:"*) ;;
+        *)
+            if [ "${SMOLCODER_NO_MODIFY_PATH:-}" = 1 ]; then
+                say "Add $BIN_DIR to your PATH to run smolcoder by name."
+            else
+                "$UV" tool update-shell
+                say "Open a new terminal (or add $BIN_DIR to PATH) to run smolcoder by name."
+            fi
+            ;;
+    esac
+
+    "$SMOLCODER" --version
+    if ask "Run smolcoder setup now (checks for Ollama and a model, and asks before each change)?" y; then
+        if (: </dev/tty) 2>/dev/null; then
+            "$SMOLCODER" setup </dev/tty
+        else
+            "$SMOLCODER" setup --check || true
+        fi
+    else
+        say "Next: run smolcoder setup"
+    fi
+}
+
+main "$@"

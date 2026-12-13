@@ -14,3 +14,8 @@ updates:
     groups:
       python:
         patterns: ["*"]
+  # The release workflow's pinned build tool.
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: weekly

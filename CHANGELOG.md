@@ -4,6 +4,15 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.sh` runs nothing if its download is cut short: everything is in a function called on the last line.
+
+### Changed
+
+- Releases build the package in a job of its own, with only a pinned, hash-checked build tool installed; tests and package checks run in separate jobs.
+- A new workflow installs each release from PyPI with the installers on Ubuntu, Windows and macOS. It also runs by hand, and on pull requests that change an installer.
+
 ## [0.1.0] - 2026-12-13
 
 The first public release.
