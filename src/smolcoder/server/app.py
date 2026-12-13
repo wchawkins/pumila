@@ -203,7 +203,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
             try:
                 # Only this chat's model may be in memory (covers chats opened
                 # without the model picker, and models loaded by other clients).
-                await models.ensure_only(conv["model"])
+                await models.ensure_only(conv["model"], conv["num_ctx"])
                 for attempt in range(2):
                     retry = False
                     async for chunk in backend.chat_stream(conv["model"], history, options, think):

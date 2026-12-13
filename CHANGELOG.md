@@ -4,6 +4,14 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- A model another app had already loaded (Zed's own agent loads qwen3.5:9b at 262K) kept that app's context length: Ollama's MLX runner doesn't reload a model asked for at another `num_ctx`. smolcoder now checks before loading a model and before each request, and loads it again at its own context.
+
+### Changed
+
+- Releases now check the PyPI install on Ubuntu, Windows and macOS themselves, once PyPI's index lists the new version. Before, that check never started on its own.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

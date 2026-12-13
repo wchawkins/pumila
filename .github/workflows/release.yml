@@ -125,3 +125,13 @@ jobs:
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
           gh release create "$TAG" --verify-tag --title "smolcoder ${TAG#v}" --notes-file notes.md \
             dist/* install.sh install.ps1
+
+  # Installs the published version from PyPI on every OS, with the installers, as users do.
+  verify:
+    name: Verify
+    needs: publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      version: ${{ github.ref_name }}

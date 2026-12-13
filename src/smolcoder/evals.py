@@ -516,7 +516,9 @@ async def _run_models(tasks: list[EvalTask], opts: EvalOptions, backend: OllamaB
                 continue
             say(f"Loading {model}…")
             loaded = await models.activate(model, opts.num_ctx)
-            say(f"Loaded {model} in {loaded.get('load_seconds', '?')} s.")
+            was = loaded.get("reloaded_from_ctx")
+            say(f"Loaded {model} in {loaded.get('load_seconds', '?')} s"
+                + (f" (it was loaded at {was} tokens of context by something else)." if was else "."))
         except OllamaError as e:
             say(f"Skipping {model}: {e.message}")
             continue
