@@ -77,7 +77,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `ensure_only()` runs before every generation.
   - Unloading uses `/api/generate` with `keep_alive: 0`, then waits for `/api/ps` to clear.
   - Preload with the same `num_ctx` the request will use, or Ollama reloads the model.
-  - A model already loaded at another context (`/api/ps` `context_length`; another app may have it at 262K) is unloaded and loaded again: Ollama's MLX runner doesn't reload it for a different `num_ctx`, and a plain load returns instantly at the old context.
+  - A model already loaded at another context (`/api/ps` `context_length`; another app may have it at 262K) is unloaded and loaded again, by `activate()` and by `ensure_only(model, num_ctx)`: Ollama's MLX runner doesn't reload it for a different `num_ctx`, and a plain load returns instantly at the old context. Pass the request's `num_ctx` to `ensure_only()`.
 - `core/store.py` is SQLite in `platformdirs.user_data_dir("smolcoder")`, or `SMOLCODER_DATA_DIR`.
   - It opens a new connection per call and uses `ON DELETE CASCADE`.
   - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.

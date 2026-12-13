@@ -211,7 +211,7 @@ class Agent:
         if not middle:
             return None
         before = message_tokens(self.messages)
-        await self.models.ensure_only(self.model)
+        await self.models.ensure_only(self.model, self.config.num_ctx)
         summary = await self._summarise(middle, focus)
         if summary is None:
             raise CompactError(f"{self.model} couldn't summarise the conversation; nothing was changed.")
@@ -254,7 +254,7 @@ class Agent:
                     self.model = decision.model
                     yield Route(decision.model, decision.reason)
                 info = await self.model_info()
-                await self.models.ensure_only(self.model)
+                await self.models.ensure_only(self.model, self.config.num_ctx)
             except OllamaError as e:
                 hint = f" Install it with: ollama pull {self.model}" if e.status == 404 else ""
                 yield Error(f"{e.message}.{hint}")

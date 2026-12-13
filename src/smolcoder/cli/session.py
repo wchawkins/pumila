@@ -386,7 +386,7 @@ class Session:
         model_note = "the first paragraph is the model's"
         try:
             with c.status(f"Writing a short overview with {escape(self.agent.model)}…"):
-                await self.models.ensure_only(self.agent.model)
+                await self.models.ensure_only(self.agent.model, self.agent.config.num_ctx)
                 overview = await self._ask_model(project_init.overview_request(facts))
         except (OllamaError, httpx.HTTPError) as e:
             c.print(f"[yellow]› Couldn't reach the model ({escape(str(e))}), so there's no overview.[/]")

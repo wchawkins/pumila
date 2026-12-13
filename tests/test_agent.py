@@ -161,6 +161,16 @@ async def test_other_models_unloaded_before_run(mock_ollama_host, mock, proj):
     assert list(mock.LOADED) == ["qwen3.5:9b"]
 
 
+async def test_run_reloads_a_model_another_app_left_at_its_context(mock_ollama_host, mock, proj):
+    # Our model expired while idle, then Zed's agent loaded it at 262K; the MLX runner would keep that.
+    mock.STICKY_CONTEXT = True
+    mock.LOADED["qwen3.5:9b"] = {"context_length": 262144}
+    mock.SCRIPT[:] = [say("hi")]
+    await collect(make_agent(mock_ollama_host, proj, num_ctx=16384), "t")
+    assert mock.LOADED["qwen3.5:9b"]["context_length"] == 16384
+    assert mock.LOADS == [("qwen3.5:9b", 16384)]
+
+
 async def test_stop_mid_run_keeps_history_well_formed(mock_ollama_host, mock, proj):
     mock.SCRIPT[:] = [tc("run_command", command="echo hi"), say("next")]
 
