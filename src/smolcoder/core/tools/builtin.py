@@ -377,6 +377,9 @@ async def _run_command(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
     out = truncate_middle(res.output.strip(), max_chars=6000, max_lines=120) or "(no output)"
     if res.timed_out:
         return ToolOutput(False, f"Timed out after {timeout:.0f}s and was stopped.\n{out}")
+    if res.left_running:
+        out += ("\n[It left processes running in the background; they were stopped. Commands must finish:"
+                " servers and watchers can't keep running.]")
     return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code}\n{out}")
 
 
