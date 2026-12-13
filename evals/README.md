@@ -15,7 +15,7 @@ smolcoder eval --report evals/results/<run>/results.jsonl
 smolcoder eval --report evals/results/<after>/results.jsonl --compare evals/results/<before>/results.jsonl
 ```
 
-- **Runtime:** on a 16 GB M4 Mac Mini, tiers 1–2 take about 15 minutes per trial with `qwen3.5:9b` and 30 with `gemma4:12b-it-qat`. Tiers 3–5 take from 15 minutes to over an hour, depending on how many tasks run to their time limit. The GPU is busy the whole time.
+- **Runtime:** on a 16 GB M4 Mac Mini, tiers 1–2 take about 13 minutes per trial with `qwen3.5:9b` and 25 with `gemma4:12b-it-qat`. Tiers 3–5 take from 15 minutes to over an hour, depending on how many tasks run to their time limit. The GPU is busy the whole time.
 - **Ollama:** don't use it for anything else during a run. Each model is loaded once and reused for all its tasks, and another app loading a model would evict it.
 - **Settings:** every model gets the same ones. Mode is `full-auto`, `num_ctx` is 16384, thinking is off (`--think` turns it on) and temperature is 0.2.
 - **Trials:** each trial uses a fixed seed (`--seed`, plus the trial number), so a rerun with the same prompts is comparable. `--trials 2` runs every task twice with different seeds. Use it before trusting a small gap.

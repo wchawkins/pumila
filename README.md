@@ -87,37 +87,19 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which smolcoder` prints (`where smolcoder` on Windows).
 
-**Zed:** in `settings.json` (Agent settings → External Agents → Add Custom Agent):
+Add smolcoder as a custom agent. The entry is the same in each editor; only the file and the key it goes under differ:
 
 ```json
-{
-  "agent_servers": {
-    "smolcoder": { "type": "custom", "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
-  }
-}
+"smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
 ```
 
-**JetBrains IDEs** (AI Assistant): in the AI Chat menu choose "Add Custom Agent", which opens `~/.jetbrains/acp.json`:
+| Editor | Where | Put the entry under |
+|---|---|---|
+| **Zed** | `settings.json` (Agent settings → External Agents → Add Custom Agent) | `agent_servers`, and add `"type": "custom"` to it |
+| **JetBrains IDEs** (AI Assistant) | `~/.jetbrains/acp.json` (AI Chat menu → Add Custom Agent) | `agent_servers` |
+| **VS Code** | your user `settings.json`, with the community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension installed; then pick smolcoder under Agents in its panel | `acp.agents` |
 
-```json
-{
-  "agent_servers": {
-    "smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
-  }
-}
-```
-
-**VS Code** has no built-in support yet. The community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension works; add smolcoder in your user `settings.json`, then pick it under Agents in the ACP panel:
-
-```json
-{
-  "acp.agents": {
-    "smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
-  }
-}
-```
-
-The extension isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A smolcoder extension for VS Code is planned.
+VS Code has no built-in support yet. ACP Client isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A smolcoder extension for VS Code is planned.
 
 For now:
 - Commands run in smolcoder's own sandbox, not in the editor's terminal.
@@ -191,10 +173,10 @@ Results on a Mac Mini M4 with 16 GB, thinking off, 16K context (December 2026):
 | 4 | A project too big to read whole, or a web app from scratch | 2/3 | 1/3 |
 | 5 | Long tasks with many requirements | 0/2 | 1/2 |
 
-qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything. The median task took 41 s with qwen and 103 s with gemma.
+qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything.
 
 - **Tiers 1–2 are where smolcoder should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
-- **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers and over twice as fast. gemma4 runs out of time first: five of its eight failures are timeouts.
+- **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers, and it generates over twice as fast (about 32 tokens/s against 13). gemma4 runs out of time first: five of its eight failures are timeouts.
 - **Tiers 4–5 mark the ceiling** of a small local model; they aren't tuned for.
 
 ## Roadmap
