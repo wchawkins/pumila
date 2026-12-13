@@ -1,0 +1,6 @@
+# Shell scripts run under sh/bash, which fails on CRLF line endings (Git for Windows checks out CRLF by default).
+*.sh text eol=lf
+
+# Eval tasks and projects are checked out byte for byte, so every OS runs the same tasks.
+evals/tasks/** -text
+evals/projects/** -text

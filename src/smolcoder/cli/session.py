@@ -30,7 +30,7 @@ from ..core.models import ModelManager
 from ..core.text import estimate_tokens
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
-from ..core.tools.sandbox import SandboxError
+from ..core.tools.sandbox import SandboxError, too_broad
 from .render import AutoDeny, Renderer, StopRun, TerminalApprover, _elapsed, working_label
 
 # name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
@@ -97,7 +97,7 @@ EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denie
 
 def check_workspace(root: Path) -> str | None:
     """Refuse workspaces that are far too broad to hand to an agent."""
-    if root == Path("/") or root == Path.home().resolve():
+    if too_broad(root):
         return (f"Refusing to use {root} as the workspace: it's too broad. "
                 "cd into a project folder, or pass -C <project>.")
     return None

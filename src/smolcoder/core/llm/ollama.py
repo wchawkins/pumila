@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -30,8 +31,24 @@ class OllamaError(Exception):
 
 
 def _normalise_host(host: str | None) -> str:
-    host = (host or os.environ.get("OLLAMA_HOST") or DEFAULT_HOST).rstrip("/")
-    return host if host.startswith("http") else "http://" + host
+    """The URL to reach Ollama at, read the way Ollama reads OLLAMA_HOST: without a scheme the port
+    defaults to 11434 ("0.0.0.0" means 0.0.0.0:11434). A listen-on-everything address (0.0.0.0, ::) or
+    no host at all means this machine: Windows can't connect to 0.0.0.0."""
+    host = (host or os.environ.get("OLLAMA_HOST") or DEFAULT_HOST).strip().rstrip("/")
+    has_scheme = "://" in host
+    url = urlsplit(host if has_scheme else "http://" + host)
+    name = url.hostname or "127.0.0.1"
+    if name in ("0.0.0.0", "::"):  # noqa: S104 - recognising it, not binding to it
+        name = "127.0.0.1"
+    if ":" in name:
+        name = f"[{name}]"
+    try:
+        port = url.port
+    except ValueError:
+        port = None
+    if port is None and not has_scheme:
+        port = 11434
+    return urlunsplit((url.scheme, name + (f":{port}" if port else ""), url.path, "", ""))
 
 
 def _error_message(body: str, status: int) -> str:

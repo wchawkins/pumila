@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -57,7 +58,7 @@ from .core.tools import Workspace, default_registry
 CHECK_TIMEOUT = 120.0
 # The user's git config may sign commits or run hooks; the fixture repos need neither.
 GIT = ["git", "-c", "user.name=smolcoder-eval", "-c", "user.email=eval@localhost",
-       "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main"]
+       "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}", "-c", "init.defaultBranch=main"]
 GIT_EXCLUDE = "__pycache__/\n*.pyc\n.pytest_cache/\n"
 
 
@@ -101,7 +102,7 @@ def load_task(d: Path) -> EvalTask:
         if not (d / name).is_file():
             raise TaskError(f"{d.name}: missing {name}")
     try:
-        meta = tomllib.loads((d / "meta.toml").read_text())
+        meta = tomllib.loads((d / "meta.toml").read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise TaskError(f"{d.name}: meta.toml: {e}") from e
     base = None
@@ -124,7 +125,7 @@ def load_task(d: Path) -> EvalTask:
     category = meta.get("category")
     if category not in CATEGORIES:
         raise TaskError(f"{d.name}: category must be one of {', '.join(CATEGORIES)}")
-    prompt = (d / "task.md").read_text().strip()
+    prompt = (d / "task.md").read_text(encoding="utf-8").strip()
     if not prompt:
         raise TaskError(f"{d.name}: task.md is empty")
     return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)),
@@ -238,7 +239,7 @@ def _write_atomic(path: Path, text: str) -> None:
 
 def _git(work: Path, *args: str) -> str:
     return subprocess.run([*GIT, *args], cwd=work, check=True, capture_output=True, text=True,  # noqa: S603
-                          stdin=subprocess.DEVNULL).stdout
+                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL).stdout
 
 
 def prepare_workdir(task: EvalTask, work: Path) -> None:
@@ -251,7 +252,7 @@ def prepare_workdir(task: EvalTask, work: Path) -> None:
             shutil.copytree(src, work, dirs_exist_ok=True, ignore=skip)
     _git(work, "init", "-q")
     (work / ".git" / "info").mkdir(parents=True, exist_ok=True)
-    (work / ".git" / "info" / "exclude").write_text(GIT_EXCLUDE)
+    (work / ".git" / "info" / "exclude").write_text(GIT_EXCLUDE, encoding="utf-8")
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "--allow-empty", "-m", "start")
 
@@ -286,7 +287,8 @@ def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -
     try:
         # check.sh comes from the eval suite itself, never from the model.
         p = subprocess.run(["/bin/sh", str(task.dir / "check.sh")], cwd=work, env=env, capture_output=True,  # noqa: S603
-                           text=True, timeout=CHECK_TIMEOUT, stdin=subprocess.DEVNULL)
+                           text=True, encoding="utf-8", errors="replace", timeout=CHECK_TIMEOUT,
+                           stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return False, f"check.sh timed out after {CHECK_TIMEOUT:.0f}s"
     out = (p.stdout + p.stderr).strip()
@@ -411,7 +413,8 @@ def _commit(folder: Path) -> str:
     """The git commit a folder is checked out at, with "+changes" if it has uncommitted ones; or ""."""
     def git(*args: str) -> str:
         try:
-            return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True,  # noqa: S603
+            return subprocess.run(["git", "-C", str(folder), *args],  # noqa: S603
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=10, stdin=subprocess.DEVNULL).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return ""
@@ -448,7 +451,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
               "lib": str(lib) if lib else ""}
-    (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n")
+    (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
     work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
     results: list[EvalResult] = []
     for model in opts.models:
@@ -473,19 +476,33 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
                 _write_atomic(results_file, "".join(json.dumps(asdict(r)) + "\n" for r in results))
                 on_result(res)
                 if res.passed:
-                    shutil.rmtree(work_root / f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}",
-                                  ignore_errors=True)
+                    _remove_tree(work_root / f"{task.id}--{model.replace(':', '_').replace('/', '_')}--{trial}")
     if any(not r.passed for r in results):
         say(f"Working copies of failed runs are in {work_root}")
     else:
-        shutil.rmtree(work_root, ignore_errors=True)
+        _remove_tree(work_root)
     return results
+
+
+def _remove_tree(path: Path) -> None:
+    """Delete a working copy, best effort. Git makes its object files read-only, which stops a plain
+    rmtree on Windows: make each one writable and retry."""
+    def retry(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=retry)
+        else:
+            shutil.rmtree(path, onerror=retry)
+    except OSError:
+        pass
 
 
 def load_results(path: Path) -> list[EvalResult]:
     names = {f.name for f in fields(EvalResult)}
     try:   # results from before seeds were recorded: the seed was options.seed + trial
-        base_seed = json.loads((path.parent / "run.json").read_text())["options"]["seed"]
+        base_seed = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))["options"]["seed"]
     except (OSError, ValueError, KeyError, TypeError):
         base_seed = None
     out = []

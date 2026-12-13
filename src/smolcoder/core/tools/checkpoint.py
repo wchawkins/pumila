@@ -22,6 +22,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REF_PREFIX = "refs/smolcoder/checkpoints/"
+# Snapshots and restores must be byte-exact: with autocrlf (Git for Windows' default) git would convert
+# line endings on the way in or out, and safecrlf could refuse the snapshot outright.
+_GIT_CONFIG = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
 _GIT_ID = {"GIT_AUTHOR_NAME": "smolcoder", "GIT_AUTHOR_EMAIL": "smolcoder@localhost",
            "GIT_COMMITTER_NAME": "smolcoder", "GIT_COMMITTER_EMAIL": "smolcoder@localhost"}
 
@@ -49,7 +52,7 @@ class Checkpointer:
     def _git(self, *args: str, env: dict[str, str] | None = None, input: bytes | None = None) -> bytes:  # noqa: A002
         try:
             return subprocess.run(  # noqa: S603 - fixed argv, no shell
-                ["git", *args], cwd=self.root, input=input, capture_output=True, check=True, timeout=120,
+                ["git", *_GIT_CONFIG, *args], cwd=self.root, input=input, capture_output=True, check=True, timeout=120,
                 env={**os.environ, **_GIT_ID, **(env or {})},
             ).stdout
         except subprocess.CalledProcessError as e:
@@ -103,20 +106,30 @@ class Checkpointer:
         cp = self._stack.pop()
         if self._active is cp:
             self._active = None
-        if cp.git_commit:
-            return self._undo_git(cp)
-        changed = []
+        try:
+            if cp.git_commit:
+                return self._undo_git(cp)
+            return self._undo_journal(cp)
+        except _PartlyRestored as e:
+            self._stack.append(cp)            # undoing again, once the files are free, finishes the job
+            raise CheckpointError(str(e)) from None
+
+    def _undo_journal(self, cp: _Checkpoint) -> list[str]:
+        changed, failed = [], []
         for rel, data in cp.journal.items():
             p = self.root / rel
-            if data is None:
-                if p.exists():
-                    p.unlink()
+            try:
+                if data is None:
+                    if p.exists():
+                        p.unlink()
+                        changed.append(rel)
+                else:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(data)
                     changed.append(rel)
-            else:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(data)
-                changed.append(rel)
-        return sorted(changed)
+            except OSError:
+                failed.append(rel)
+        return _report(changed, failed)
 
     def _undo_git(self, cp: _Checkpoint) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,15 +140,46 @@ class Checkpointer:
         added, restore = [], []
         for status, path in zip(parts[0::2], parts[1::2], strict=False):
             (added if status == "A" else restore).append(path)
+        changed, failed = [], []
         for rel in added:                     # created after the checkpoint
             p = self.root / rel
-            if p.is_file() or p.is_symlink():
-                p.unlink()
+            try:
+                if p.is_file() or p.is_symlink():
+                    p.unlink()
+                changed.append(rel)
+            except OSError:                   # e.g. held open by a running program, on Windows
+                failed.append(rel)
         if restore:                           # modified or deleted after the checkpoint
             with tempfile.TemporaryDirectory() as tmp:
                 env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
                 self._git("read-tree", cp.git_commit, env=env)
-                self._git("checkout-index", "-f", "-z", "--stdin", env=env,
-                          input="\0".join(restore).encode(errors="surrogateescape"))
+                try:
+                    self._checkout(restore, env)
+                    changed += restore
+                except CheckpointError:       # find which files, and restore the rest
+                    for rel in restore:
+                        try:
+                            self._checkout([rel], env)
+                            changed.append(rel)
+                        except CheckpointError:
+                            failed.append(rel)
+        result = _report(changed, failed)
         self._git("update-ref", "-d", REF_PREFIX + cp.id)
-        return sorted(added + restore)
+        return result
+
+    def _checkout(self, paths: list[str], env: dict[str, str]) -> None:
+        self._git("checkout-index", "-f", "-z", "--stdin", env=env,
+                  input="\0".join(paths).encode(errors="surrogateescape"))
+
+
+class _PartlyRestored(Exception):
+    pass
+
+
+def _report(changed: list[str], failed: list[str]) -> list[str]:
+    """The restored paths, or an error naming the files that couldn't be restored."""
+    if failed:
+        done = f"Restored {len(changed)} file(s), but couldn't" if changed else "Couldn't"
+        raise _PartlyRestored(f"{done} restore {', '.join(sorted(failed))}: another program may have it open "
+                              "(a running server or an editor). Close it, then undo again.")
+    return sorted(changed)

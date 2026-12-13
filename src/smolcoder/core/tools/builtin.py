@@ -16,7 +16,7 @@ from typing import Any
 
 from ..text import truncate_middle
 from .base import Tool, ToolContext, ToolOutput, ToolRegistry
-from .edit import EditError, apply_edit, unified_diff
+from .edit import EditError, apply_edit, restore_endings, to_lf, unified_diff
 from .sandbox import SandboxError, Workspace
 
 READ_MAX_LINES = 250
@@ -51,7 +51,10 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
     if (ws.root / ".git").exists() and shutil.which("git"):
         try:
             out = subprocess.run(  # noqa: S603 - fixed argv, no shell
-                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", str(sub)],
+                # A relative pathspec: an absolute one must match git's own spelling of the root
+                # (Windows short names like RUNNER~1 don't), or git fails and .gitignore is ignored.
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                 sub.relative_to(ws.root).as_posix() or "."],
                 cwd=ws.root, capture_output=True, timeout=20, check=True,
             ).stdout.decode(errors="replace")
             files = [ws.root / p for p in out.split("\0") if p]
@@ -299,26 +302,36 @@ REPO_MAP = Tool(
 
 # ---------------------------------------------------------------- edit_file / write_file
 
-async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str, str, str]:
+def _write_text(path: Path, text: str) -> None:
+    """Write exactly these characters: no newline translation (on Windows, text mode turns \n into \r\n)."""
+    with path.open("w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+async def _plan_edit(args: dict[str, Any], ctx: ToolContext) -> tuple[Path, str, str, str, bool]:
+    """The edit on LF text, plus whether to write it back with CRLF endings (see edit.to_lf)."""
     path = ctx.workspace.resolve(args["path"], for_write=True)
     if not path.is_file():
         raise ToolFailure(f"{args['path']} does not exist. Use write_file to create a new file.")
-    before = _read_text(path)
+    before, crlf = to_lf(_read_text(path))
+    old, new = args["old_text"], args["new_text"]
+    if crlf:
+        old, new = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")
     try:
-        res = apply_edit(before, args["old_text"], args["new_text"], bool(args.get("replace_all")))
+        res = apply_edit(before, old, new, bool(args.get("replace_all")))
     except EditError as e:
         raise ToolFailure(str(e)) from e
-    return path, before, res.new_text, res.note
+    return path, before, res.new_text, res.note, crlf
 
 
 async def _edit_preview(args: dict[str, Any], ctx: ToolContext) -> str:
-    path, before, after, _ = await _plan_edit(args, ctx)
+    path, before, after, _, _ = await _plan_edit(args, ctx)
     return unified_diff(ctx.workspace.rel(path), before, after)
 
 
 async def _edit_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
-    path, before, after, note = await _plan_edit(args, ctx)
-    path.write_text(after, encoding="utf-8")
+    path, before, after, note, crlf = await _plan_edit(args, ctx)
+    _write_text(path, restore_endings(after, crlf))
     rel = ctx.workspace.rel(path)
     diff = truncate_middle(unified_diff(rel, before, after, context=1), max_chars=2500, max_lines=60)
     note = f" (matched loosely: {note}; check the diff)" if note else ""
@@ -352,7 +365,9 @@ async def _write_file(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
     existed = path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
     content = args["content"]
-    path.write_text(content, encoding="utf-8")
+    # Replacing a CRLF file keeps it CRLF; new files get what the model wrote (LF).
+    crlf = existed and path.is_file() and to_lf(_read_text(path))[1]
+    _write_text(path, restore_endings(content, crlf))
     rel = ctx.workspace.rel(path)
     verb = "Overwrote" if existed else "Created"
     return ToolOutput(True, f"{verb} {rel} ({len(content.splitlines())} lines).", changed_files=[rel])

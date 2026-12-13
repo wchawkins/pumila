@@ -158,7 +158,28 @@ def _closest_hint(original: str, old: str, context: int = 2) -> str:
             "Copy old_text exactly from the file (without the line numbers).")
 
 
+def to_lf(text: str) -> tuple[str, bool]:
+    """The text with CRLF line endings as LF, and whether it was CRLF throughout.
+
+    Edits are matched and diffed on LF text (models write LF), then written back with
+    the file's own line endings (`restore_endings`), so a CRLF file stays CRLF. A file
+    that mixes both is left as it is.
+    """
+    crlf = text.count("\r\n")
+    if crlf and crlf == text.count("\n"):
+        return text.replace("\r\n", "\n"), True
+    return text, False
+
+
+def restore_endings(text: str, crlf: bool) -> str:
+    """LF text back in the file's line endings (see `to_lf`)."""
+    if not crlf:
+        return text
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
 def unified_diff(path: str, before: str, after: str, context: int = 3) -> str:
+    before, after = before.replace("\r\n", "\n"), after.replace("\r\n", "\n")   # a stray \r garbles terminals
     return "".join(difflib.unified_diff(
         before.splitlines(keepends=True), after.splitlines(keepends=True),
         fromfile=f"a/{path}", tofile=f"b/{path}", n=context,
