@@ -184,6 +184,22 @@ async def test_relative_paths_and_a_replaced_results_file(mock_ollama_host, mock
         await evals.run_suite(tasks, opts, out, LIB, lambda s: None, lambda r: None)
 
 
+async def test_a_server_started_in_an_eval_run_is_stopped(mock_ollama_host, mock, tmp_path, monkeypatch):
+    task = make_task(tmp_path / "tasks")
+    started = []
+    real = evals.Workspace.start_background
+
+    async def spy(self, command, wait=5.0):
+        job, res = await real(self, command, wait)
+        started.append(job)
+        return job, res
+    monkeypatch.setattr(evals.Workspace, "start_background", spy)
+    mock.SCRIPT[:] = [tc("run_command", command="echo http://127.0.0.1:1; sleep 30", background=True),
+                      say("Started it.")]
+    await run(mock_ollama_host, task, tmp_path)
+    assert started and started[0] is not None and not started[0].running
+
+
 def test_tiers_order_and_filter(tmp_path):
     make_task(tmp_path, tid="b-hard", meta="tier = 3\n")
     make_task(tmp_path, tid="a-hard", meta="tier = 3\n")

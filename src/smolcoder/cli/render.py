@@ -107,6 +107,15 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
         return first.rstrip(".").replace("Overwrote", "Rewrote"), "dim"
     if name == "run_command":
         cmd = _shorten(str(args.get("command", "")), 60)
+        lines = output.split("\n\n[background job ", 1)[0].splitlines() or [""]   # news from other jobs
+        started = re.match(r"running in the background as job \d+(?: at (\S+))?\. It keeps", first)
+        if started:
+            return f"Started {cmd} in the background" + (f": {started.group(1)}" if started.group(1) else ""), "cyan"
+        if "so it isn't running in the background" in first:
+            rest = [ln for ln in lines[1:] if ln.strip()]
+            last = f": {_shorten(rest[-1], 70)}" if rest else ""
+            return (f"Ran {cmd} (it finished right away){last}", "dim") if ok \
+                else (f"Couldn't start {cmd}{last}", "yellow")
         if first.startswith("Timed out"):
             return f"Ran {cmd}, but it took too long and was stopped", "yellow"
         m = re.match(r"exit code (-?\d+)", first)
@@ -183,7 +192,8 @@ def working_label(name: str, args: dict) -> str:
     path = str(args.get("path") or "")
     if name == "run_command":
         cmd = str(args.get("command") or "")
-        return f"Running {cmd if len(cmd) <= 50 else cmd[:47] + '…'}"
+        verb = "Starting" if args.get("background") else "Running"
+        return f"{verb} {cmd if len(cmd) <= 50 else cmd[:47] + '…'}"
     if name == "read_file":
         return f"Reading {path}"
     if name in ("edit_file", "write_file"):
@@ -423,6 +433,8 @@ _ALWAYS = {"run_command": "commands", "edit_file": "edits", "write_file": "file 
 
 def approval_question(req: ApprovalRequest) -> str:
     path = req.args.get("path", "")
+    if req.name == "run_command" and req.args.get("background"):
+        return "Start this in the background? It keeps running until you stop it or quit."
     return {"run_command": "Run this command?", "edit_file": f"Make this change to {path}?",
             "write_file": f"Write {path}?"}.get(req.name, f"Allow {req.name}?")
 

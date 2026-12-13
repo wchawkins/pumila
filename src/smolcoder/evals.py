@@ -317,6 +317,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
         res.reason = "timeout"
     finally:
         await gen.aclose()
+        await agent.workspace.stop_all_jobs()    # a server started by one run mustn't hold a port for the next
         transcript.close()
     res.seconds = round(time.monotonic() - start, 1)
     for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats"):
