@@ -445,7 +445,8 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     header = {"smolcoder": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
               "options": asdict(opts), "tasks": [t.id for t in tasks],
               "code": str(code), "code_commit": _commit(code),
-              "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else ""}
+              "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
+              "lib": str(lib) if lib else ""}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n")
     work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
     results: list[EvalResult] = []
