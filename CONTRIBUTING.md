@@ -6,6 +6,8 @@ Thanks for helping. smolcoder is a coding agent for **small local models on mach
 
 You need Python 3.11+, git and [Ollama](https://ollama.com). Ollama is only needed for live runs; the tests use a fake.
 
+**macOS and Linux:**
+
 ```bash
 git clone https://github.com/wchawkins/smolcoder && cd smolcoder
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -13,7 +15,20 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/ruff check src tests
 ```
 
-`./run.sh` does the setup and starts the web UI.
+**Windows** (PowerShell, with [Git for Windows](https://git-scm.com/download/win) installed; the tests use its Git Bash):
+
+```powershell
+git clone https://github.com/wchawkins/smolcoder; cd smolcoder
+py -3 -m venv .venv; .venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pytest -q
+.venv\Scripts\ruff check src tests
+```
+
+`./run.sh` (or `.\run.ps1` on Windows) does the setup and starts the web UI.
+
+**Tests that only make sense on some systems** use the marks in `tests/helpers.py`: `requires_bash`, `posix_only`, `windows_only` and `needs_symlink`. CI runs the suite on Ubuntu and Windows for every pull request. If you change a tool, the sandbox or anything that runs commands, read the portability notes in `CLAUDE.md`.
+
+**The package:** `python -m build && python tests/package_smoke.py dist` builds smolcoder and installs the wheel with `install.sh` (or `install.ps1`) into temporary folders, then runs it against the fake Ollama. It needs `build`, `uv`, `fastapi` and `uvicorn` installed. CI runs it too.
 
 **macOS with iCloud Desktop or Documents:** keep the clone outside synced folders. iCloud hides files, which breaks editable installs, and makes duplicate copies (`file 2.py`) that break the eval tasks.
 
@@ -57,7 +72,7 @@ Keep the system prompt short. Small models follow a few concrete rules better th
 ## Pull requests
 
 - Keep them focused, with tests for new behaviour.
-- `pytest -q` and `ruff check src tests` must pass. CI runs both on Python 3.11–3.13.
+- `pytest -q` and `ruff check src tests` must pass. CI runs both on Python 3.11–3.13 (Ubuntu) and 3.13 (Windows).
 - Describe what changed and why. The PR template has a checklist.
 
 ## Security problems

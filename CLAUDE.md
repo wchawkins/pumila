@@ -43,6 +43,7 @@ The phased roadmap is in the README's Roadmap section.
 ./run.sh                                   # create .venv, pip install -e ".[dev]" when pyproject.toml changes, then `smolcoder serve`
 .venv/bin/smolcoder serve --no-browser     # web UI on 127.0.0.1:8000 (refuses non-local hosts)
 .venv/bin/smolcoder setup --check          # report Ollama, memory, disk, models, git; changes nothing
+python -m build && python tests/package_smoke.py dist   # build, then install the wheel with install.sh into temp dirs (needs uv on PATH)
 .venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
@@ -56,11 +57,10 @@ The phased roadmap is in the README's Roadmap section.
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
-- **iCloud gotcha (this machine):** the project lives on an iCloud-synced Desktop. iCloud marks synced files `hidden`, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`).
-  - The real venv is therefore `.venv.nosync/` (iCloud never syncs `*.nosync`), and `.venv` is a symlink to it. `run.sh` sets it up this way on macOS.
-  - pytest doesn't depend on the `.pth`, because it sets `pythonpath = ["src", "."]` in `pyproject.toml`.
-  - If imports break again: `chflags -R nohidden .venv.nosync`.
-  - iCloud also replaces files under processes that keep them open. A long eval run once kept writing `results.jsonl` into a detached copy, and every result was lost. Write output files whole, via a temp file and rename (`evals._write_atomic`), rather than holding them open.
+- **Releasing:** set `__version__` in `src/smolcoder/__init__.py`, turn the CHANGELOG's `[Unreleased]` into `[x.y.z] - date`, merge, then push the tag `vx.y.z`. `release.yml` refuses a tag that doesn't match the version, waits for approval in the `pypi` environment, publishes with Trusted Publishing and attaches `install.sh`/`install.ps1` to the GitHub Release (the README's install commands download them from the latest release). The installers' `SMOLCODER_PACKAGE` installs something else, such as a local wheel.
+- **Synced folders (iCloud Desktop/Documents, OneDrive, Dropbox):** keep clones out of them.
+  - iCloud marks synced files `hidden`, and Python 3.13+ silently skips hidden `.pth` files, which breaks the editable install (`ModuleNotFoundError: smolcoder`). So `run.sh` makes the venv `.venv.nosync/` (never synced) with `.venv` as a symlink to it, on macOS. pytest doesn't depend on the `.pth`: it sets `pythonpath = ["src", "."]`.
+  - Sync clients also make duplicate files (`file 2.py`, even inside `.git/refs`) and replace files under processes that keep them open. A long eval run once wrote every result into a detached copy. Write output files whole, via a temp file and rename (`evals._write_atomic`), rather than holding them open.
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
   - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
@@ -160,7 +160,7 @@ The phased roadmap is in the README's Roadmap section.
 - `tests/test_eval_tasks.py` requires every check to fail on the untouched repo and pass with `solution/`. Keep it green when you add or change a task.
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks` and `evals/projects`, because fixtures contain deliberate bugs.
 - **Don't edit prompts or tasks while an eval is running.** They're read at run time, so the results would mix two versions.
-  - Long runs use a git worktree of the measured commit, outside iCloud: `PYTHONPATH=<wt>/src … eval --tasks <wt>/evals/tasks --out evals/results/<name>`.
+  - Long runs use a git worktree of the measured commit, so later edits can't change a run in progress: `PYTHONPATH=<wt>/src … eval --tasks <wt>/evals/tasks --out evals/results/<name>`.
   - `run.json` records the code and tasks folders and their commits.
 - **The report also shows:**
   - pass rates per tier;

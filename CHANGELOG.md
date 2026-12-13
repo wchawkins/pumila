@@ -6,6 +6,11 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- **Packaging:**
+  - one-line installers, `install.sh` (macOS, Linux) and `install.ps1` (Windows). They install smolcoder with uv, and offer Astral's official uv installer, only after a yes, if uv is missing. Then they offer to run `smolcoder setup`.
+  - a release workflow: a `v*` tag runs the tests, builds the package, publishes it to PyPI with Trusted Publishing (after approval in the `pypi` environment) and attaches the installers to a GitHub Release.
+  - CI builds the package on every pull request and installs it with the installers on Ubuntu and Windows.
+  - `run.ps1`, the Windows twin of `run.sh`, for contributors.
 - **`smolcoder setup`** gets a machine ready and asks before every change:
   - checks that Ollama is installed and running; if it's missing, shows Ollama's own installer command (from ollama.com) and runs it only after a yes;
   - reads memory and free disk space, suggests the model that fits (`qwen3.5:9b` at 16 GB, `qwen3.5:4b` below), downloads it with a progress bar and checks it supports tool calls;
