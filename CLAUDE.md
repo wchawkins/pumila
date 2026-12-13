@@ -5,30 +5,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 **smolcoder** is an on-prem code agent for small local models (Ollama) on low-memory machines.
-The development machine is an M4 Mac Mini with 16 GB.
+The eval numbers below come from an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`) and a browser UI served by `smolcoder serve`. An IDE integration (an ACP adapter, then a VS Code extension) comes later.
 - **License:** Apache-2.0.
-- **Status:** phases 1–4 are done: scaffold, agent engine and CLI, web agent mode with token auth, model router. Phase 5 (evals and prompt tuning) is done, with results in `evals/results/` (gitignored). Phase 6 (repo setup: CI, CONTRIBUTING, SECURITY, templates) is under way.
-- **How improvements are made now** (the user's choice, Dec 2026): measure, then list, then fix, without feature sprawl.
+- **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–5 of the README's roadmap are done; the ACP adapter (IDE integration) is next. Eval results go to `evals/results/` (gitignored).
+- **How improvements are made** (the maintainer's process): measure, then list, then fix, without feature sprawl.
   1. The eval suite is a five-tier difficulty ladder.
-  2. A baseline run is explained issue by issue in `evals/ISSUES.md` before anything is fixed. The user approves the top issues.
+  2. A baseline run is explained issue by issue in `evals/ISSUES.md` before anything is fixed. The maintainer approves the top issues.
   3. One fix cycle takes at most 5 issues:
      - one change per issue, measured on the same seeds;
      - at most 2 attempts each;
      - no new tools;
      - `agent.md` must not grow.
-     Then stop until the user asks for another cycle.
+     Then stop until the maintainer asks for another cycle.
   4. Small local models won't match cloud agents. The aim is for tiers 1–2 to be dependable and tier 3 as good as it can get. Tiers 4–5 mark the ceiling.
-- **GitHub:** the repo is private, `wchawkins/smolcoder`.
-  - Work goes to `main` through pull requests from feature branches. The user merges them with merge commits.
-  - Phases 2–4 came in through PR #1; the eval suite through PR #2.
+- **GitHub:** `wchawkins/smolcoder`.
+  - Work goes to `main` through pull requests from feature branches. The maintainer merges them with merge commits.
   - **Push, open PRs or change the GitHub repo only when the user asks.**
-  - **CI** (`.github/workflows/ci.yml`) runs ruff and pytest on Ubuntu with Python 3.11–3.13 for every PR. macOS runs only on pushes to `main`, because private repos bill macOS minutes at 10×. Actions are pinned to commit SHAs, and Dependabot updates them weekly.
-  - **Before the repo goes public:**
-    - Enable private vulnerability reporting (SECURITY.md relies on it), secret scanning with push protection, and branch protection on `main`.
-    - Add CodeQL. It isn't available for private repos on the free plan.
-    - Add a CODE_OF_CONDUCT with a contact address the user chooses.
+  - **CI** (`.github/workflows/ci.yml`) runs ruff and pytest on Ubuntu (Python 3.11–3.13), Windows and macOS (3.13), and builds and installs the package (`tests/package_smoke.py`). `codeql.yml` scans the code. Actions are pinned to commit SHAs, and Dependabot updates them weekly.
+  - **Commits** must not carry personal email addresses: use your GitHub `noreply` address.
 
 The phased roadmap is in the README's Roadmap section.
 

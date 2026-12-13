@@ -86,7 +86,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           # Release notes: this version's section of CHANGELOG.md.
-          awk -v v="${TAG#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
+          awk -v v="${TAG#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^(## \[|\[[^]]*\]: )/ {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
           gh release create "$TAG" --verify-tag --title "smolcoder ${TAG#v}" --notes-file notes.md \
             dist/* install.sh install.ps1

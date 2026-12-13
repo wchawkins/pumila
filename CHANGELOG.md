@@ -1,8 +1,12 @@
 # Changelog
 
-All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow [Semantic Versioning](https://semver.org/) from the first release.
+All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-13
+
+The first public release.
 
 ### Added
 
@@ -80,3 +84,6 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
   In a 2-trial check on the tasks where loops had appeared, gemma4:12b-it-qat went from 4 to 6 passes out of 6.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
+
+[Unreleased]: https://github.com/wchawkins/smolcoder/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/wchawkins/smolcoder/releases/tag/v0.1.0

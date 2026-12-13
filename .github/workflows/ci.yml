@@ -55,10 +55,11 @@ jobs:
       - run: ruff check src tests
       - run: pytest -q -rs
 
-  # macOS runners bill 10x the minutes on private repos, so macOS runs only on pushes to main.
+  # macOS runners bill 10x the minutes on private repos, so while the repository is private macOS runs only
+  # on pushes to main. Public repositories run it free, on every pull request too.
   macos:
     name: macOS / Python 3.13
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || !github.event.repository.private
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -75,7 +76,7 @@ jobs:
       - run: pytest -q
 
   # Build the package and install it the way users do (install.sh / install.ps1 into a clean uv tool
-  # folder), then run it against the fake Ollama. macOS joins on pushes to main, as above.
+  # folder), then run it against the fake Ollama. macOS joins as above: pushes to main, or any PR once public.
   package:
     name: Package / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -83,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ (github.event_name == 'push' || !github.event.repository.private) && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

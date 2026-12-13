@@ -55,7 +55,7 @@ Two more sections follow the tables:
 
 ## Measuring a change
 
-1. **Freeze what's measured.** Prompts and tasks are read while a run goes on, so a long run that uses the working checkout measures whatever is edited during it. Run long evals from a git worktree of the commit being measured, outside iCloud, with the results written back into this checkout:
+1. **Freeze what's measured.** Prompts and tasks are read while a run goes on, so a long run that uses the working checkout measures whatever is edited during it. Run long evals from a git worktree of the commit being measured, with the results written back into this checkout:
    ```bash
    git worktree add /tmp/sc-<name> <commit>
    PYTHONPATH=/tmp/sc-<name>/src .venv/bin/smolcoder eval --tasks /tmp/sc-<name>/evals/tasks \

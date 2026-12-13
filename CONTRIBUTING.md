@@ -2,6 +2,8 @@
 
 Thanks for helping. smolcoder is a coding agent for **small local models on machines with limited GPU memory**. Contributions are judged against that goal.
 
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Setup
 
 You need Python 3.11+, git and [Ollama](https://ollama.com). Ollama is only needed for live runs; the tests use a fake.
