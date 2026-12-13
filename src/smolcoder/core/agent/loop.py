@@ -27,7 +27,7 @@ from ..router import Router
 from ..text import estimate_tokens
 from ..tools.base import Tool, ToolContext, ToolRegistry
 from ..tools.builtin import ToolFailure, default_registry, run_tool
-from ..tools.checkpoint import Checkpointer, CheckpointError
+from ..tools.checkpoint import Checkpointer, CheckpointError, is_cache
 from ..tools.permissions import Permissions
 from ..tools.sandbox import SandboxError, Workspace
 from .context import budget_for, elide_old_tool_outputs, message_tokens, render_for_summary, split_for_summary
@@ -143,9 +143,11 @@ class Agent:
 
     def undo(self) -> list[str]:
         """Restore the files to before the last turn (blocking: run it in a thread). Returns the files
-        restored. The model is told with the next task: its history still shows the undone changes,
-        and without the note it "notices" they're gone and makes them again. Raises CheckpointError."""
+        restored, leaving out caches such as __pycache__ unless nothing else changed. The model is told
+        with the next task: its history still shows the undone changes, and without the note it
+        "notices" they're gone and makes them again. Raises CheckpointError."""
         changed = self.checkpoints.undo()
+        changed = [p for p in changed if not is_cache(p)] or changed
         if changed and self.messages:
             names = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
             verb = "is" if len(changed) == 1 else "are"
