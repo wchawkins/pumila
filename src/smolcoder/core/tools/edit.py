@@ -40,12 +40,18 @@ def _strip_line_numbers(text: str) -> str | None:
     return "\n".join(_LINE_NUMBER.sub("", x, count=1) for x in lines)
 
 
+# Seen in the evals: a model sure its code was broken "rewrote" it with the same text, again and again.
+NO_CHANGE = ("old_text and new_text are identical; nothing to change.\n"
+             "Your new_text is exactly the text it would replace, so the file would stay as it is. If something "
+             "still looks wrong, it isn't in this text: run the tests or re-read the file to find where it is.")
+
+
 def apply_edit(original: str, old: str, new: str, replace_all: bool = False) -> EditResult:
     if old == "":
         raise EditError("old_text is empty. To create a file use write_file; to add text, "
                         "include a nearby existing line in old_text and repeat it in new_text.")
     if old == new:
-        raise EditError("old_text and new_text are identical; nothing to change.")
+        raise EditError(NO_CHANGE)
 
     notes = []
     if old not in original:
@@ -55,7 +61,7 @@ def apply_edit(original: str, old: str, new: str, replace_all: bool = False) -> 
             new = _strip_line_numbers(new) or new
             notes.append("removed copied line numbers")
             if old == new:
-                raise EditError("old_text and new_text are identical; nothing to change.")
+                raise EditError(NO_CHANGE)
 
     count = original.count(old)
     if count == 1 or (count > 1 and replace_all):

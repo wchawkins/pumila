@@ -118,6 +118,7 @@ class Agent:
         self._last_call_valid = True
         self._last_call: tuple | None = None   # (tool, arguments, result) of the last call
         self._same_calls = 0                    # how many times in a row it has come back identical
+        self._no_change_edits: dict[str, int] = {}   # per path: edits that would have changed nothing
 
     # ------------------------------------------------------------ settings
 
@@ -225,6 +226,7 @@ class Agent:
         steps = 0
         self._pending = []
         self._last_call, self._same_calls = None, 0
+        self._no_change_edits = {}
         try:
             try:
                 if self.auto:
@@ -404,6 +406,13 @@ class Agent:
             this = (name, json.dumps(args, sort_keys=True, default=str), text)
             self._same_calls = self._same_calls + 1 if this == self._last_call else 1
             self._last_call = this
+            if not ok and name == "edit_file" and text.startswith("old_text and new_text are identical"):
+                # The same-call guard misses these when other calls come in between.
+                path = str(args.get("path")) if isinstance(args, dict) else "?"
+                n = self._no_change_edits[path] = self._no_change_edits.get(path, 0) + 1
+                if n >= 2:
+                    text += (f"\n\n[That is {n} edits to {path} that changed nothing. Stop editing it until "
+                             "you have found the real problem: run the tests, or read the file again.]")
             if self._same_calls >= REPEAT_NUDGE:
                 self.stats["repeats"] += 1
                 # Often the task is already done and the model is only re-checking: offer the exit first,
