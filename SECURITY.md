@@ -1,6 +1,6 @@
 # Security policy
 
-smolcoder runs a language model that can edit files and run commands on your machine, and serves a local web UI. We take reports seriously.
+smolcoder runs a language model that can edit files and run commands on your machine, serves a local web UI, and talks to editors over stdio. We take reports seriously.
 
 ## Reporting a problem
 
@@ -24,10 +24,11 @@ These are the protections smolcoder promises. A way around any of them is a vuln
   - Secrets (`.env`, private keys) are refused unless explicitly allowed.
   - `.git/` is read-only to the agent.
 - **Approvals.**
-  - In `ask` and `auto-edit` modes, writes and commands don't run without the user's approval.
+  - In `ask` mode, writes and commands don't run without the user's approval; in `auto-edit`, commands don't.
   - In `read-only` mode, they're impossible.
   - A project's `.smolcoder/config.toml` can't loosen the mode, allow secrets or change the router.
 - **Command environment.** Variables that look like credentials are removed before agent commands run. Stopping a run kills the command's whole process group.
+- **Editor adapter (`smolcoder acp`).** Nothing a tool runs can read the editor's messages or write into the protocol stream.
 - **Web UI.**
   - It binds only to localhost.
   - Every request needs the server token.

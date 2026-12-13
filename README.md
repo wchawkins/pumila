@@ -11,7 +11,7 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
 - **Prompts and tools measured with evals**, not guesswork. See [Evals](https://github.com/wchawkins/smolcoder#evals).
 
-> **Status: pre-alpha.** The agent works in the terminal and in the web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/smolcoder#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal, in editors (Zed, JetBrains IDEs, VS Code) and in a web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/smolcoder#roadmap).
 
 ## Install
 
@@ -130,7 +130,7 @@ For now:
 
 - **Agent tab:** open a project folder, describe a task, and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop and Undo are one click.
 - **Chat tab:** streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
-- Saved conversations, stored locally in SQLite (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`).
+- Saved conversations, stored locally in SQLite in your data folder (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`, Windows: `%LOCALAPPDATA%\smolcoder\`).
 - Download, list and delete models, with a progress bar.
 - Per-chat system prompt, temperature and context length.
 - A "Think" toggle for reasoning models, shown in a collapsible block.
@@ -148,11 +148,11 @@ Keep the model file at or under ~10 GB so the OS and your apps keep enough memor
 | `gemma4:e4b` | 6.6 GB | Fast everyday chat |
 | `qwen3.5:4b` | 3.3 GB | Lightweight; for 8 GB machines |
 
-Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 25 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
+Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
 ## Configuration
 
-Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux) → the project's `.smolcoder/config.toml` → command-line flags.
+Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux, `%LOCALAPPDATA%\smolcoder\config.toml` on Windows) → the project's `.smolcoder/config.toml` → command-line flags.
 
 ```toml
 model = "qwen3.5:9b"      # or "auto"
@@ -174,26 +174,28 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 | Variable | Default | Purpose |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
-| `SMOLCODER_DATA_DIR` | per-user data folder | Where chats are stored |
+| `SMOLCODER_DATA_DIR` | per-user data folder | Where chats, CLI history and the web UI's token are kept |
 | `PORT` (for `run.sh`) | `8000` | Web UI port |
 
 ## Evals
 
-`smolcoder eval` runs the agent on 17 small, realistic tasks: bug fixes, features, renames, tests, questions and a prompt-injection canary. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/smolcoder/blob/main/evals/README.md).
+`smolcoder eval` runs the agent on a ladder of 26 realistic tasks in five tiers, from one-file fixes to apps built from scratch. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/smolcoder/blob/main/evals/README.md) for the tasks and [evals/ISSUES.md](https://github.com/wchawkins/smolcoder/blob/main/evals/ISSUES.md) for what still fails.
 
-Results on a Mac Mini M4 with 16 GB, with thinking off and a 16K context: three trials of each task, seeds 1–3.
+Results on a Mac Mini M4 with 16 GB, thinking off, 16K context (December 2026):
 
-| Model | Passed | Time for all 17 tasks (mean) | Failed edits | Timeouts |
-|---|---|---|---|---|
-| `qwen3.5:9b` | 48/51 (94%) | 13 min | 1 | 1 |
-| `gemma4:12b-it-qat` | 46/51 (90%) | 25 min | 3 | 3 |
+| Tier | What it tests | `qwen3.5:9b` | `gemma4:12b-it-qat` |
+|---|---|---|---|
+| 1 | One file, and the task says where | 20/21 | 6/7 |
+| 2 | Find and fix in a small project | 27/30 | 10/10 |
+| 3 | Changes across a 650-line project | 8/12 | 0/4 |
+| 4 | A project too big to read whole, or a web app from scratch | 2/3 | 1/3 |
+| 5 | Long tasks with many requirements | 0/2 | 1/2 |
 
-- `qwen3.5:9b` passed every trial of 15 tasks. It's the default: the two are about as accurate (two tasks apart is within noise), and qwen is twice as fast.
-- **What still fails:**
-  - `qwen3.5:9b` drops an existing `int()` conversion in `traceback-keyerror` (passed 1 of 3).
-  - `gemma4:12b-it-qat` sometimes plans without reading the code first (`plan-cache`, 1 of 3).
-  - Both models found `regex-phone` hardest (qwen 2 of 3, gemma 1 of 3): they repeated themselves until the time ran out. smolcoder now stops replies that repeat the same line and calls that keep returning the same result. In a 2-trial check on the three tasks where loops had appeared, gemma4 went from 4 to 6 passes out of 6, in two-thirds of the time, and each time a guard fired, the model acted next.
-- Before the current edit matching and prompt rules, one trial scored 14/17 and 12/17, and gemma4 had 36 failed edits.
+qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything. The median task took 41 s with qwen and 103 s with gemma.
+
+- **Tiers 1–2 are where smolcoder should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
+- **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers and over twice as fast. gemma4 runs out of time first: five of its eight failures are timeouts.
+- **Tiers 4–5 mark the ceiling** of a small local model; they aren't tuned for.
 
 ## Roadmap
 

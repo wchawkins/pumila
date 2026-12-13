@@ -69,7 +69,7 @@ Tiers 4–5 mark the ceiling. They improve only as a side effect.
 
 | # | Issue | Class | Notes |
 |---|---|---|---|
-| H1 | smolcoder can't show the web apps it builds. | T | The `background-servers` branch is held: tiers 1–2 fell from 16/17 to 14/17 with it. It must be measured under the cycle's rules, with gemma included. Related to E2. |
+| H1 | smolcoder can't show the web apps it builds. | T | **Fixed in cycle 1** (fix 5): background jobs. Related to E2. |
 | H2 | Replies are Markdown-heavy. | P | The writing-style rule is held. It counts against the `agent.md` budget. |
 
 Session logs (local only) now record real use, so more hands-on issues will come from them.
