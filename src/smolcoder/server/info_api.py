@@ -59,8 +59,8 @@ def list_dirs(raw: str | None) -> dict:
                     continue
     except PermissionError:
         error = _private_folder_note()
-    except OSError as e:
-        error = f"Couldn't list this folder: {e.strerror or e}"
+    except OSError:
+        error = "Couldn't list this folder."     # no exception text in responses (CodeQL: stack-trace exposure)
     names.sort(key=lambda n: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", n)])   # 2 before 10
     note = ""
     if too_broad(p):
