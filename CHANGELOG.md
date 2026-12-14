@@ -6,6 +6,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Fixed
 
+- Python virtual environments are left out of the agent's listings and searches, and of `/init`'s scan, whatever their folder is called (one has a `pyvenv.cfg`). Before, only `venv`, `.venv` and `env` were skipped: a project with a virtualenv named otherwise showed thousands of library files, and searches found matches inside installed packages. A virtualenv opened by name is still listed.
 - Windows: a command the agent ran could keep running after a timeout, Stop, or the end of the session. Git Bash's `bash.exe` starts the real bash, and when it did so before smolcoder had put it in its process group, the real bash and the command were left outside it. The shell now starts paused until it's in the group.
 
 ## [0.3.0] - 2026-12-14

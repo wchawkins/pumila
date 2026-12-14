@@ -57,6 +57,23 @@ async def test_list_dir_skips_build_dirs_and_secrets(ctx):
     assert "node_modules" not in out.text and ".env" not in out.text
 
 
+async def test_virtual_environments_are_skipped_whatever_their_name(ctx):
+    root = ctx.workspace.root
+    lib = root / "analysis-env" / "lib" / "site-packages" / "bs4"
+    lib.mkdir(parents=True)
+    (root / "analysis-env" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (lib / "builder.py").write_text("class RubyParenthesisString: pass\n")
+    for git in (False, True):                  # the walk, then git ls-files (the venv isn't gitignored)
+        if git:
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        out = await call(ctx, "list_dir", depth=5)
+        assert "analysis-env" not in out.text and "pkg/core.py" in out.text
+        out = await call(ctx, "search", pattern="Parenthesis")
+        assert "No matches" in out.text
+        out = await call(ctx, "list_dir", path="analysis-env", depth=5)    # asked for by name: listed
+        assert "bs4/builder.py" in out.text
+
+
 async def test_list_dir_respects_gitignore(ctx):
     root = ctx.workspace.root
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)

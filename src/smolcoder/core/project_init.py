@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .prompts import load as load_prompt
+from .tools.builtin import drop_venvs
 from .tools.gitsafe import base_git_args
 from .tools.sandbox import SandboxError, Workspace
 
@@ -48,8 +49,8 @@ def _git_files(root: Path) -> list[Path] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     names = [n for n in res.stdout.decode(errors="replace").split("\0") if n]
-    return [root / n for n in names[:MAX_FILES]
-            if not any(part in SKIP_DIRS for part in Path(n).parts)]
+    files = drop_venvs([root / n for n in names if not any(part in SKIP_DIRS for part in Path(n).parts)], root)
+    return files[:MAX_FILES]
 
 
 def _files(root: Path) -> list[Path]:
@@ -59,7 +60,8 @@ def _files(root: Path) -> list[Path]:
     out: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
-                             and not d.endswith(".nosync") and not d.endswith(".egg-info"))
+                             and not d.endswith(".nosync") and not d.endswith(".egg-info")
+                             and not os.path.isfile(os.path.join(dirpath, d, "pyvenv.cfg")))   # a venv
         for f in filenames:
             out.append(Path(dirpath) / f)
             if len(out) >= MAX_FILES:
