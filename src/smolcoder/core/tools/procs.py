@@ -110,8 +110,9 @@ class ProcessGroup:
         kwargs: dict = {}
         if WINDOWS:
             # Its own console process group: Ctrl+C in smolcoder's terminal doesn't reach it, and
-            # CTRL_BREAK_EVENT can ask it to stop.
-            kwargs["creationflags"] = 0x00000200     # CREATE_NEW_PROCESS_GROUP
+            # CTRL_BREAK_EVENT can ask it to stop. Suspended until it's in its job: otherwise a fast
+            # shell can start a program before the job exists, and that program escapes it.
+            kwargs["creationflags"] = 0x00000200 | 0x00000004     # CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED
         else:
             kwargs["start_new_session"] = True
         proc = await asyncio.create_subprocess_exec(
@@ -120,7 +121,10 @@ class ProcessGroup:
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             **kwargs,
         )
-        return cls(proc)
+        group = cls(proc)
+        if WINDOWS:
+            _win.resume(proc.pid)
+        return group
 
     def alive(self) -> bool:
         """Whether anything in the group is still running (the shell included, if it hasn't exited)."""
