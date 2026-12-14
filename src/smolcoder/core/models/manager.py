@@ -71,6 +71,18 @@ class ModelManager:
             return result
 
 
+    async def unload_all(self) -> list[str]:
+        """Free the memory: unload every loaded model and wait until Ollama has. Returns their names.
+        A later request loads its model again (`ensure_only`), so this is always safe."""
+        self._latest_requested = None             # an activate still waiting on the lock is moot now
+        async with self.lock:
+            names = [m["name"] for m in await self.backend.running_models()]
+            for name in names:
+                await self.backend.unload(name)
+            await self._wait_unloaded(names)
+            return names
+
+
 def _stale_context(running: list[dict], name: str | None, num_ctx: int | None) -> int | None:
     """The context `name` is loaded at, if that isn't `num_ctx`.
 

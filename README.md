@@ -110,12 +110,19 @@ For now:
 
 `smolcoder serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
 
-- **Agent tab:** open a project folder, describe a task, and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop and Undo are one click.
-- **Chat tab:** streaming chat with a model picker. Picking a model unloads the others and preloads the new one.
+The page has three columns:
+
+- **Left: Open a project folder.** A folder browser lists the folders on your computer (names only) and marks git repositories; a typed path works too. Below it, the folders you have open.
+- **Middle: the Agent conversation.** Describe a task and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop (or Esc) and Undo are one click. The task box takes the commands the terminal has: `/undo`, `/clear`, `/compact`, `/context`, `/mode`, `/model`, `/think` and `/help`.
+- **Right: a panel, open by default.** Models: what's in memory (with Unload), Load for each installed model (one model in memory at a time), tags for what each can do, and downloads with a progress bar. With a folder open: a live meter of what fills the context window, the commands and tips. Then what's new in the latest release.
+
+**Chat (no files)** is a plain chat with a model picker, for questions without a project:
+
 - Saved conversations, stored locally in SQLite in your data folder (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`, Windows: `%LOCALAPPDATA%\smolcoder\`).
-- Download, list and delete models, with a progress bar.
-- Per-chat system prompt, temperature and context length.
+- Per-chat system prompt, temperature and context length (16K by default).
 - A "Think" toggle for reasoning models, shown in a collapsible block.
+
+Light and dark themes follow your system, or pick one at the bottom of the sidebar.
 
 The server listens only on `127.0.0.1`, requires the token on every request, refuses unknown `Host` headers (DNS rebinding) and cross-origin writes (CSRF), so other websites you visit can't drive the agent.
 

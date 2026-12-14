@@ -1,7 +1,8 @@
 // Agent mode: one session per project folder. Renders the engine's event stream
 // (the same events the CLI shows) and handles approvals. Uses helpers from app.js.
 
-const AG = { sessions: [], cur: null, abort: null, block: null, blockText: "", cards: {} };
+const AG = { sessions: [], cur: null, abort: null, block: null, blockText: "", cards: {}, asked: {}, menuSel: 0 };
+const APPROVAL_PAUSE_MS = 600;   // approval buttons wake up after this, so a stray key can't approve
 
 // ---------- mode switch ----------
 
@@ -10,9 +11,12 @@ function setUiMode(mode) {
   localStorage.setItem("uiMode", mode);
   $("tab-chat").classList.toggle("active", !agent);
   $("tab-agent").classList.toggle("active", agent);
-  for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings"]) $(id).classList.toggle("hidden", agent);
-  for (const id of ["agent-view", "agent-list"]) $(id).classList.toggle("hidden", !agent);
-  $("new-chat").textContent = agent ? "+ Open folder" : "+ New chat";
+  $("tab-chat").setAttribute("aria-selected", String(!agent));
+  $("tab-agent").setAttribute("aria-selected", String(agent));
+  for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings", "new-chat"]) $(id).classList.toggle("hidden", agent);
+  for (const id of ["agent-view", "agent-list", "open-panel", "projects-h"]) $(id).classList.toggle("hidden", !agent);
+  markSession();
+  document.title = agent ? "smolcoder" : "smolcoder · Chat";
   if (agent) loadSessions();
 }
 
@@ -24,17 +28,30 @@ async function loadSessions() {
   if (!AG.cur) showOpenForm();
 }
 
+// The session cards in the right panel (context, commands, tips) show only with a session open.
+function markSession() {
+  document.body.classList.toggle("has-session", localStorage.getItem("uiMode") !== "chat" && !!AG.cur);
+}
+
 function renderSessionList() {
   const ul = $("agent-list");
   ul.innerHTML = "";
+  $("projects-h").classList.toggle("hidden", !AG.sessions.length || localStorage.getItem("uiMode") === "chat");
   for (const s of AG.sessions) {
     const li = document.createElement("li");
     if (AG.cur?.id === s.id) li.classList.add("active");
     li.innerHTML = `<span class="title" title="${esc(s.workspace)}">${esc(s.name)}</span>
-      <span class="acts"><button title="Close session">✕</button></span>`;
+      <span class="acts"><button title="Close session: stops its background jobs and forgets its conversation"
+        aria-label="Close ${esc(s.name)}">✕</button></span>`;
+    li.tabIndex = 0;
     li.onclick = () => openSession(s.id);
-    li.querySelector("button").onclick = async (e) => {
+    li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) openSession(s.id); };
+    const close = li.querySelector("button");
+    close.onclick = async (e) => {
       e.stopPropagation();
+      if (close.dataset.armed !== "1") {      // two clicks: closing stops its servers and loses its history
+        close.dataset.armed = "1"; close.textContent = "Close?"; close.style.color = "var(--danger)"; return;
+      }
       await api(`/api/agent/sessions/${s.id}`, { method: "DELETE" });
       if (AG.cur?.id === s.id) { AG.cur = null; }
       loadSessions();
@@ -46,18 +63,87 @@ function renderSessionList() {
 function showOpenForm() {
   if (AG.abort) return;
   AG.cur = null;
+  markSession();
   $("agent-open").classList.remove("hidden");
   $("agent-session").classList.add("hidden");
+  $("open-panel").open = true;
   const recent = JSON.parse(localStorage.getItem("agentRecent") || "[]");
   $("agent-recent").innerHTML = recent.length ? "<span class='hint'>Recent:</span> " : "";
   for (const p of recent) {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "chip"; b.textContent = p; b.title = p;
-    b.onclick = () => { $("agent-path").value = p; };
+    b.type = "button"; b.className = "chip"; b.textContent = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p; b.title = p;
+    b.onclick = () => { browse(p).catch((e) => { $("agent-open-error").textContent = e.message; }); };
     $("agent-recent").appendChild(b);
   }
   renderSessionList();
+  const start = $("agent-path").value.trim() || recent[0];
+  browse(start ? parentOf(start) : "").catch(() => browse(""));
   $("agent-path").focus();
+}
+
+// ---------- folder browser ----------
+// A browser can't give a page the full path of a folder, so the server lists folder names (only).
+
+const parentOf = (p) => p.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") || p;
+const FOLDER_SVG = '<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5v7.5A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>';
+
+async function browse(path) {
+  let r;
+  try {
+    r = await api("/api/fs/dirs" + (path ? `?path=${encodeURIComponent(path)}` : ""));
+  } catch (e) {
+    if (path) throw e;                 // the caller falls back to the home folder
+    setBrowserNote(e.message, true);
+    return;
+  }
+  AG.browsed = r;
+  const crumbs = $("browser-crumbs");
+  crumbs.innerHTML = "";
+  r.crumbs.forEach((c, i) => {
+    if (i > 1 || (i === 1 && !/[\\/]$/.test(r.crumbs[0].name))) crumbs.insertAdjacentHTML("beforeend", '<span class="sep">/</span>');
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = c.name; b.title = c.path;
+    b.onclick = () => browse(c.path);
+    crumbs.appendChild(b);
+  });
+  crumbs.scrollLeft = crumbs.scrollWidth;      // the current folder, not the root, when the path is long
+  $("browser-up").disabled = !r.parent;
+  setBrowserNote(r.error || r.note, !!r.error);
+  const ul = $("browser-list");
+  ul.innerHTML = "";
+  for (const d of r.dirs) {
+    const li = document.createElement("li");
+    li.tabIndex = 0;
+    li.title = d.path;
+    li.innerHTML = `${FOLDER_SVG}<span class="name">${esc(d.name)}</span>${d.git ? '<span class="badge">git</span>' : ""}`;
+    li.onclick = () => chooseFolder(d.path, li);
+    li.ondblclick = () => browse(d.path);
+    li.onkeydown = (e) => {
+      if (e.key === "ArrowRight") browse(d.path);
+      else if (e.key === "Enter") { chooseFolder(d.path, li); createSession(e); }
+      else if (e.key === "ArrowDown") li.nextElementSibling?.focus();
+      else if (e.key === "ArrowUp") li.previousElementSibling?.focus();
+      else if (e.key === "ArrowLeft" && r.parent) browse(r.parent);
+      else return;
+      e.preventDefault();
+    };
+    ul.appendChild(li);
+  }
+  if (!r.dirs.length && !r.error) ul.innerHTML = '<li class="empty">No folders here.</li>';
+  if (r.more) ul.insertAdjacentHTML("beforeend", `<li class="empty">…and ${r.more} more. Type the path above to reach one.</li>`);
+  $("agent-path").value = r.can_open ? r.path : "";
+}
+
+function chooseFolder(path, li) {
+  $("browser-list").querySelectorAll("li").forEach((x) => x.classList.toggle("sel", x === li));
+  $("agent-path").value = path;
+}
+
+function setBrowserNote(text, isError) {
+  const n = $("browser-note");
+  n.textContent = text || "";
+  n.classList.toggle("hidden", !text);
+  n.classList.toggle("err", !!isError);
 }
 
 async function createSession(e) {
@@ -82,14 +168,36 @@ async function createSession(e) {
 async function openSession(id) {
   if (AG.abort) return;
   AG.cur = await api(`/api/agent/sessions/${id}`);
+  markSession();
+  $("open-panel").open = false;               // the conversation gets the room; the panel reopens on a click
   $("agent-open").classList.add("hidden");
   $("agent-session").classList.remove("hidden");
   $("agent-log").innerHTML = "";
-  AG.block = null; AG.cards = {};
-  logLine("notice", `Working in ${AG.cur.workspace}. Earlier output from this session isn't shown after a reload, but the agent remembers the conversation.`);
+  AG.block = null; AG.cards = {}; AG.asked = {};
+  if (AG.cur.last_task) {
+    logLine("notice", `Working in ${AG.cur.workspace}. Earlier output from this session isn't shown after a reload, but the agent remembers the conversation.`);
+  } else showWelcome();
   renderBar();
   renderSessionList();
+  refreshContext();
   $("agent-input").focus();
+}
+
+const EXAMPLES = ["Explain how this project is laid out", "Find and fix the failing test", "Add a --version flag"];
+
+function showWelcome() {
+  const div = document.createElement("div");
+  div.className = "ag-hello";
+  div.innerHTML = `<h2>What should smolcoder do in ${esc(AG.cur.name)}?</h2>
+    <p>Describe a task in plain words. It reads the code, edits files and runs commands here, and you can undo every turn.</p>
+    <div class="examples"></div>`;
+  for (const ex of EXAMPLES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = ex;
+    b.onclick = () => { $("agent-input").value = ex; $("agent-input").focus(); };
+    div.querySelector(".examples").appendChild(b);
+  }
+  appendLog(div);
 }
 
 function renderBar() {
@@ -104,6 +212,7 @@ function renderBar() {
   for (const n of names) sel.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`);
   sel.value = s.auto ? "auto" : s.model;
   $("agent-mode").value = s.mode;
+  $("full-auto-warning").classList.toggle("hidden", s.mode !== "full-auto");
   $("agent-think").checked = s.think;
   $("agent-undo").disabled = !s.can_undo;
 }
@@ -113,6 +222,180 @@ async function patchSession(fields) {
     AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`, { method: "PATCH", body: fields });
   } catch (e) { logLine("err", e.message); }
   renderBar();
+}
+
+// ---------- context meter ----------
+// Measured as the trimmer measures it (GET .../context), so the bar reaches the end exactly when a
+// trim happens. Refreshed after each tool result and at the end of a run.
+
+const CTX_PARTS = [["instructions", "smolcoder's instructions"], ["project", "project file"], ["user", "your messages"],
+  ["replies", "the model's replies and calls"], ["tool_results", "tool output"], ["summary", "summary of earlier steps"]];
+const fmtK = (n) => n >= 10000 ? `${(n / 1000).toFixed(1)}K` : n.toLocaleString();
+
+async function refreshContext() {
+  if (!AG.cur) return;
+  if (AG.ctxBusy) { AG.ctxAgain = true; return; }
+  AG.ctxBusy = true;
+  const id = AG.cur.id;
+  try {
+    const c = await api(`/api/agent/sessions/${id}/context`);
+    if (AG.cur?.id === id) renderContext(c);
+  } catch { /* the session may be gone; the next refresh tries again */ }
+  AG.ctxBusy = false;
+  if (AG.ctxAgain) { AG.ctxAgain = false; refreshContext(); }
+}
+
+function renderContext(c) {
+  AG.ctx = c;
+  const pct = Math.min(100, Math.round(c.used / c.budget * 100));
+  $("ctx-numbers").textContent = `${fmtK(c.used)} of ${fmtK(c.budget)}`;
+  $("ctx-budget-label").textContent = `trims at ${fmtK(c.budget)}`;
+  const segs = $("ctx-bar").querySelector(".segs");
+  segs.innerHTML = "";
+  let left = 100;
+  for (const [k, label] of CTX_PARTS) {
+    const w = Math.min(left, c.parts[k] / c.budget * 100);
+    if (w <= 0) continue;
+    left -= w;
+    segs.insertAdjacentHTML("beforeend", `<i class="c-${k}" style="width:${w}%" title="${esc(label)}: ${c.parts[k].toLocaleString()} tokens"></i>`);
+  }
+  $("ctx-bar").querySelector(".trim-to").style.left = `${c.trim_to / c.budget * 100}%`;
+  $("ctx-bar").setAttribute("aria-label", `Context ${pct}% full: ${c.used} of ${c.budget} tokens`);
+  $("ctx-legend").innerHTML = CTX_PARTS.filter(([k]) => c.parts[k] > 0).map(([k, label]) =>
+    `<li><span><span class="sw c-${k}"></span>${esc(label)}${k === "project" && c.project_file ? ` (${esc(c.project_file)})` : ""}</span>
+     <span class="n">${c.parts[k].toLocaleString()}</span></li>`).join("");
+  $("ctx-explain").textContent = `The window holds ${c.num_ctx.toLocaleString()} tokens: ${c.tools.toLocaleString()} for tool `
+    + `definitions, ${c.reserve.toLocaleString()} kept free for the reply, and ${c.budget.toLocaleString()} for the conversation. `
+    + `When the conversation fills its share, old tool output is cut back to the line (${fmtK(c.trim_to)}); `
+    + "if that isn't enough, earlier steps are summarised. Counts are estimates, corrected by Ollama's own count after each reply.";
+  const items = $("ctx-items");
+  items.classList.toggle("hidden", !c.items.length);
+  items.querySelector("ul").innerHTML = c.items.map((i) =>
+    `<li title="${esc(i.label)}">${i.tokens.toLocaleString()} · ${esc(i.label)}</li>`).join("");
+  $("ctx-mini").querySelector(".mini-bar span").style.width = `${pct}%`;
+  $("ctx-mini").querySelector(".mini-pct").textContent = `${pct}%`;
+  $("ctx-mini").classList.toggle("high", pct >= 80);
+  $("ctx-mini").title = `Context window ${pct}% full (${c.used.toLocaleString()} of ${c.budget.toLocaleString()} tokens). Click for details`;
+}
+
+// ---------- commands ----------
+// Typed as "/name args" in the task box, like the CLI and editors. Only a known first word is a
+// command: a task may start with a path.
+
+const WEB_COMMANDS = [
+  ["/undo", "", "restore files to before the agent's last turn"],
+  ["/clear", "", "start a new conversation (keeps undo history)"],
+  ["/compact", "[focus]", "summarise the conversation so far to free space"],
+  ["/context", "", "show what fills the context window"],
+  ["/mode", "[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"],
+  ["/model", "[name]", "show or switch the model; /model auto lets the router choose"],
+  ["/think", "", "turn thinking on or off (slower, often better for tricky tasks)"],
+  ["/help", "", "list commands and tips"],
+];
+const ANYTIME = new Set(["/context", "/help"]);
+
+function renderCommandList() {
+  $("cmd-list").innerHTML = "";
+  for (const [name, args, desc] of WEB_COMMANDS) {
+    const li = document.createElement("li");
+    li.innerHTML = `<button type="button" title="Put ${esc(name)} in the task box">${esc(name)}${args ? " " + esc(args) : ""}</button><span>${esc(desc)}</span>`;
+    li.querySelector("button").onclick = () => {
+      $("agent-input").value = name + (args ? " " : "");
+      $("agent-input").focus();
+      updateSlashMenu();
+    };
+    $("cmd-list").appendChild(li);
+  }
+}
+
+function slashMatches() {
+  const v = $("agent-input").value;
+  if (!v.startsWith("/") || v.includes("\n")) return [];
+  const word = v.split(/\s/)[0];
+  if (/\s/.test(v)) return WEB_COMMANDS.filter(([n, a]) => n === word && a);    // show the argument hint
+  return WEB_COMMANDS.filter(([n]) => n.startsWith(word));
+}
+
+function updateSlashMenu() {
+  const menu = $("slash-menu");
+  const found = slashMatches();
+  menu.classList.toggle("hidden", !found.length);
+  AG.menuSel = Math.min(AG.menuSel, Math.max(0, found.length - 1));
+  menu.innerHTML = "";
+  found.forEach(([name, args, desc], i) => {
+    const row = document.createElement("div");
+    row.setAttribute("role", "option");
+    row.className = i === AG.menuSel ? "sel" : "";
+    row.innerHTML = `<b>${esc(name)}${args ? " " + esc(args) : ""}</b><span>${esc(desc)}</span>`;
+    row.onmousedown = (e) => { e.preventDefault(); completeSlash(name, args); };
+    menu.appendChild(row);
+  });
+}
+
+function completeSlash(name, args) {
+  $("agent-input").value = name + (args ? " " : "");
+  AG.menuSel = 0;
+  updateSlashMenu();
+  $("agent-input").focus();
+}
+
+async function runCommand(name, arg) {
+  const echo = logLine("cmd", `${name}${arg ? " " + arg : ""}`);
+  echo.classList.add("ag-user", "msg");
+  if (AG.abort && !ANYTIME.has(name)) { logLine("err", "Wait for the task to finish, or stop it, first."); return; }
+  switch (name) {
+    case "/undo": return doUndo();
+    case "/clear": return doClear();
+    case "/compact": return doCompact(arg);
+    case "/context": {
+      showRail("ctx-card");
+      await refreshContext();
+      const c = AG.ctx;
+      if (c) logLine("notice", `Context: ${c.used.toLocaleString()} of ${c.budget.toLocaleString()} tokens (${Math.round(c.used / c.budget * 100)}%). Details are in the panel.`);
+      return;
+    }
+    case "/help": showRail("cmd-card"); return;
+    case "/think":
+      await patchSession({ think: !AG.cur.think });
+      logLine("notice", `Thinking is ${AG.cur.think ? "on" : "off"}.`);
+      return;
+    case "/mode": {
+      const modes = [...$("agent-mode").options].map((o) => o.value);
+      if (!arg) { logLine("notice", `Mode: ${AG.cur.mode}. Choose one of: ${modes.join(", ")}.`); return; }
+      if (!modes.includes(arg)) { logLine("err", `No mode "${arg}". Choose one of: ${modes.join(", ")}.`); return; }
+      await patchSession({ mode: arg });
+      refreshContext();
+      logLine("notice", `Mode: ${AG.cur.mode}.`);
+      return;
+    }
+    case "/model": {
+      const names = ["auto", ...state.models.map((m) => m.name)];
+      if (!arg) { logLine("notice", `Model: ${AG.cur.auto ? `auto (last: ${AG.cur.model})` : AG.cur.model}. Installed: ${names.slice(1).join(", ") || "none"}.`); return; }
+      if (!names.includes(arg)) { logLine("err", `"${arg}" isn't installed. Installed: ${names.slice(1).join(", ") || "none"}.`); return; }
+      $("agent-model").value = arg;
+      await $("agent-model").onchange({ target: $("agent-model") });
+      logLine("notice", `Model: ${arg}.`);
+      return;
+    }
+  }
+}
+
+// ---------- what's new ----------
+
+async function loadWhatsNew() {
+  let n;
+  try { n = await api("/api/whats-new"); } catch { return; }
+  if (!n.version) return;
+  const fresh = localStorage.getItem("seenVersion") !== n.version;
+  const items = n.sections.flatMap((s) => s.items.map((t) => ({ kind: s.title, t })));
+  const li = (x) => `<li><b>${esc(x.kind)}:</b> ${inlineMd(esc(x.t))}</li>`;
+  const html = `<h3><span>What's new <span class="ver">in ${esc(n.version)}</span></span>`
+    + `${fresh ? '<span class="new-dot" title="New since you last looked"></span>' : ""}</h3>`
+    + `<ul>${items.slice(0, 3).map(li).join("")}</ul>`
+    + (items.length > 3 ? `<details><summary class="hint">${items.length - 3} more</summary><ul>${items.slice(3).map(li).join("")}</ul></details>` : "")
+    + '<p class="hint"><a href="https://github.com/wchawkins/smolcoder/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog</a></p>';
+  document.querySelectorAll(".whats-new").forEach((el) => { el.innerHTML = html; el.classList.remove("hidden"); });
+  localStorage.setItem("seenVersion", n.version);
 }
 
 // ---------- event log ----------
@@ -187,16 +470,22 @@ function renderEvent(ev) {
       card.innerHTML = `<div class="approval-title">${esc(ev.summary)}</div>
         ${ev.preview ? `<pre class="diff">${diffHtml(ev.preview)}</pre>` : ""}
         <div class="approval-actions">
-          <button class="primary" data-d="allow">Allow</button>
-          <button data-d="always">Always allow ${esc(ev.name)}</button>
-          <button data-d="deny">Deny</button>
+          <button class="primary" data-d="allow" disabled>Allow</button>
+          <button data-d="always" disabled>Always allow ${esc(ev.name)}</button>
+          <button data-d="deny" disabled>Deny</button>
           <input class="feedback" placeholder="Optional: why not / what to do instead">
         </div>`;
       card.querySelectorAll("button").forEach((b) => {
         b.onclick = () => decide(ev.id, b.dataset.d, card);
       });
+      AG.asked[ev.id] = card;
       appendLog(card);
-      card.querySelector("button.primary").focus();
+      // Never focus Allow, and wake the buttons only after a pause: a key or click meant for something
+      // else (the Enter of the next task) must not approve a change nobody has read. The CLI does the
+      // same with drop_pending_keys.
+      setTimeout(() => card.querySelectorAll("button[data-d]").forEach((b) => {
+        if (!card.dataset.decided) b.disabled = false;
+      }), APPROVAL_PAUSE_MS);
       break;
     }
     case "tool_result": {
@@ -204,16 +493,22 @@ function renderEvent(ev) {
       const lines = ev.output.split("\n");
       const det = document.createElement("details");
       det.className = "tool-out" + (ev.ok ? "" : " failed");
-      det.innerHTML = `<summary>${esc(lines[0].slice(0, 160))}${lines.length > 1 ? ` <span class="hint">(+${lines.length - 1} lines)</span>` : ""}</summary><pre></pre>`;
+      det.innerHTML = `<summary>${esc(lines[0].slice(0, 160))}${lines.length > 1 ? ` <span class="hint">· ${lines.length} lines of output</span>` : ""}</summary><pre></pre>`;
       det.querySelector("pre").innerHTML = /^(Edited|---)/.test(ev.output) ? diffHtml(ev.output) : esc(ev.output);
       if (card) {
         card.querySelector(".tool-icon").textContent = ev.ok ? "✓" : "✗";
         card.classList.add(ev.ok ? "ok" : "failed");
-        card.appendChild(det);
-      } else appendLog(det);
+      }
+      const asked = AG.asked[ev.id];
+      if (asked) {                          // the result goes under the approval it followed, not above it
+        det.classList.add("after-approval");
+        asked.after(det);
+      } else if (card) card.appendChild(det);
+      else appendLog(det);
+      refreshContext();
       break;
     }
-    case "notice": logLine("notice", ev.text); break;
+    case "notice": logLine("notice", ev.text); refreshContext(); break;
     case "route": logLine("route", `→ ${ev.model}: ${ev.reason}`); break;
     case "error": logLine("err", ev.message); break;
     case "done": {
@@ -227,6 +522,7 @@ function renderEvent(ev) {
 }
 
 async function decide(callId, choice, card) {
+  card.dataset.decided = "1";
   const feedback = card.querySelector(".feedback").value.trim();
   card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
   try {
@@ -247,7 +543,15 @@ async function runTask(e) {
   e?.preventDefault();
   const input = $("agent-input");
   const task = input.value.trim();
-  if (!task || !AG.cur || AG.abort) return;
+  if (!task || !AG.cur) return;
+  const word = task.split(/\s/)[0];
+  if (WEB_COMMANDS.some(([n]) => n === word)) {
+    input.value = "";
+    updateSlashMenu();
+    await runCommand(word, task.slice(word.length).trim());
+    return;
+  }
+  if (AG.abort) return;
   input.value = "";
   const you = document.createElement("div");
   you.className = "ag-user msg";
@@ -257,43 +561,117 @@ async function runTask(e) {
 
   AG.abort = new AbortController();
   setAgentBusy(true);
+  const working = logLine("working", AG.cur.auto ? "Starting…" : `Starting ${AG.cur.model}…`);
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const secs = Math.round((Date.now() - started) / 1000);
+    working.textContent = `${AG.cur.auto ? "Starting" : `Starting ${AG.cur.model}`}… ${secs} s (loading a model takes a few seconds)`;
+  }, 1000);
+  const stopWorking = () => { clearInterval(tick); working.remove(); };
   try {
     const res = await fetch(`/api/agent/sessions/${AG.cur.id}/run`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ task }), signal: AG.abort.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-    await readNdjson(res, renderEvent);
+    await readNdjson(res, (ev) => { stopWorking(); renderEvent(ev); });
   } catch (err) {
     if (err.name === "AbortError") renderEvent({ type: "done", reason: "stopped", steps: 0, stats: {} });
     else logLine("err", err.message);
   }
+  stopWorking();
   AG.abort = null;
   setAgentBusy(false);
   AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`).catch(() => AG.cur);
   renderBar();
   refreshInMemory();
+  refreshContext();
   input.focus();
 }
 
 function setAgentBusy(on) {
   $("agent-run").classList.toggle("hidden", on);
   $("agent-stop").classList.toggle("hidden", !on);
-  for (const id of ["agent-model", "agent-mode", "agent-think", "agent-undo", "agent-clear"]) $(id).disabled = on;
+  $("agent-stop").title = "Stop (Esc)";
+  for (const id of ["agent-model", "agent-mode", "agent-think", "agent-undo", "agent-clear", "ctx-compact"]) $(id).disabled = on;
+}
+
+async function doCompact(focus) {
+  setAgentBusy(true);                           // no Stop: a summary can't be stopped halfway
+  $("agent-stop").classList.add("hidden");
+  $("agent-run").classList.remove("hidden");
+  $("agent-run").disabled = true;
+  const working = logLine("working", "Summarising the conversation…");
+  try {
+    const r = await api(`/api/agent/sessions/${AG.cur.id}/compact`, { method: "POST", body: { focus: focus || "" } });
+    logLine("notice", r.compacted
+      ? `Compacted: about ${r.before.toLocaleString()} → ${r.after.toLocaleString()} tokens.`
+      : "There's too little conversation to summarise yet.");
+  } catch (e) { logLine("err", e.message); }
+  working.remove();
+  setAgentBusy(false);
+  $("agent-run").disabled = false;
+  refreshContext();
+}
+
+async function doUndo() {
+  try {
+    const r = await api(`/api/agent/sessions/${AG.cur.id}/undo`, { method: "POST" });
+    logLine("notice", r.restored.length ? `Restored: ${r.restored.join(", ")}` : "Nothing had changed since that checkpoint.");
+  } catch (e) { logLine("err", e.message); }
+  AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`);
+  renderBar();
+  refreshContext();
+}
+
+async function doClear() {
+  await api(`/api/agent/sessions/${AG.cur.id}/clear`, { method: "POST" });
+  $("agent-log").innerHTML = "";
+  logLine("notice", "Started a new conversation in this folder.");
+  showWelcome();
+  refreshContext();
 }
 
 // ---------- wiring ----------
 
 $("tab-chat").onclick = () => setUiMode("chat");
 $("tab-agent").onclick = () => setUiMode("agent");
-$("new-chat").addEventListener("click", (e) => {
-  if (localStorage.getItem("uiMode") === "agent") { e.stopImmediatePropagation(); showOpenForm(); }
-}, true);
 $("agent-open-form").addEventListener("submit", createSession);
 $("agent-composer").addEventListener("submit", runTask);
+$("agent-input").addEventListener("input", updateSlashMenu);
+$("agent-input").addEventListener("blur", () => $("slash-menu").classList.add("hidden"));
 $("agent-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); runTask(); }
+  const open = !$("slash-menu").classList.contains("hidden");
+  const found = open ? slashMatches() : [];
+  if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    AG.menuSel = (AG.menuSel + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+    updateSlashMenu();
+    return;
+  }
+  if (open && e.key === "Tab" && found.length) {
+    e.preventDefault();
+    completeSlash(found[AG.menuSel][0], found[AG.menuSel][1]);
+    return;
+  }
+  if (open && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); $("slash-menu").classList.add("hidden"); return; }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    const word = $("agent-input").value.trim().split(/\s/)[0];
+    if (open && found.length && !WEB_COMMANDS.some(([n]) => n === word)) {
+      // Fill in the command only: a habitual Enter after "/" must not run /undo or /clear unseen.
+      completeSlash(found[AG.menuSel][0], found[AG.menuSel][1]);
+      return;
+    }
+    runTask();
+  }
 });
+document.addEventListener("keydown", (e) => {      // Esc stops a run, unless a dialog is open to close
+  if (e.key !== "Escape" || !AG.abort) return;
+  if (!$("settings").classList.contains("hidden")) return;
+  $("agent-stop").click();
+});
+document.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => setUiMode(b.dataset.go); });
 $("agent-stop").onclick = async () => {
   if (AG.cur) await api(`/api/agent/sessions/${AG.cur.id}/stop`, { method: "POST" }).catch(() => {});
 };
@@ -310,20 +688,26 @@ $("agent-model").onchange = async (e) => {
   setTimeout(() => { st.textContent = ""; }, 4000);
   refreshInMemory();
 };
-$("agent-mode").onchange = (e) => patchSession({ mode: e.target.value });
+$("agent-mode").onchange = async (e) => { await patchSession({ mode: e.target.value }); refreshContext(); };
 $("agent-think").onchange = (e) => patchSession({ think: e.target.checked });
-$("agent-undo").onclick = async () => {
-  try {
-    const r = await api(`/api/agent/sessions/${AG.cur.id}/undo`, { method: "POST" });
-    logLine("notice", r.restored.length ? `Restored: ${r.restored.join(", ")}` : "Nothing had changed since that checkpoint.");
-  } catch (e) { logLine("err", e.message); }
-  AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`);
-  renderBar();
-};
+$("agent-undo").onclick = doUndo;
 $("agent-clear").onclick = async () => {
-  await api(`/api/agent/sessions/${AG.cur.id}/clear`, { method: "POST" });
-  $("agent-log").innerHTML = "";
-  logLine("notice", "Started a new conversation in this folder.");
+  const b = $("agent-clear");
+  if (b.dataset.armed !== "1") {              // two clicks: the agent forgets this conversation
+    b.dataset.armed = "1"; b.textContent = "Clear the conversation?"; b.classList.add("danger");
+    setTimeout(() => { b.dataset.armed = ""; b.textContent = "Clear"; b.classList.remove("danger"); }, 4000);
+    return;
+  }
+  b.dataset.armed = ""; b.textContent = "Clear"; b.classList.remove("danger");
+  await doClear();
 };
+$("ctx-mini").onclick = toggleRail;
+$("agent-path").addEventListener("change", (e) => {     // a typed path: show it in the browser too
+  if (e.target.value.trim()) browse(e.target.value.trim()).catch(() => {});
+});
+$("ctx-compact").onclick = () => doCompact("");
+$("browser-up").onclick = () => AG.browsed?.parent && browse(AG.browsed.parent);
+renderCommandList();
+loadWhatsNew();
 
-if (localStorage.getItem("uiMode") === "agent") setUiMode("agent");
+setUiMode(localStorage.getItem("uiMode") === "chat" ? "chat" : "agent");   // Agent is the main page

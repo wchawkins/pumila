@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 
 WHEEL_NEEDS = ("smolcoder/core/prompts/agent.md", "smolcoder/server/static/app.js",
-               "smolcoder/server/static/index.html", "smolcoder/cli/setup.py")
+               "smolcoder/server/static/index.html", "smolcoder/server/static/favicon.svg", "smolcoder/cli/setup.py",
+               "smolcoder/CHANGELOG.md")
 SDIST_NEEDS = ("pyproject.toml", "README.md", "LICENSE", "install.sh", "install.ps1", "evals/lib.sh",
                "src/smolcoder/__init__.py", "tests/fixtures/mock_ollama.py")
 SDIST_NEVER = ("evals/results", "data/", ".venv", ".github", ".claude", "CLAUDE.md")

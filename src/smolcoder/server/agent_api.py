@@ -6,6 +6,9 @@ NDJSON (the same event dicts the CLI renders). Approvals wait on a future
 that `POST .../approve` resolves. `POST .../stop`, or closing the stream,
 cancels the run.
 
+`GET .../context` shows what fills the context window, measured as the trimmer
+measures it, so the web meter reaches the budget exactly when a trim happens.
+
 Sessions live in memory and are lost when the server restarts.
 """
 from __future__ import annotations
@@ -22,6 +25,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..core.agent import Agent, ApprovalRequest, Decision, Done, Error
+from ..core.agent.context import TRIM_TARGET
+from ..core.agent.loop import CompactError
 from ..core.config import load_config
 from ..core.llm import OllamaBackend
 from ..core.models import ModelManager
@@ -38,10 +43,11 @@ class WebSession:
         self.queue: asyncio.Queue | None = None
         self.pending: dict[str, asyncio.Future] = {}
         self.last_task = ""
+        self.compacting = False
 
     @property
     def busy(self) -> bool:
-        return self.task is not None and not self.task.done()
+        return self.compacting or (self.task is not None and not self.task.done())
 
     async def approver(self, req: ApprovalRequest) -> Decision:
         fut = asyncio.get_running_loop().create_future()
@@ -99,6 +105,10 @@ class SessionPatch(BaseModel):
 
 class RunReq(BaseModel):
     task: str
+
+
+class CompactReq(BaseModel):
+    focus: str = ""
 
 
 class ApproveReq(BaseModel):
@@ -223,6 +233,39 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
         except CheckpointError as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True, "restored": changed}
+
+    @router.get("/sessions/{sid}/context")
+    async def context(sid: str):
+        a = get(sid).agent
+        rep = await a.context_report()
+        ratio = a.token_ratio
+        parts = {"instructions": rep.instructions, "project": rep.project, "user": rep.user,
+                 "replies": rep.replies + rep.tool_calls, "tool_results": rep.tool_results, "summary": rep.summary}
+        parts = {k: round(v * ratio) for k, v in parts.items()}
+        used, budget = a.context_fill()
+        if not a.messages:              # before the first task: what the first request will carry
+            used = sum(parts.values())
+        return {"num_ctx": rep.num_ctx, "budget": budget, "used": used, "trim_to": round(budget * TRIM_TARGET),
+                "tools": round(rep.tools * ratio), "reserve": rep.reserve, "parts": parts,
+                "project_file": rep.project_file,
+                "items": [{"label": label, "tokens": round(n * ratio)} for label, n in rep.items]}
+
+    @router.post("/sessions/{sid}/compact")
+    async def compact(sid: str, req: CompactReq):
+        s = get(sid)
+        if s.busy:
+            raise HTTPException(409, "Stop the current task first.")
+        s.compacting = True
+        try:
+            res = await s.agent.compact(req.focus.strip())
+        except CompactError as e:
+            raise HTTPException(400, str(e)) from e
+        finally:
+            s.compacting = False
+        if res is None:
+            return {"ok": True, "compacted": False}
+        ratio = s.agent.token_ratio          # in the meter's terms
+        return {"ok": True, "compacted": True, "before": round(res[0] * ratio), "after": round(res[1] * ratio)}
 
     @router.post("/sessions/{sid}/clear")
     def clear(sid: str):

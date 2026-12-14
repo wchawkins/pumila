@@ -90,6 +90,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `server.py`: `AcpSession` wraps one `Agent` and renders its events as `session/update`. The **approver**, not the `ApprovalRequest` event, sends `session/request_permission`, so it's sent once. Edit and write approvals carry the whole-file diff from `builtin.proposed_change`. Done reasons map to stop reasons in `convert.py`; a cancelled run answers `cancelled`.
   - Mode, model and thinking are `configOptions` (plus legacy `modes`). Slash commands are handled before the agent runs, only when the first word is a known command (a prompt starting with a path is a task).
   - Files are read from and written to disk and commands run in our sandbox, not through the editor's `fs/` and `terminal/` methods. No MCP, images or `session/load` yet.
+- `server/agent_api.py` also serves `GET .../context` (the web meter: `Agent.context_report()` scaled by `token_ratio`, with `Agent.context_fill()`, the trimmer's own measure, as the total) and `POST .../compact`. `server/info_api.py` lists folder names for the folder browser (`GET /api/fs/dirs`: no files, no hidden folders) and serves the latest released CHANGELOG section as "What's new" (`GET /api/whats-new`; the wheel carries `CHANGELOG.md` through hatch `force-include`).
 - `server/static/agent.js` renders the event stream; `app.js` handles chat and models. They share the helpers in `app.js` (`api`, `esc`, `renderMarkdown`, `readNdjson`).
 
 **Agent engine (`core/agent`, `core/tools`):**
@@ -100,7 +101,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - With piped stdin, approvals go to stdout's terminal, opened by its device name (`_tty_prompt`): on macOS asyncio's kqueue can't watch `/dev/tty` itself, and prompt_toolkit then raises EOFError. Tests stub `_tty_prompt`, or a run in a real terminal would wait for an answer. On Windows it's a plain `PromptSession()`: prompt_toolkit reads the console (`CONIN$`) itself.
   - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `smolcoder` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
 - `cli/render.py: activity_line` turns each tool result into one plain line, reading facts from the tools' own result wording (`tools/builtin.py`, `tools/edit.py`, the decline and no-approver texts in `agent/loop.py`). `tests/test_render.py::test_lines_from_the_real_tools` runs the real tools through it: change both together.
-- Approval menus (`render.choose`) drop keys typed before they appeared (`drop_pending_keys`); otherwise the Enter of a habitual "y⏎" approves the next action unseen.
+- Approval menus (`render.choose`) drop keys typed before they appeared (`drop_pending_keys`); otherwise the Enter of a habitual "y⏎" approves the next action unseen. The web approval card does the same its own way: it never takes focus, and its buttons wake up after `APPROVAL_PAUSE_MS` (`agent.js`).
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
 - Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run; Ollama's "invalid arguments in call to tool" stream error, when a model's tool call isn't JSON, counts as an invalid step and gets a retry prompt rather than ending the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
 - `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:
@@ -193,8 +194,12 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 - If the model can't think, the server retries once with `think=false` and sends a `notice`.
 - The partial reply is saved in the generator's `finally`, so it survives Stop.
 
-**Frontend (`server/static/app.js`):**
+**Frontend (`server/static/`):**
 - No framework, no build step, no third-party JS.
+- The web task box takes slash commands (`WEB_COMMANDS` in `agent.js`): only a known first word is a command, as in the CLI and ACP. Keep their wording in step with `cli/session.py: COMMANDS`.
+- Layout: the sidebar holds "Open a project folder" (the folder browser) and the session list; the middle is the conversation; the right panel (`#rail`, open by default; » hides it to `#rail-strip`) holds Models (in memory with Unload, `POST /api/models/unload` → `ModelManager.unload_all()`; Load per model goes through the session's or chat's own model switch, so one model stays in memory; `GET /api/models` adds each model's `capabilities` from `show()`), then the session cards (`.session-only`, shown with `body.has-session`). There is no Models dialog any more.
+- Agent is the main page and the default; Chat (no files) is the plain chat that grew into smolcoder, kept for questions without a project.
+- Colours live only in `style.css`'s palette (light, and dark twice: `data-theme="dark"` and the system setting unless `data-theme="light"`). Every text colour passes WCAG AA on the page and panel backgrounds; check a new one before using it. `theme.js` sets the chosen theme in `<head>` so it never flashes. The logo is drawn inline with the palette's variables; `favicon.svg` is its fixed-colour copy.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
 - Destructive actions use two-click confirmation, not `confirm()`.
 - `DEFAULT_MODEL` is `qwen3.5:9b`. The suggested models live in `core/models/catalog.py` (served at `GET /api/models/suggested`; the web UI and `smolcoder setup` both read it). Keep them at or under ~10 GB, mark `tested` only for models measured on the ladder, and recheck sizes on ollama.com/library before a release.

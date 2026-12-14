@@ -1,6 +1,7 @@
-"""Web server for the smolcoder browser UI (chat mode for now; agent mode comes next)."""
+"""Web server for the smolcoder browser UI: Agent (a project folder) and Chat (no files)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
 from pathlib import Path
@@ -18,6 +19,7 @@ from ..core.models import ModelManager
 from ..core.models.catalog import SUGGESTED
 from .agent_api import create_agent_router
 from .auth import LocalOnlyAuth, load_or_create_token
+from .info_api import create_info_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 NO_THINKING_NOTICE = "This model doesn't support thinking. Answering without it."
@@ -77,6 +79,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     app.state.token = token
     app.add_middleware(LocalOnlyAuth, token=token, extra_hosts=extra_hosts)
     app.include_router(create_agent_router(backend, models))
+    app.include_router(create_info_router())
 
     def require_conv(conv_id: int) -> dict:
         conv = store.get_conversation(conv_id)
@@ -96,9 +99,19 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     @app.get("/api/models")
     async def list_models():
         try:
-            return await backend.list_models()
+            found = await backend.list_models()
         except httpx.HTTPError as e:
             raise _unreachable(e) from e
+
+        async def capabilities(name: str) -> list[str] | None:
+            try:
+                return (await backend.show(name)).get("capabilities")
+            except (OllamaError, httpx.HTTPError):
+                return None          # unknown: the UI just shows no tags
+
+        # What each model can do (tools, thinking, vision): a model without tools can't run the agent.
+        caps = await asyncio.gather(*(capabilities(m["name"]) for m in found))
+        return [{**m, "capabilities": c} for m, c in zip(found, caps, strict=True)]
 
     @app.get("/api/models/suggested")
     def suggested():
@@ -134,6 +147,15 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     async def activate(req: ActivateReq):
         try:
             return await models.activate(req.name, req.num_ctx)
+        except OllamaError as e:
+            raise HTTPException(e.status, e.message) from e
+        except httpx.HTTPError as e:
+            raise _unreachable(e) from e
+
+    @app.post("/api/models/unload")
+    async def unload_all():
+        try:
+            return {"ok": True, "unloaded": await models.unload_all()}
         except OllamaError as e:
             raise HTTPException(e.status, e.message) from e
         except httpx.HTTPError as e:
