@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import signal
 import time
 from dataclasses import replace
@@ -54,7 +55,39 @@ HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
 [bold]Approvals[/]
   Choose with ↑↓ and Enter, or press 1–4 (y, a, n and s work too).
   "No" lets you tell the model what to do instead.
-While the agent works, Ctrl+C stops it."""
+While the agent works, Ctrl+C stops it.
+[bold]Version[/]
+  smolcoder """ + __version__ + """. To update: uv tool upgrade smolcoder (or pipx upgrade smolcoder)."""
+
+UPDATE = f"This is smolcoder {__version__}. To update it, run uv tool upgrade smolcoder (or pipx upgrade smolcoder) " \
+         "in your terminal."
+_SHELL_ALONE = re.compile(r"(ls|pwd)(\s+-\S+)*")                       # `ls`, `ls -la`, `pwd`
+_ABOUT_US = re.compile(r"\bsmolcoder\b.*\b(version|update|upgrade|install)|"
+                       r"\b(version|update|upgrade|install)\w*\b.*\bsmolcoder\b", re.IGNORECASE)
+
+
+def input_hint(text: str) -> str | None:
+    """What to say instead of starting the agent, when the input is clearly meant for the terminal or
+    for smolcoder itself; None for a task. Seen in real sessions: `init`, `ls`, `smolcoder --version`,
+    `-- version`, a script's path, "How do I update smolcoder?". Each started a model run that couldn't
+    help (the model knows nothing about smolcoder). Only short, unmistakable inputs are caught: "clear
+    the cache in app.py" is a task."""
+    words = text.split()
+    first = words[0].lower() if words else ""
+    word = first.rstrip(".!?")
+    if len(words) == 1 and ("/" + word in COMMANDS or word == "quit"):
+        return f"Did you mean /{word}? Commands start with a slash; /help lists them."
+    if first == "smolcoder" or text.startswith("-"):
+        return "That's a terminal command: run it in your shell, not here. " + UPDATE
+    if len(words) == 1 and text.startswith(("~/", "./", "../")):
+        return ("That looks like something to run in your terminal; smolcoder doesn't run what you type. "
+                f"To have the agent run it, ask, for example: run {text.rstrip('.')}")
+    if _SHELL_ALONE.fullmatch(text):
+        return ("That's a terminal command; smolcoder doesn't run what you type. To have the agent look, "
+                "ask, for example: list the files in this folder.")
+    if _ABOUT_US.search(text) and (text.rstrip().endswith("?") or first in ("how", "what", "which")):
+        return UPDATE
+    return None
 
 
 # The "/" suggestions. prompt_toolkit's default is grey blocks; instead: the terminal's own background, the
@@ -271,6 +304,9 @@ class Session:
             if text.startswith("/"):
                 if await self.command(text) == "exit":
                     return 0
+                continue
+            if hint := input_hint(text):
+                self.console.print(f"[dim]› {escape(hint)}[/]")
                 continue
             await self.run_task(text)
 

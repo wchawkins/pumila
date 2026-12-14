@@ -4,6 +4,10 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- The terminal session answers some inputs itself instead of starting the agent: a command typed without its slash (`init` → "Did you mean /init?"), terminal commands such as `smolcoder --version`, `ls` or a script's path, and questions about smolcoder's version or how to update it. `/help` shows the version and how to update.
+
 ### Security
 
 - A project's own `.smolcoder/config.toml` is checked: it can lower the context but not raise it above yours (a larger one can run a 16 GB Mac out of GPU memory), it can't choose an Ollama cloud model (that would send the project's code off this computer), and it must be a file inside the project, not a link to one elsewhere. A setting of the wrong type or out of range, from any config, is skipped with a note instead of stopping smolcoder, and so is a file that isn't valid TOML.
