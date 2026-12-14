@@ -52,11 +52,14 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
+        # Asks the way the installers do, through uv (no cache of its own, but PyPI's CDN may still
+        # serve an older page). A plain request with Cache-Control: max-age=0 saw 0.3.0 while uv,
+        # straight after, didn't.
         run: |
+          uv venv -q "$RUNNER_TEMP/probe"
           for _ in $(seq 1 40); do
-            page=$(curl -fsSL -H "Accept: application/vnd.pypi.simple.v1+json" -H "Cache-Control: max-age=0" \
-              https://pypi.org/simple/smolcoder/ || true)
-            if grep -qF "smolcoder-${VERSION#v}-" <<< "$page"; then
+            if uv pip install -q --dry-run --no-deps --no-cache --python "$RUNNER_TEMP/probe" \
+                "smolcoder==${VERSION#v}" 2>/dev/null; then
               echo "PyPI lists smolcoder ${VERSION#v}."
               exit 0
             fi

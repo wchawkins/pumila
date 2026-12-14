@@ -55,7 +55,7 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
             out = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 # A relative pathspec: an absolute one must match git's own spelling of the root
                 # (Windows short names like RUNNER~1 don't), or git fails and .gitignore is ignored.
-                ["git", *base_git_args(), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                ["git", *base_git_args(ws.root), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
                  sub.relative_to(ws.root).as_posix() or "."],
                 cwd=ws.root, capture_output=True, timeout=20, check=True,
             ).stdout.decode(errors="replace")

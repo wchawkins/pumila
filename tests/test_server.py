@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from smolcoder.core.llm import OllamaBackend
-from smolcoder.server.app import create_app
+from smolcoder.server.app import UNREACHABLE, create_app
 
 TOKEN = "t" * 43
 
@@ -34,7 +34,12 @@ def test_health_when_ollama_down():
     with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as c:
         h = c.get("/api/health").json()
         assert h["ok"] is False
-        assert c.get("/api/models").status_code == 503
+        r = c.get("/api/models")
+        assert r.status_code == 503
+        # A fixed message: the exception's text (addresses, internals) stays in the server log.
+        assert h["error"] == r.json()["detail"] == UNREACHABLE
+        out = lines(c.post("/api/models/pull", json={"name": "qwen3.5:9b"}))
+        assert out == [{"error": UNREACHABLE}]
 
 
 def test_activate_keeps_one_model_in_memory(client, mock):

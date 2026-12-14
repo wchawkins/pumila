@@ -17,6 +17,7 @@ import fnmatch
 import os
 import re
 import signal
+import stat
 import time
 import weakref
 from dataclasses import dataclass, field
@@ -196,6 +197,14 @@ def stop_jobs_on_hangup(terminate: bool = False) -> None:
             pass
 
 
+def _hard_linked(path: Path) -> bool:
+    try:
+        st = path.stat()
+    except OSError:
+        return False                      # a new file
+    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
+
+
 class Workspace:
     def __init__(self, root: str | os.PathLike, allow_secrets: bool = False):
         self.root = Path(root).resolve(strict=True)
@@ -224,6 +233,11 @@ class Workspace:
         protected = next((p for p in rel.parts if _name_key(p) in PROTECTED_WRITE_DIRS), None)
         if for_write and protected:
             raise SandboxError(f"'{rel.as_posix()}' is inside {protected}/, which the agent may not modify.")
+        if for_write and _hard_linked(resolved):
+            # The same file is also somewhere else (package managers' caches link files into .venv and
+            # node_modules), possibly outside the workspace: writing it would change that copy too.
+            raise SandboxError(f"'{rel.as_posix()}' is hard-linked to another file, maybe outside the workspace; "
+                               "smolcoder won't write it.")
         return resolved
 
     def rel(self, path: Path) -> str:

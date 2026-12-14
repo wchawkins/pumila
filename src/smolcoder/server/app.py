@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import mimetypes
 from pathlib import Path
 
@@ -30,8 +31,19 @@ def ndjson(obj: dict) -> str:
     return json.dumps(obj) + "\n"
 
 
+# What the browser is told when Ollama doesn't answer. The exception's own text stays out of responses
+# (it can carry internals such as paths); the server's log has it.
+UNREACHABLE = "Ollama isn't reachable. Is it running?"
+log = logging.getLogger("smolcoder.server")
+
+
+def unreachable(e: Exception) -> str:
+    log.warning("Ollama request failed: %r", e)
+    return UNREACHABLE
+
+
 def _unreachable(e: Exception) -> HTTPException:
-    return HTTPException(503, f"Ollama unreachable: {e}")
+    return HTTPException(503, unreachable(e))
 
 
 class PullReq(BaseModel):
@@ -94,7 +106,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
         try:
             return {"ok": True, "version": await backend.version(), "host": backend.host}
         except Exception as e:  # noqa: BLE001 - any failure means "not reachable"
-            return {"ok": False, "error": str(e), "host": backend.host}
+            return {"ok": False, "error": unreachable(e), "host": backend.host}
 
     @app.get("/api/models")
     async def list_models():
@@ -128,7 +140,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
                 async for chunk in backend.pull_stream(name):
                     yield ndjson(chunk)
             except httpx.HTTPError as e:
-                yield ndjson({"error": f"Ollama unreachable: {e}"})
+                yield ndjson({"error": unreachable(e)})
 
         return StreamingResponse(gen(), media_type="application/x-ndjson")
 
@@ -249,8 +261,10 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
                             yield ndjson({"done": True, "stats": stats})
                     if not retry:
                         break
-            except (httpx.HTTPError, OllamaError) as e:
-                yield ndjson({"error": f"Ollama unreachable: {e}"})
+            except OllamaError as e:                  # Ollama's own answer, e.g. a model that won't load
+                yield ndjson({"error": e.message})
+            except httpx.HTTPError as e:
+                yield ndjson({"error": unreachable(e)})
             finally:
                 # Runs on completion and when the client presses Stop (disconnects),
                 # so partial replies are kept.

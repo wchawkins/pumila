@@ -79,7 +79,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 **Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
 
-**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted.
+**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted. For the same reason it can lower `num_ctx` but not raise it above yours, and it can't choose an Ollama cloud model.
 
 ## Use it in your editor
 

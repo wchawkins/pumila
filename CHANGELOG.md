@@ -2,6 +2,19 @@
 
 All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## [Unreleased]
+
+### Security
+
+- A project's own `.smolcoder/config.toml` is checked: it can lower the context but not raise it above yours (a larger one can run a 16 GB Mac out of GPU memory), it can't choose an Ollama cloud model (that would send the project's code off this computer), and it must be a file inside the project, not a link to one elsewhere. A setting of the wrong type or out of range, from any config, is skipped with a note instead of stopping smolcoder, and so is a file that isn't valid TOML.
+- The agent won't write a file that's hard-linked to another (package managers link files from their caches into `.venv` and `node_modules`): the change would reach the other copy too, maybe outside the project.
+- Undo checkpoints use the project folder as git's work tree, even when the repository's config (`core.worktree`) or a `.git` file points somewhere else.
+- When Ollama can't be reached, the web UI gets a fixed message rather than the error's own text; the server's log keeps the details.
+
+### Fixed
+
+- The release's install check waited for PyPI by asking it directly, then installed with uv, which could still see an older copy of PyPI's index (0.3.0's Ubuntu check failed this way). It now waits by asking through uv.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
