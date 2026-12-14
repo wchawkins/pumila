@@ -10,6 +10,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Changed
 
+- Long tasks re-read less of the prompt after the context fills up. When smolcoder trims old tool output, it now cuts deeper (to half the context) so it trims less often, removes output that a later call replaced first, shortens the text of old edits whose changes are already in the files, and goes by the token counts Ollama reports rather than an estimate. Each trim makes Ollama process the whole prompt again; on the tier 3 evals this time fell by about a third, with the same pass rate. An edit that copies a "[… removed …]" placeholder from the trimmed history is refused.
 - Releases now check the PyPI install on Ubuntu, Windows and macOS themselves, once PyPI's index lists the new version. Before, that check never started on its own.
 
 ## [0.2.0] - 2026-12-13

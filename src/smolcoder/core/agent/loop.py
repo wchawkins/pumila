@@ -30,7 +30,16 @@ from ..tools.builtin import ToolFailure, default_registry, run_tool
 from ..tools.checkpoint import Checkpointer, CheckpointError, is_cache
 from ..tools.permissions import Permissions
 from ..tools.sandbox import SandboxError, Workspace
-from .context import budget_for, elide_old_tool_outputs, message_tokens, render_for_summary, split_for_summary
+from .context import (
+    EDIT_ARGS,
+    TRIM_MARKERS,
+    TRIM_TARGET,
+    budget_for,
+    message_tokens,
+    render_for_summary,
+    split_for_summary,
+    trim_tool_outputs,
+)
 from .events import (
     ApprovalRequest,
     Content,
@@ -120,6 +129,7 @@ class Agent:
         self._same_calls = 0                    # how many times in a row it has come back identical
         self._no_change_edits: dict[str, int] = {}   # per path: edits that would have changed nothing
         self._undo_note = ""                    # told to the model with the next task, after an undo
+        self._token_ratio = 1.0                 # real tokens (Ollama's count) per estimated token, from the last reply
 
     # ------------------------------------------------------------ settings
 
@@ -299,6 +309,7 @@ class Agent:
                 calls: list[dict] = []
                 error = None
                 said, thought = RepeatedLines(), RepeatedLines()
+                sent = message_tokens(self.messages) + estimate_tokens(json.dumps(self._tool_schemas()))
                 stream = self.backend.chat_stream(self.model, self.messages, self._options(),
                                                   think, self._tool_schemas())
                 # aclosing: leaving the loop early must close the HTTP stream, or Ollama keeps generating.
@@ -323,6 +334,8 @@ class Agent:
                             self.stats["eval_count"] += chunk.get("eval_count") or 0
                             self.stats["eval_seconds"] += (chunk.get("eval_duration") or 0) / 1e9
                             self.stats["prompt_eval_count"] += chunk.get("prompt_eval_count") or 0
+                            if chunk.get("prompt_eval_count") and sent:
+                                self._token_ratio = min(2.0, max(1.0, chunk["prompt_eval_count"] / sent))
                             self.stats["prompt_eval_seconds"] += (chunk.get("prompt_eval_duration") or 0) / 1e9
                 if said.looping or thought.looping:
                     # Seen in the evals: a model talking itself in circles for minutes without acting.
@@ -459,6 +472,11 @@ class Agent:
             return
         assert isinstance(args, dict)
         yield ToolCall(call_id, name, args)
+        if any(mark in str(args.get(k) or "") for k in EDIT_ARGS.get(name, ()) for mark in TRIM_MARKERS):
+            # A note from the trimmed history, copied as if it were the file's text: never write it.
+            yield result(False, "That text contains a placeholder from your trimmed history ('[… removed …]'), "
+                                "not real file content. Read the file and use its actual text.")
+            return
 
         ctx = ToolContext(self.workspace, self.config.command_timeout)
         verdict = self.permissions.check(name, tool.risk)
@@ -506,12 +524,14 @@ class Agent:
     # ------------------------------------------------------------ context window
 
     async def _fit_context(self) -> AsyncIterator[Event]:
+        # The estimate runs low on code: scale it by what Ollama really counted last time.
+        ratio = self._token_ratio
         tools_tokens = estimate_tokens(json.dumps(self._tool_schemas()))
-        budget = budget_for(self.config.num_ctx, tools_tokens)
-        if message_tokens(self.messages) <= budget:
+        budget = budget_for(self.config.num_ctx, round(tools_tokens * ratio))
+        if message_tokens(self.messages) * ratio <= budget:
             return
-        n = elide_old_tool_outputs(self.messages)
-        if message_tokens(self.messages) <= budget:
+        n = trim_tool_outputs(self.messages, round(budget * TRIM_TARGET), ratio)
+        if message_tokens(self.messages) * ratio <= budget:
             yield Notice(f"Trimmed {n} old tool outputs to stay within the {self.config.num_ctx}-token context.")
             return
         head, middle, tail = split_for_summary(self.messages)
