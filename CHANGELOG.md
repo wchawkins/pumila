@@ -6,6 +6,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- `/status`, in the terminal and in editors: the version and how to update, the model and whether it's in memory, the approval mode, thinking, the context size and how full it is, Ollama's address and version, the config files read and the project's instructions file. Each setting says where it came from: the default, your config, the project's, the command line, or a change made in this session.
 - The terminal session answers some inputs itself instead of starting the agent: a command typed without its slash (`init` → "Did you mean /init?"), terminal commands such as `smolcoder --version`, `ls` or a script's path, and questions about smolcoder's version or how to update it. `/help` shows the version and how to update.
 
 ### Security

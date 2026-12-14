@@ -28,6 +28,7 @@ from ..core.agent.loop import CompactError, ContextReport
 from ..core.config import Config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
+from ..core.status import UPDATE_COMMAND, status_rows
 from ..core.text import estimate_tokens
 from ..core.tools import MODES, Workspace
 from ..core.tools.checkpoint import CheckpointError
@@ -36,6 +37,7 @@ from .render import AutoDeny, Renderer, StopRun, TerminalApprover, _elapsed, wor
 
 # name -> (arguments, description). Drives both /help and the suggestions shown after typing "/".
 COMMANDS = {
+    "/status": ("", "show the version, model, settings and where each setting came from"),
     "/model": ("[name]", "show or switch the model; /model auto lets the router choose"),
     "/mode": ("[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"),
     "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
@@ -57,10 +59,9 @@ HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
   "No" lets you tell the model what to do instead.
 While the agent works, Ctrl+C stops it.
 [bold]Version[/]
-  smolcoder """ + __version__ + """. To update: uv tool upgrade smolcoder (or pipx upgrade smolcoder)."""
+  smolcoder """ + __version__ + ". To update: " + UPDATE_COMMAND + ". /status shows your settings."
 
-UPDATE = f"This is smolcoder {__version__}. To update it, run uv tool upgrade smolcoder (or pipx upgrade smolcoder) " \
-         "in your terminal."
+UPDATE = f"This is smolcoder {__version__}. To update it, run {UPDATE_COMMAND} in your terminal."
 _SHELL_ALONE = re.compile(r"(ls|pwd)(\s+-\S+)*")                       # `ls`, `ls -la`, `pwd`
 _ABOUT_US = re.compile(r"\bsmolcoder\b.*\b(version|update|upgrade|install)|"
                        r"\b(version|update|upgrade|install)\w*\b.*\bsmolcoder\b", re.IGNORECASE)
@@ -375,6 +376,13 @@ class Session:
             await self.jobs_command(arg)
         elif cmd == "/stats":
             render_stats(c, self.renderer.last_stats)
+        elif cmd == "/status":
+            grid = Table.grid(padding=(0, 2))          # wrapped lines stay under their value
+            grid.add_column(style="dim", no_wrap=True)
+            grid.add_column()
+            for label, text in await status_rows(self.agent):
+                grid.add_row(label, escape(text))
+            c.print(grid)
         elif cmd == "/context":
             render_context(c, await self.agent.context_report())
         elif cmd == "/compact":

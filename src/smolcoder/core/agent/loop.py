@@ -104,6 +104,7 @@ class Agent:
         self.models = models
         self.workspace = workspace
         self.config = config
+        self.start_config = config          # as loaded, for /status: what this session has changed since
         self.approver = approver
         self.registry = registry or default_registry()
         self.permissions = Permissions(config.mode)  # type: ignore[arg-type]
