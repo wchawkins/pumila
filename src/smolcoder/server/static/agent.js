@@ -1,7 +1,8 @@
 // Agent mode: one session per project folder. Renders the engine's event stream
 // (the same events the CLI shows) and handles approvals. Uses helpers from app.js.
 
-const AG = { sessions: [], cur: null, abort: null, block: null, blockText: "", cards: {} };
+const AG = { sessions: [], cur: null, abort: null, block: null, blockText: "", cards: {}, asked: {} };
+const APPROVAL_PAUSE_MS = 600;   // approval buttons wake up after this, so a stray key can't approve
 
 // ---------- mode switch ----------
 
@@ -10,9 +11,12 @@ function setUiMode(mode) {
   localStorage.setItem("uiMode", mode);
   $("tab-chat").classList.toggle("active", !agent);
   $("tab-agent").classList.toggle("active", agent);
+  $("tab-chat").setAttribute("aria-selected", String(!agent));
+  $("tab-agent").setAttribute("aria-selected", String(agent));
   for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings"]) $(id).classList.toggle("hidden", agent);
   for (const id of ["agent-view", "agent-list"]) $(id).classList.toggle("hidden", !agent);
   $("new-chat").textContent = agent ? "+ Open folder" : "+ New chat";
+  document.title = agent ? "smolcoder" : "smolcoder · Chat";
   if (agent) loadSessions();
 }
 
@@ -31,10 +35,17 @@ function renderSessionList() {
     const li = document.createElement("li");
     if (AG.cur?.id === s.id) li.classList.add("active");
     li.innerHTML = `<span class="title" title="${esc(s.workspace)}">${esc(s.name)}</span>
-      <span class="acts"><button title="Close session">✕</button></span>`;
+      <span class="acts"><button title="Close session: stops its background jobs and forgets its conversation"
+        aria-label="Close ${esc(s.name)}">✕</button></span>`;
+    li.tabIndex = 0;
     li.onclick = () => openSession(s.id);
-    li.querySelector("button").onclick = async (e) => {
+    li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) openSession(s.id); };
+    const close = li.querySelector("button");
+    close.onclick = async (e) => {
       e.stopPropagation();
+      if (close.dataset.armed !== "1") {      // two clicks: closing stops its servers and loses its history
+        close.dataset.armed = "1"; close.textContent = "Close?"; close.style.color = "var(--danger)"; return;
+      }
       await api(`/api/agent/sessions/${s.id}`, { method: "DELETE" });
       if (AG.cur?.id === s.id) { AG.cur = null; }
       loadSessions();
@@ -85,11 +96,30 @@ async function openSession(id) {
   $("agent-open").classList.add("hidden");
   $("agent-session").classList.remove("hidden");
   $("agent-log").innerHTML = "";
-  AG.block = null; AG.cards = {};
-  logLine("notice", `Working in ${AG.cur.workspace}. Earlier output from this session isn't shown after a reload, but the agent remembers the conversation.`);
+  AG.block = null; AG.cards = {}; AG.asked = {};
+  if (AG.cur.last_task) {
+    logLine("notice", `Working in ${AG.cur.workspace}. Earlier output from this session isn't shown after a reload, but the agent remembers the conversation.`);
+  } else showWelcome();
   renderBar();
   renderSessionList();
   $("agent-input").focus();
+}
+
+const EXAMPLES = ["Explain how this project is laid out", "Find and fix the failing test", "Add a --version flag"];
+
+function showWelcome() {
+  const div = document.createElement("div");
+  div.className = "ag-hello";
+  div.innerHTML = `<h2>What should smolcoder do in ${esc(AG.cur.name)}?</h2>
+    <p>Describe a task in plain words. It reads the code, edits files and runs commands here, and you can undo every turn.</p>
+    <div class="examples"></div>`;
+  for (const ex of EXAMPLES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = ex;
+    b.onclick = () => { $("agent-input").value = ex; $("agent-input").focus(); };
+    div.querySelector(".examples").appendChild(b);
+  }
+  appendLog(div);
 }
 
 function renderBar() {
@@ -104,6 +134,7 @@ function renderBar() {
   for (const n of names) sel.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`);
   sel.value = s.auto ? "auto" : s.model;
   $("agent-mode").value = s.mode;
+  $("full-auto-warning").classList.toggle("hidden", s.mode !== "full-auto");
   $("agent-think").checked = s.think;
   $("agent-undo").disabled = !s.can_undo;
 }
@@ -187,16 +218,22 @@ function renderEvent(ev) {
       card.innerHTML = `<div class="approval-title">${esc(ev.summary)}</div>
         ${ev.preview ? `<pre class="diff">${diffHtml(ev.preview)}</pre>` : ""}
         <div class="approval-actions">
-          <button class="primary" data-d="allow">Allow</button>
-          <button data-d="always">Always allow ${esc(ev.name)}</button>
-          <button data-d="deny">Deny</button>
+          <button class="primary" data-d="allow" disabled>Allow</button>
+          <button data-d="always" disabled>Always allow ${esc(ev.name)}</button>
+          <button data-d="deny" disabled>Deny</button>
           <input class="feedback" placeholder="Optional: why not / what to do instead">
         </div>`;
       card.querySelectorAll("button").forEach((b) => {
         b.onclick = () => decide(ev.id, b.dataset.d, card);
       });
+      AG.asked[ev.id] = card;
       appendLog(card);
-      card.querySelector("button.primary").focus();
+      // Never focus Allow, and wake the buttons only after a pause: a key or click meant for something
+      // else (the Enter of the next task) must not approve a change nobody has read. The CLI does the
+      // same with drop_pending_keys.
+      setTimeout(() => card.querySelectorAll("button[data-d]").forEach((b) => {
+        if (!card.dataset.decided) b.disabled = false;
+      }), APPROVAL_PAUSE_MS);
       break;
     }
     case "tool_result": {
@@ -204,13 +241,18 @@ function renderEvent(ev) {
       const lines = ev.output.split("\n");
       const det = document.createElement("details");
       det.className = "tool-out" + (ev.ok ? "" : " failed");
-      det.innerHTML = `<summary>${esc(lines[0].slice(0, 160))}${lines.length > 1 ? ` <span class="hint">(+${lines.length - 1} lines)</span>` : ""}</summary><pre></pre>`;
+      det.innerHTML = `<summary>${esc(lines[0].slice(0, 160))}${lines.length > 1 ? ` <span class="hint">· ${lines.length} lines of output</span>` : ""}</summary><pre></pre>`;
       det.querySelector("pre").innerHTML = /^(Edited|---)/.test(ev.output) ? diffHtml(ev.output) : esc(ev.output);
       if (card) {
         card.querySelector(".tool-icon").textContent = ev.ok ? "✓" : "✗";
         card.classList.add(ev.ok ? "ok" : "failed");
-        card.appendChild(det);
-      } else appendLog(det);
+      }
+      const asked = AG.asked[ev.id];
+      if (asked) {                          // the result goes under the approval it followed, not above it
+        det.classList.add("after-approval");
+        asked.after(det);
+      } else if (card) card.appendChild(det);
+      else appendLog(det);
       break;
     }
     case "notice": logLine("notice", ev.text); break;
@@ -227,6 +269,7 @@ function renderEvent(ev) {
 }
 
 async function decide(callId, choice, card) {
+  card.dataset.decided = "1";
   const feedback = card.querySelector(".feedback").value.trim();
   card.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
   try {
@@ -257,17 +300,25 @@ async function runTask(e) {
 
   AG.abort = new AbortController();
   setAgentBusy(true);
+  const working = logLine("working", AG.cur.auto ? "Starting…" : `Starting ${AG.cur.model}…`);
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const secs = Math.round((Date.now() - started) / 1000);
+    working.textContent = `${AG.cur.auto ? "Starting" : `Starting ${AG.cur.model}`}… ${secs} s (loading a model takes a few seconds)`;
+  }, 1000);
+  const stopWorking = () => { clearInterval(tick); working.remove(); };
   try {
     const res = await fetch(`/api/agent/sessions/${AG.cur.id}/run`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ task }), signal: AG.abort.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
-    await readNdjson(res, renderEvent);
+    await readNdjson(res, (ev) => { stopWorking(); renderEvent(ev); });
   } catch (err) {
     if (err.name === "AbortError") renderEvent({ type: "done", reason: "stopped", steps: 0, stats: {} });
     else logLine("err", err.message);
   }
+  stopWorking();
   AG.abort = null;
   setAgentBusy(false);
   AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`).catch(() => AG.cur);
@@ -279,6 +330,7 @@ async function runTask(e) {
 function setAgentBusy(on) {
   $("agent-run").classList.toggle("hidden", on);
   $("agent-stop").classList.toggle("hidden", !on);
+  $("agent-stop").title = "Stop (Esc)";
   for (const id of ["agent-model", "agent-mode", "agent-think", "agent-undo", "agent-clear"]) $(id).disabled = on;
 }
 
@@ -294,6 +346,12 @@ $("agent-composer").addEventListener("submit", runTask);
 $("agent-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); runTask(); }
 });
+document.addEventListener("keydown", (e) => {      // Esc stops a run, unless a dialog is open to close
+  if (e.key !== "Escape" || !AG.abort) return;
+  if (!$("models").classList.contains("hidden") || !$("settings").classList.contains("hidden")) return;
+  $("agent-stop").click();
+});
+document.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => setUiMode(b.dataset.go); });
 $("agent-stop").onclick = async () => {
   if (AG.cur) await api(`/api/agent/sessions/${AG.cur.id}/stop`, { method: "POST" }).catch(() => {});
 };
@@ -321,9 +379,17 @@ $("agent-undo").onclick = async () => {
   renderBar();
 };
 $("agent-clear").onclick = async () => {
+  const b = $("agent-clear");
+  if (b.dataset.armed !== "1") {              // two clicks: the agent forgets this conversation
+    b.dataset.armed = "1"; b.textContent = "Clear the conversation?"; b.classList.add("danger");
+    setTimeout(() => { b.dataset.armed = ""; b.textContent = "Clear"; b.classList.remove("danger"); }, 4000);
+    return;
+  }
+  b.dataset.armed = ""; b.textContent = "Clear"; b.classList.remove("danger");
   await api(`/api/agent/sessions/${AG.cur.id}/clear`, { method: "POST" });
   $("agent-log").innerHTML = "";
   logLine("notice", "Started a new conversation in this folder.");
+  showWelcome();
 };
 
-if (localStorage.getItem("uiMode") === "agent") setUiMode("agent");
+setUiMode(localStorage.getItem("uiMode") === "chat" ? "chat" : "agent");   // Agent is the main page

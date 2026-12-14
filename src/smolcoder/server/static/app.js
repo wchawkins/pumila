@@ -1,4 +1,4 @@
-// Local LLM Chat — frontend (no build step, no dependencies).
+// smolcoder web UI: Chat (no files). agent.js is the Agent page. No build step, no dependencies.
 
 // Preferred model when a chat has none and nothing was picked before (if installed).
 const DEFAULT_MODEL = "qwen3.5:9b";
@@ -108,6 +108,7 @@ async function checkHealth() {
       "Not installed yet? Run smolcoder setup in a terminal.";
     banner.classList.remove("hidden");
   }
+  if (h.ok !== was) { renderModelSelect(); if (!state.conv?.messages?.length) renderMessages(); }
   if (h.ok && !was) loadModels();
 }
 
@@ -128,7 +129,8 @@ function renderModelSelect() {
   const current = state.conv?.model || localStorage.getItem("lastModel") || "";
   sel.innerHTML = "";
   if (!state.models.length) {
-    sel.innerHTML = `<option value="">No models installed. Click "Models" to download one.</option>`;
+    sel.innerHTML = state.ollamaOk ? `<option value="">No models installed yet</option>`
+                                   : `<option value="">Ollama isn't running</option>`;
     return;
   }
   const names = state.models.map((m) => m.name);
@@ -242,7 +244,11 @@ function renderConvList() {
     del.textContent = "✕"; del.title = "Delete";
     acts.append(ren, del);
     li.append(title, acts);
+    li.tabIndex = 0;
     li.onclick = () => openConv(c.id);
+    li.onkeydown = (e) => { if (e.key === "Enter" && e.target === li) openConv(c.id); };
+    ren.setAttribute("aria-label", `Rename ${c.title}`);
+    del.setAttribute("aria-label", `Delete ${c.title}`);
     ren.onclick = (e) => {
       e.stopPropagation();
       const inp = document.createElement("input");
@@ -366,9 +372,12 @@ function renderMessages() {
   box.innerHTML = "";
   const msgs = state.conv?.messages || [];
   if (!msgs.length) {
-    box.innerHTML = `<div class="empty"><h1>Chat</h1><p>${
-      state.models.length ? "Pick a model and start typing. Everything runs on this Mac."
-                          : 'No models yet. Click <b>Models</b> to download one (try qwen3.5:4b first).'}</p></div>`;
+    const lead = !state.ollamaOk ? "Ollama isn't running. Start the Ollama app, then wait a few seconds."
+      : state.models.length ? "Ask the model anything. It answers from what it knows: it can't open, run or change anything on your computer."
+      : `No models yet. Click <b>Models</b> to download one (${esc(DEFAULT_MODEL)} is the tested default).`;
+    box.innerHTML = `<div class="empty"><h1>Chat (no files)</h1><p class="lead">${lead}</p>
+      <p class="other">To work on a project, use <button type="button" class="linkish" data-go="agent">Agent</button>.</p></div>`;
+    box.querySelector("[data-go]").onclick = () => setUiMode("agent");
     return;
   }
   for (const m of msgs) {
@@ -509,6 +518,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { $("models").classList.add("hidden"); $("settings").classList.add("hidden"); }
 });
 $("pull-form").addEventListener("submit", pullModel);
+$("theme-select").value = localStorage.getItem("theme") || "system";
+$("theme-select").onchange = (e) => {         // theme.js applies it on the next load, before the page draws
+  const t = e.target.value;
+  localStorage.setItem("theme", t);
+  if (t === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+};
 $("messages").addEventListener("click", (e) => {
   if (!e.target.classList.contains("copy")) return;
   navigator.clipboard.writeText(e.target.nextElementSibling.textContent);

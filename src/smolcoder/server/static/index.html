@@ -4,26 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>smolcoder</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <aside id="sidebar">
-    <button id="new-chat" class="primary">+ New chat</button>
-    <ul id="conv-list"></ul>
-    <ul id="agent-list" class="hidden"></ul>
+    <div class="brand"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><path fill="var(--accent)" d="M9 35C8 19 20 8 35 8.5C50 9 57.5 20 56.5 34C55.5 48.5 45 56.5 31 56C17.5 55.5 9.7 48 9 35Z"/><path d="M21.5 24.5L31.5 33L21.5 41.5" fill="none" stroke="var(--accent-fg)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><rect fill="var(--spark)" x="34.5" y="38" width="13" height="5" rx="2.5"/></svg><span class="wordmark">smol<span>coder</span></span></div>
+    <button id="new-chat" class="primary">+ Open folder</button>
+    <ul id="conv-list" class="hidden" aria-label="Chats"></ul>
+    <ul id="agent-list" aria-label="Open projects"></ul>
     <div class="sidebar-foot">
       <span id="status-dot" class="dot"></span><span id="status-text">Checking Ollama…</span>
     </div>
     <div class="sidebar-foot" id="in-memory" title="Model currently loaded in memory"></div>
+    <label class="theme-row">Theme
+      <select id="theme-select">
+        <option value="system">Same as system</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
   </aside>
 
   <main>
     <header>
       <div class="tabs" role="tablist">
-        <button id="tab-chat" class="tab active" role="tab">Chat</button>
-        <button id="tab-agent" class="tab" role="tab">Agent</button>
+        <button id="tab-agent" class="tab active" role="tab" aria-selected="true"
+          title="Work on a project folder: read, edit and run, asking you first">Agent</button>
+        <button id="tab-chat" class="tab" role="tab" aria-selected="false"
+          title="Talk to a model. It can't see or change your files">Chat (no files)</button>
       </div>
-      <span id="chat-controls" class="controls">
+      <span id="chat-controls" class="controls hidden">
         <select id="model-select" title="Model for this chat"></select>
         <label class="toggle" title="Let reasoning models think before answering">
           <input type="checkbox" id="think-toggle"> Think
@@ -32,60 +44,59 @@
       <span id="model-status" class="hint"></span>
       <div class="spacer"></div>
       <button id="open-models" class="ghost">Models</button>
-      <button id="open-settings" class="ghost">Settings</button>
+      <button id="open-settings" class="ghost hidden">Settings</button>
     </header>
 
     <div id="banner" class="banner hidden"></div>
 
-    <section id="messages">
-      <div id="empty" class="empty">
-        <h1>Chat</h1>
-        <p>Pick a model and start typing. Everything runs on this Mac.</p>
-      </div>
-    </section>
+    <section id="messages" class="hidden"></section>
 
-    <form id="composer">
+    <form id="composer" class="hidden">
       <textarea id="input" rows="1" placeholder="Message… (Enter to send, Shift+Enter for a new line)"></textarea>
       <button type="submit" id="send" class="primary">Send</button>
       <button type="button" id="stop" class="danger hidden">Stop</button>
     </form>
 
     <!-- Agent mode -->
-    <section id="agent-view" class="hidden">
+    <section id="agent-view">
       <div id="agent-open" class="agent-open">
-        <h1>Agent</h1>
-        <p>The agent works inside one project folder: it reads and searches the code, proposes edits and commands,
-          and asks before running them (unless you choose another mode). Every turn can be undone.</p>
+        <h1>Open a project folder</h1>
+        <p class="lead">smolcoder works inside one folder: it reads and searches the code, edits files and runs
+          commands, asking you first unless you choose otherwise. Every turn can be undone. The model runs on this computer.</p>
         <form id="agent-open-form">
-          <input id="agent-path" placeholder="/Users/you/code/project" autocomplete="off" spellcheck="false">
+          <input id="agent-path" placeholder="Full path, e.g. ~/code/project" aria-label="Project folder (full path)"
+            autocomplete="off" spellcheck="false">
           <select id="agent-open-mode" title="Approval mode">
             <option value="ask">Ask before edits and commands</option>
-            <option value="auto-edit">Edits without asking, commands ask</option>
-            <option value="read-only">Read-only</option>
-            <option value="full-auto">Full auto (nothing asks)</option>
+            <option value="auto-edit">Edit freely, ask before commands</option>
+            <option value="read-only">Read only</option>
+            <option value="full-auto">Full auto: never ask</option>
           </select>
           <button class="primary">Open folder</button>
         </form>
         <div id="agent-recent"></div>
-        <div id="agent-open-error" class="err"></div>
+        <div id="agent-open-error" class="err" role="alert"></div>
+        <p class="other">Just want to ask a question, without a project? Use <button type="button" class="linkish" data-go="chat">Chat (no files)</button>.</p>
       </div>
 
       <div id="agent-session" class="hidden">
         <div id="agent-bar">
           <span id="agent-where" class="where"></span>
           <select id="agent-model" title="Model for this session"></select>
-          <select id="agent-mode" title="Approval mode">
-            <option value="read-only">read-only</option>
-            <option value="ask">ask</option>
-            <option value="auto-edit">auto-edit</option>
-            <option value="full-auto">full-auto</option>
+          <select id="agent-mode" title="What the agent may do without asking">
+            <option value="read-only">Read only</option>
+            <option value="ask">Ask before edits and commands</option>
+            <option value="auto-edit">Edit freely, ask before commands</option>
+            <option value="full-auto">Full auto: never ask</option>
           </select>
           <label class="toggle"><input type="checkbox" id="agent-think"> Think</label>
           <div class="spacer"></div>
           <button id="agent-undo" class="ghost" title="Restore files to before the last turn">Undo</button>
           <button id="agent-clear" class="ghost" title="Start a new conversation in this folder">Clear</button>
         </div>
-        <div id="agent-log"></div>
+        <div id="full-auto-warning" class="banner warn hidden" role="status">Full auto: edits and commands run without asking.
+          Undo restores files, not what a command did.</div>
+        <div id="agent-log" aria-live="polite"></div>
         <form id="agent-composer">
           <textarea id="agent-input" rows="1"
             placeholder="Describe a task… (Enter to run, Shift+Enter for a new line)"></textarea>
@@ -98,7 +109,7 @@
 
   <!-- Settings drawer -->
   <div id="settings" class="drawer hidden">
-    <div class="drawer-head"><h2>Chat settings</h2><button class="ghost close" data-close="settings">✕</button></div>
+    <div class="drawer-head"><h2>Chat settings</h2><button class="ghost close" data-close="settings" aria-label="Close">✕</button></div>
     <label>System prompt
       <textarea id="system-prompt" rows="6" placeholder="e.g. You are a concise assistant."></textarea>
     </label>
@@ -120,8 +131,8 @@
 
   <!-- Models modal -->
   <div id="models" class="modal hidden">
-    <div class="modal-card">
-      <div class="drawer-head"><h2>Models</h2><button class="ghost close" data-close="models">✕</button></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="Models">
+      <div class="drawer-head"><h2>Models</h2><button class="ghost close" data-close="models" aria-label="Close">✕</button></div>
       <h3>Installed</h3>
       <ul id="installed"></ul>
       <h3>Download a model</h3>

@@ -100,7 +100,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - With piped stdin, approvals go to stdout's terminal, opened by its device name (`_tty_prompt`): on macOS asyncio's kqueue can't watch `/dev/tty` itself, and prompt_toolkit then raises EOFError. Tests stub `_tty_prompt`, or a run in a real terminal would wait for an answer. On Windows it's a plain `PromptSession()`: prompt_toolkit reads the console (`CONIN$`) itself.
   - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `smolcoder` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
 - `cli/render.py: activity_line` turns each tool result into one plain line, reading facts from the tools' own result wording (`tools/builtin.py`, `tools/edit.py`, the decline and no-approver texts in `agent/loop.py`). `tests/test_render.py::test_lines_from_the_real_tools` runs the real tools through it: change both together.
-- Approval menus (`render.choose`) drop keys typed before they appeared (`drop_pending_keys`); otherwise the Enter of a habitual "y⏎" approves the next action unseen.
+- Approval menus (`render.choose`) drop keys typed before they appeared (`drop_pending_keys`); otherwise the Enter of a habitual "y⏎" approves the next action unseen. The web approval card does the same its own way: it never takes focus, and its buttons wake up after `APPROVAL_PAUSE_MS` (`agent.js`).
 - Stopping: the consumer calls `aclose()` on the generator or cancels its task. The loop's `finally` answers unanswered tool calls with "Stopped by the user." so the history stays well-formed.
 - Per tool call: validate the args with JSON Schema (errors go back to the model; 3 all-invalid steps in a row ends the run; Ollama's "invalid arguments in call to tool" stream error, when a model's tool call isn't JSON, counts as an invalid step and gets a retry prompt rather than ending the run), check permissions, run the `preview` (a failed edit match goes back to the model without asking the user), ask, checkpoint, run, then trim the output.
 - `tools/edit.py` matches `old_text` exactly first. Otherwise it tries looser matches, in this order:
@@ -188,8 +188,10 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 - If the model can't think, the server retries once with `think=false` and sends a `notice`.
 - The partial reply is saved in the generator's `finally`, so it survives Stop.
 
-**Frontend (`server/static/app.js`):**
+**Frontend (`server/static/`):**
 - No framework, no build step, no third-party JS.
+- Agent is the main page and the default; Chat (no files) is the plain chat that grew into smolcoder, kept for questions without a project.
+- Colours live only in `style.css`'s palette (light, and dark twice: `data-theme="dark"` and the system setting unless `data-theme="light"`). Every text colour passes WCAG AA on the page and panel backgrounds; check a new one before using it. `theme.js` sets the chosen theme in `<head>` so it never flashes. The logo is drawn inline with the palette's variables; `favicon.svg` is its fixed-colour copy.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
 - Destructive actions use two-click confirmation, not `confirm()`.
 - `DEFAULT_MODEL` is `qwen3.5:9b`. The suggested models live in `core/models/catalog.py` (served at `GET /api/models/suggested`; the web UI and `smolcoder setup` both read it). Keep them at or under ~10 GB, mark `tested` only for models measured on the ladder, and recheck sizes on ollama.com/library before a release.
