@@ -9,7 +9,7 @@ The eval numbers below come from an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/smolcoder/core`.
 - **Interfaces:** a CLI (`smolcoder`), a browser UI served by `smolcoder serve`, and an ACP adapter for editors (`smolcoder acp`: Zed, JetBrains, and VS Code through the community ACP Client extension; all three checked by hand). Our own VS Code extension comes later.
 - **License:** Apache-2.0.
-- **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–6 of the README's roadmap are done, and the ACP adapter of phase 7; a VS Code extension is next. Eval results go to `evals/results/` (gitignored).
+- **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–6 of the README's roadmap are done, and the ACP adapter of phase 7; our own VS Code extension is next there. Phase 8 (speed) has begun: prompt reuse is measured, and trims are fewer and deeper (0.3.0). Eval results go to `evals/results/` (gitignored).
 - **How improvements are made** (the maintainer's process): measure, then list, then fix, without feature sprawl.
   1. The eval suite is a five-tier difficulty ladder.
   2. A baseline run is explained issue by issue in `evals/ISSUES.md` before anything is fixed. The maintainer approves the top issues.
@@ -213,6 +213,8 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
   - Writes with a foreign `Origin` are refused, which blocks CSRF.
   - The token is stored in `<data dir>/server_token` with mode 0600.
   - **Every new route gets this protection automatically. Don't add routes outside the app.**
-- Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it.
+- Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it. `.git/` is read-only at any depth, and `.git/config` and `.git-credentials` count as secrets.
+- smolcoder's own git calls must not run the repo's commands: `tools/gitsafe.py` switches off `core.fsmonitor` and the filter drivers the repo's config names. Use it for any new git call in a user's folder.
+- `LocalOnlyAuth` adds `SECURITY_HEADERS` (a CSP with `script-src 'self'`, no framing) to every response, so the static files can't use inline scripts or `on…=` handlers.
 - Writes and commands require approval by default.
 - Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.

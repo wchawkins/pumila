@@ -27,6 +27,12 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 - A model another app had already loaded (Zed's own agent loads qwen3.5:9b at 262K) kept that app's context length: Ollama's MLX runner doesn't reload a model asked for at another `num_ctx`. smolcoder now checks before loading a model and before each request, and loads it again at its own context.
 - When Ollama isn't running, the web UI says so instead of "No models installed", and its wording no longer assumes a Mac.
 
+### Security
+
+- smolcoder's own git calls (undo checkpoints, file listings) no longer run commands that a folder's git config names (`core.fsmonitor`, filter drivers). A folder from a zip file or a shared drive could carry such a config, and its command ran without asking, even in read-only mode. A `git clone` doesn't copy that config.
+- The agent can't write inside a nested repository's `.git/` either (a hook there would run on your next git command in it), and it can't read `.git-credentials` or `.git/config`, where a remote's URL can hold an access token.
+- The web UI sends security headers: other pages can't frame it (a page on another port of 127.0.0.1 counts as the same site), it runs only its own scripts, and it sends no Referer.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
