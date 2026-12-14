@@ -25,7 +25,7 @@
           </div>
           <div id="browser-note" class="browser-note hidden" role="status"></div>
           <ul id="browser-list" class="browser-list"></ul>
-          <div class="browser-foot hint">Click to choose · double-click to look inside</div>
+          <div class="browser-foot hint">Click a folder to go inside · ↑ or the path above to go back</div>
         </div>
         <select id="agent-open-mode" title="Approval mode">
           <option value="ask">Ask before edits and commands</option>
@@ -33,7 +33,7 @@
           <option value="read-only">Read only</option>
           <option value="full-auto">Full auto: never ask</option>
         </select>
-        <button class="primary">Open folder</button>
+        <button class="primary" id="agent-open-btn">Open folder</button>
       </form>
       <div id="agent-open-error" class="err" role="alert"></div>
       <div id="agent-recent"></div>

@@ -7,7 +7,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 ### Added
 
 - A new web UI layout in three columns: open a folder on the left, the Agent conversation in the middle, and a panel on the right that's open by default. Its » button hides it to a strip at the window's edge, which brings it back; on narrow windows it floats over the page.
-- A folder browser for opening a project in the web UI: it lists the folders on this computer (names only), marks git repositories, and says when a folder is too broad or kept in sync by a cloud service. A typed path still works.
+- A folder browser for opening a project in the web UI: it lists the folders on this computer (names only), marks git repositories, and says when a folder is too broad or kept in sync by a cloud service. Click a folder to go inside it; the Open button names the folder it will open. A typed path still works.
 - A Models panel (it was a dialog): what's in memory, its size and context, with Unload; Load for each installed model, which unloads any other and becomes the model of the open session or chat; tags for what each model can do, "tested" for those measured on the eval ladder, and "Chat only" for those without tool calls, which can't run the agent.
 - A live context meter for each web session: what fills the context window, measured as the trimmer measures it, with the line it trims back to. Below it, the commands, tips, and what's new in the latest release.
 - Commands in the web task box, as in the terminal and editors: `/undo`, `/clear`, `/compact [focus]`, `/context`, `/mode`, `/model`, `/think` and `/help`, with suggestions as you type `/`.

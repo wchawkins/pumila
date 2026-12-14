@@ -112,7 +112,7 @@ For now:
 
 The page has three columns:
 
-- **Left: Open a project folder.** A folder browser lists the folders on your computer (names only) and marks git repositories; a typed path works too. Below it, the folders you have open.
+- **Left: Open a project folder.** A folder browser lists the folders on your computer (names only) and marks git repositories. Click a folder to go inside it, as deep as you like; the Open button names the folder it will open, so you can give smolcoder one project inside your Desktop rather than the whole Desktop. A typed path works too. Below it, the folders you have open.
 - **Middle: the Agent conversation.** Describe a task and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop (or Esc) and Undo are one click. The task box takes the commands the terminal has: `/undo`, `/clear`, `/compact`, `/context`, `/mode`, `/model`, `/think` and `/help`.
 - **Right: a panel, open by default.** Models: what's in memory (with Unload), Load for each installed model (one model in memory at a time), tags for what each can do, and downloads with a progress bar. With a folder open: a live meter of what fills the context window, the commands and tips. Then what's new in the latest release.
 
