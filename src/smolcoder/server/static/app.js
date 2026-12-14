@@ -2,6 +2,7 @@
 
 // Preferred model when a chat has none and nothing was picked before (if installed).
 const DEFAULT_MODEL = "qwen3.5:9b";
+const AGENT_NUM_CTX = 16384;     // core/config.py's default: what a model loaded for the agent should use
 
 // Suggested models come from the server (core/models/catalog.py), the same list `smolcoder setup` uses.
 let SUGGESTED = [];
@@ -100,7 +101,7 @@ async function checkHealth() {
   state.ollamaOk = h.ok;
   $("status-dot").className = "dot " + (h.ok ? "ok" : "bad");
   $("status-text").textContent = h.ok ? `Ollama ${h.version}` : "Ollama not running";
-  if (h.ok) refreshInMemory(); else $("in-memory").textContent = "";
+  if (h.ok) refreshInMemory(); else { $("in-memory").textContent = ""; renderMemBox(); }
   const banner = $("banner");
   if (h.ok) banner.classList.add("hidden");
   else {
@@ -151,11 +152,28 @@ function renderInstalled() {
   for (const m of state.models) {
     const li = document.createElement("li");
     const d = m.details || {};
+    const loaded = (state.running || []).includes(m.name);
+    const tested = SUGGESTED.some((s) => s.name === m.name && s.tested);
+    const caps = m.capabilities || [];
     li.dataset.name = m.name;
-    li.classList.toggle("loaded", (state.running || []).includes(m.name));
-    li.innerHTML = `<span class="name">${esc(m.name)}<span class="mem" title="Loaded in memory now">in memory</span></span>
-      <span class="meta">${fmtBytes(m.size)}${d.parameter_size ? " · " + esc(d.parameter_size) : ""}${d.quantization_level ? " · " + esc(d.quantization_level) : ""}</span>`;
+    li.classList.toggle("loaded", loaded);
+    li.innerHTML = `<span class="name">${esc(m.name)}</span>
+      <span class="meta">${fmtBytes(m.size)}${d.parameter_size ? " · " + esc(d.parameter_size) : ""}${d.quantization_level ? " · " + esc(d.quantization_level) : ""}</span>
+      <span class="tags">${loaded ? '<span class="tag on" title="Loaded in memory now">in memory</span>' : ""}`
+      + (tested ? '<span class="tag" title="Measured on smolcoder\'s eval ladder">tested</span>' : "")
+      + (m.capabilities && !caps.includes("tools") ? '<span class="tag warn" title="It can\'t call tools, so it can\'t run the agent">Chat only</span>' : "")
+      + ["thinking", "vision"].filter((c) => caps.includes(c)).map((c) => `<span class="tag plain">${c}</span>`).join("") + "</span>";
+    const acts = document.createElement("span");
+    acts.className = "acts";
+    const load = document.createElement("button");
+    load.textContent = loaded ? "Unload" : "Load";
+    load.title = loaded ? "Free its memory now. It loads again when it's next needed"
+      : "Load it into memory now (unloading any other), and use it on this page";
+    load.disabled = !state.ollamaOk || !!state.loading;
+    load.onclick = () => (loaded ? unloadModels() : loadModelHere(m.name));
+    acts.appendChild(load);
     const del = document.createElement("button");
+    del.className = "ghost";
     del.textContent = "Delete";
     del.onclick = async () => {
       if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Confirm?"; del.className = "danger"; return; }
@@ -164,7 +182,8 @@ function renderInstalled() {
       catch (e) { alertInline(e.message); }
       loadModels();
     };
-    li.appendChild(del);
+    acts.appendChild(del);
+    li.appendChild(acts);
     ul.appendChild(li);
   }
   if (!state.models.length) $("pull-box").open = true;
@@ -196,14 +215,12 @@ function toggleRail() {
     b.classList.toggle("rail-off");
     localStorage.setItem("railOff", b.classList.contains("rail-off") ? "1" : "");
   }
-  $("open-models").setAttribute("aria-pressed", String(railShown()));
 }
 
 function showRail(cardId) {
   const b = document.body;
   if (narrow()) b.classList.add("rail-on");
   else { b.classList.remove("rail-off"); localStorage.setItem("railOff", ""); }
-  $("open-models").setAttribute("aria-pressed", "true");
   const card = $(cardId);
   card.scrollIntoView({ block: "nearest" });
   card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
@@ -338,7 +355,7 @@ async function setConvModel(name) {
   localStorage.setItem("lastModel", name);
   if (state.conv) await patchConv({ model: name });
   renderModelSelect();
-  activateModel(name);
+  await activateModel(name);
 }
 
 // Unload every other model and load `name` now, so the first message is instant
@@ -368,9 +385,65 @@ async function refreshInMemory() {
   $("in-memory").textContent = running.length
     ? "In memory: " + running.map((m) => `${m.name} (${fmtBytes(m.size_vram || m.size)})`).join(", ")
     : "In memory: none";
-  state.running = running.map((m) => m.name);
-  document.querySelectorAll("#installed li[data-name]").forEach((li) =>
-    li.classList.toggle("loaded", state.running.includes(li.dataset.name)));
+  const names = running.map((m) => m.name);
+  const changed = names.join() !== (state.running || []).join();
+  state.running = names;
+  state.runningInfo = running;
+  renderMemBox();
+  if (changed) renderInstalled();
+}
+
+// "In memory": what's loaded, its size and context, and Unload. smolcoder keeps one model in memory.
+function renderMemBox() {
+  const box = $("mem-box");
+  if (state.loading) {
+    box.innerHTML = `<span class="lbl">In memory</span><span class="ag-working">Loading ${esc(state.loading)}…</span>`;
+    return;
+  }
+  const m = (state.runningInfo || [])[0];
+  if (!state.ollamaOk) { box.innerHTML = '<span class="lbl">In memory</span><span class="hint">Ollama isn\'t running.</span>'; return; }
+  if (!m) {
+    box.innerHTML = '<span class="lbl">In memory</span><span class="hint">Nothing. A model loads when a task starts, or load one below.</span>';
+    return;
+  }
+  const ctx = m.context_length ? ` · ${Math.round(m.context_length / 1024)}K context` : "";
+  box.innerHTML = `<span class="lbl">In memory</span><b>${esc(m.name)}</b>
+    <span class="hint">${fmtBytes(m.size_vram || m.size)}${ctx}</span>`;
+  const b = document.createElement("button");
+  b.className = "small"; b.textContent = "Unload";
+  b.title = "Free its memory now. It loads again when it's next needed";
+  b.onclick = unloadModels;
+  box.appendChild(b);
+}
+
+const pageBusy = () => !!state.controller || (typeof AG !== "undefined" && !!AG.abort);
+
+// Load a model into memory and use it here: in the open agent session, in this chat, or (nothing
+// open) at the agent's context, ready for the next folder.
+async function loadModelHere(name) {
+  if (pageBusy()) { alertInline("Wait for the current task to finish, or stop it, first."); return; }
+  state.loading = name;
+  renderMemBox(); renderInstalled();
+  const agent = localStorage.getItem("uiMode") !== "chat";
+  try {
+    if (agent && typeof AG !== "undefined" && AG.cur) {
+      $("agent-model").value = name;
+      await $("agent-model").onchange({ target: $("agent-model") });
+    } else if (!agent) {
+      await setConvModel(name);
+    } else {
+      await api("/api/models/activate", { method: "POST", body: { name, num_ctx: AGENT_NUM_CTX } });
+    }
+  } catch (e) { alertInline(e.message); }
+  state.loading = null;
+  await refreshInMemory();
+  renderInstalled();
+}
+
+async function unloadModels() {
+  if (pageBusy()) { alertInline("Wait for the current task to finish, or stop it, first."); return; }
+  try { await api("/api/models/unload", { method: "POST" }); } catch (e) { alertInline(e.message); }
+  await refreshInMemory();
 }
 
 function syncSettingsUI() {
@@ -529,8 +602,8 @@ $("think-toggle").onchange = async (e) => {
   await patchConv({ think: e.target.checked });
 };
 $("open-settings").onclick = () => { syncSettingsUI(); $("settings").classList.toggle("hidden"); };
-$("open-models").onclick = () => { if (!railShown()) { loadModels(); showRail("models-card"); } else toggleRail(); };
-$("rail-close").onclick = toggleRail;
+$("rail-strip").onclick = () => { loadModels(); refreshInMemory(); showRail("models-card"); };
+$("rail-close").onclick = () => { if (railShown()) toggleRail(); };    // » always hides
 $("temperature").oninput = (e) => { $("temp-val").textContent = (+e.target.value).toFixed(2); };
 $("save-settings").onclick = async () => {
   const fields = {
@@ -553,7 +626,7 @@ document.addEventListener("keydown", (e) => {
   document.body.classList.remove("rail-on");        // the floating panel on narrow windows
 });
 document.querySelector("main").addEventListener("click", (e) => {   // a click beside the floating panel closes it
-  if (!e.target.closest("#open-models, #ctx-mini")) document.body.classList.remove("rail-on");
+  if (!e.target.closest("#rail-strip, #ctx-mini")) document.body.classList.remove("rail-on");
 });
 if (localStorage.getItem("railOff")) document.body.classList.add("rail-off");
 $("pull-form").addEventListener("submit", pullModel);

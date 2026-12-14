@@ -69,7 +69,6 @@
       </span>
       <span id="model-status" class="hint"></span>
       <div class="spacer"></div>
-      <button id="open-models" class="ghost" aria-controls="rail" title="Show or hide the Models panel">Models</button>
       <button id="open-settings" class="ghost hidden">Settings</button>
     </header>
 
@@ -135,7 +134,8 @@
 
   <aside id="rail" aria-label="Models and session details">
     <section class="card" id="models-card">
-      <h3>Models <button type="button" class="ghost close" id="rail-close" aria-label="Hide this panel" title="Hide this panel">✕</button></h3>
+      <h3>Models <button type="button" class="ghost close" id="rail-close" aria-label="Hide this panel" title="Hide this panel">»</button></h3>
+      <div id="mem-box" class="mem-box" aria-live="polite"></div>
       <ul id="installed"></ul>
       <details id="pull-box">
         <summary>Download a model</summary>
@@ -178,6 +178,9 @@
         </section>
     <section class="card whats-new hidden"></section>
   </aside>
+  <button type="button" id="rail-strip" class="rail-strip" aria-controls="rail" title="Show the Models panel">
+    <span aria-hidden="true">«</span><span class="strip-label">Models</span>
+  </button>
 
   <!-- Settings drawer -->
   <div id="settings" class="drawer hidden">

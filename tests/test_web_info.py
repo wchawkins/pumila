@@ -128,3 +128,17 @@ def test_compact_with_too_little_to_summarise(client, tmp_path):
     s = client.post("/api/agent/sessions", json={"workspace": str(proj)}).json()
     r = client.post(f"/api/agent/sessions/{s['id']}/compact", json={}).json()
     assert r == {"ok": True, "compacted": False}
+
+
+def test_models_list_says_what_each_model_can_do(client):
+    caps = {m["name"]: m["capabilities"] for m in client.get("/api/models").json()}
+    assert "tools" in caps["qwen3.5:9b"] and "vision" in caps["gemma4:12b-it-qat"]
+    assert caps["nothink:1b"] == ["completion"]
+
+
+def test_unload_frees_the_memory(client, mock):
+    assert client.post("/api/models/activate", json={"name": "qwen3.5:9b", "num_ctx": 16384}).json()["ok"]
+    assert list(mock.LOADED) == ["qwen3.5:9b"]
+    assert client.post("/api/models/unload").json() == {"ok": True, "unloaded": ["qwen3.5:9b"]}
+    assert mock.LOADED == {} and client.get("/api/models/running").json() == []
+    assert client.post("/api/models/unload").json() == {"ok": True, "unloaded": []}     # nothing loaded: fine
