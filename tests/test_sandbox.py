@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -204,6 +205,28 @@ def test_windows_path_forms(monkeypatch):
     monkeypatch.setattr(sandbox, "WINDOWS", False)
     assert sandbox.native_path("/c/Users") == "/c/Users"      # a real path elsewhere
     assert sandbox._name_key(".env.") == ".env."
+
+
+@windows_only
+@requires_bash
+async def test_the_whole_command_is_in_its_job(ws, tmp_path):
+    """Git Bash's bash.exe only launches the real bash. Started before it was in its job, the real bash
+    and the program escaped, and a timeout killed the launcher alone (seen in CI: 1 process in the job)."""
+    from smolcoder.core.tools import _winjob
+    from smolcoder.core.tools.procs import ProcessGroup
+
+    marker = tmp_path / "ticks"
+    group = await ProcessGroup.start(ticker(marker), ws.root, ws.command_env())
+    try:
+        for _ in range(100):
+            if marker.exists():
+                break
+            await asyncio.sleep(0.05)
+        assert marker.exists()
+        assert _winjob.active_processes(group._job) >= 2      # the launcher, and the bash and program under it
+    finally:
+        group.close()
+    assert await stopped(marker)
 
 
 @windows_only

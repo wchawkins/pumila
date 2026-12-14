@@ -47,8 +47,18 @@ class ToolFailure(Exception):
     pass
 
 
+def drop_venvs(files: list[Path], base: Path) -> list[Path]:
+    """`files` without those in a Python virtual environment below `base`, whatever the folder is called:
+    one has a pyvenv.cfg at its top. A venv with another name made up 4546 of the 4563 files
+    a user's project listed, and filled searches with hits from site-packages. `base` itself is kept,
+    so a venv can still be listed when asked for by name."""
+    venvs = {f.parent for f in files if f.name == "pyvenv.cfg" and f.parent != base}
+    return [f for f in files if not venvs.intersection(f.parents)] if venvs else files
+
+
 def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
-    """Files under `sub`, honouring .gitignore when the workspace is a git repo."""
+    """Files under `sub`, honouring .gitignore when the workspace is a git repo. Virtual environments
+    are left out (drop_venvs)."""
     files: list[Path] = []
     if (ws.root / ".git").exists() and shutil.which("git"):
         try:
@@ -60,7 +70,7 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
                 cwd=ws.root, capture_output=True, timeout=20, check=True,
             ).stdout.decode(errors="replace")
             files = [ws.root / p for p in out.split("\0") if p]
-            return sorted(f for f in files if f.is_file() and _inside(ws, f))
+            return drop_venvs(sorted(f for f in files if f.is_file() and _inside(ws, f)), sub)
         except (subprocess.SubprocessError, OSError):
             files = []
     for p in sorted(sub.rglob("*")):
@@ -69,7 +79,7 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
             continue
         if p.is_file() and _inside(ws, p):
             files.append(p)
-    return files
+    return drop_venvs(files, sub)
 
 
 def _inside(ws: Workspace, p: Path) -> bool:
