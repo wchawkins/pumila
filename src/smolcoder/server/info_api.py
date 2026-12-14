@@ -46,10 +46,11 @@ def list_dirs(raw: str | None) -> dict:
         raise HTTPException(400, f"Not a folder: {p}")
     names: list[str] = []
     error = ""
+    at_home = p == Path.home().resolve()
     try:
         with os.scandir(p) as entries:
             for e in entries:
-                if e.name.startswith((".", "$")):
+                if e.name.startswith((".", "$")) or (at_home and e.name == "Library"):
                     continue
                 try:
                     if e.is_dir():           # follows symlinks: a linked project folder is listed
@@ -70,7 +71,9 @@ def list_dirs(raw: str | None) -> dict:
     crumbs = [{"name": q.name or str(q), "path": str(q)} for q in reversed([p, *p.parents])]
     return {"path": str(p), "parent": None if p.parent == p else str(p.parent), "home": str(Path.home().resolve()),
             "crumbs": crumbs, "can_open": not too_broad(p), "git": _is_git(p), "note": note, "error": error,
-            "dirs": [{"name": n, "path": str(p / n), "git": _is_git(p / n)} for n in names[:MAX_DIRS]],
+            # Not inside home's own folders: on macOS, looking into Documents or Desktop asks the user for
+            # permission, several dialogs at once. Opening one of them is the user's own choice.
+            "dirs": [{"name": n, "path": str(p / n), "git": not at_home and _is_git(p / n)} for n in names[:MAX_DIRS]],
             "more": max(0, len(names) - MAX_DIRS)}
 
 

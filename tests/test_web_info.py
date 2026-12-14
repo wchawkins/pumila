@@ -47,8 +47,12 @@ def test_folder_browser_refuses_what_it_cant_list(client, tmp_path):
 def test_folder_browser_starts_at_home_and_says_it_is_too_broad(client, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))          # Path.home() on Windows
+    (tmp_path / "Library").mkdir()
+    (tmp_path / "code" / ".git").mkdir(parents=True)
     r = client.get("/api/fs/dirs").json()
     assert r["path"] == str(tmp_path.resolve()) and not r["can_open"] and "too much" in r["note"]
+    # Home's own folders aren't looked into (macOS asks permission for Documents, Desktop…); no Library.
+    assert [(d["name"], d["git"]) for d in r["dirs"]] == [("code", False), ("data", False)]
 
 
 def test_folder_browser_warns_about_synced_folders(client, tmp_path):

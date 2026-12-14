@@ -673,9 +673,9 @@ $("agent-input").addEventListener("keydown", (e) => {
     e.preventDefault();
     const word = $("agent-input").value.trim().split(/\s/)[0];
     if (open && found.length && !WEB_COMMANDS.some(([n]) => n === word)) {
-      const [name, args] = found[AG.menuSel];
-      if (args) { completeSlash(name, args); return; }       // let them add the argument, or press Enter again
-      $("agent-input").value = name;
+      // Fill in the command only: a habitual Enter after "/" must not run /undo or /clear unseen.
+      completeSlash(found[AG.menuSel][0], found[AG.menuSel][1]);
+      return;
     }
     runTask();
   }
