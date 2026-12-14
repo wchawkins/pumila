@@ -7,7 +7,7 @@ import pytest
 from prompt_toolkit.document import Document
 from rich.console import Console
 
-from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter
+from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter, input_hint
 from smolcoder.core.agent.events import ApprovalRequest, Decision
 from smolcoder.core.config import Config
 from tests.helpers import needs_symlink
@@ -233,6 +233,53 @@ async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, t
     await session.command("/init")
     assert not outside.exists()
     assert "AGENTS.md already exists" in output(session)
+
+
+@pytest.mark.parametrize(("text", "says"), [
+    ("init", "Did you mean /init?"), ("Help", "Did you mean /help?"), ("exit", "Did you mean /exit?"),
+    ("quit", "Did you mean /quit?"),
+    ("smolcoder --version", "terminal command"), ("-- version", "terminal command"),
+    ("~/.local/bin/smolcoder-refresh.", "run ~/.local/bin/smolcoder-refresh"),
+    ("ls", "list the files"), ("ls -la", "list the files"), ("pwd", "list the files"),
+    ("How do I update smolcoder?", "uv tool upgrade smolcoder"),
+    ("what version of smolcoder is this", "This is smolcoder"),
+])
+def test_terminal_habits_get_a_hint_instead_of_a_model_run(text, says):
+    assert says in input_hint(text)
+
+
+@pytest.mark.parametrize("text", [
+    "clear the cache in app.py", "init the database in setup.py", "ls the src folder and tell me what's there",
+    "update the version in pyproject.toml", "bump smolcoder's version to 0.4.0", "What does this app do?",
+    "fix the failing test", "list the files", "src/app.py has a bug",
+])
+def test_tasks_still_go_to_the_agent(text):
+    assert input_hint(text) is None
+
+
+async def test_the_repl_answers_a_hint_without_calling_the_model(session, mock, monkeypatch):
+    typed = iter(["init", "smolcoder --version"])
+
+    class Prompt:
+        async def prompt_async(self, _):
+            try:
+                return next(typed)
+            except StopIteration:
+                raise EOFError from None
+
+    async def no_preflight():
+        return False
+
+    session.prompt = Prompt()
+    monkeypatch.setattr(session, "preflight", no_preflight)
+    assert await session.repl() == 0
+    out = output(session)
+    assert "Did you mean /init?" in out and "That's a terminal command" in out
+    assert not [r for r in mock.REQUESTS if "messages" in r]          # no chat request reached Ollama
+
+
+def test_help_says_which_version_and_how_to_update():
+    assert "uv tool upgrade smolcoder" in HELP and "smolcoder 0." in HELP
 
 
 async def test_stats_show_the_last_tasks_numbers(session, mock):
