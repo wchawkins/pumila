@@ -90,6 +90,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `server.py`: `AcpSession` wraps one `Agent` and renders its events as `session/update`. The **approver**, not the `ApprovalRequest` event, sends `session/request_permission`, so it's sent once. Edit and write approvals carry the whole-file diff from `builtin.proposed_change`. Done reasons map to stop reasons in `convert.py`; a cancelled run answers `cancelled`.
   - Mode, model and thinking are `configOptions` (plus legacy `modes`). Slash commands are handled before the agent runs, only when the first word is a known command (a prompt starting with a path is a task).
   - Files are read from and written to disk and commands run in our sandbox, not through the editor's `fs/` and `terminal/` methods. No MCP, images or `session/load` yet.
+- `server/agent_api.py` also serves `GET .../context` (the web meter: `Agent.context_report()` scaled by `token_ratio`, with `Agent.context_fill()`, the trimmer's own measure, as the total) and `POST .../compact`. `server/info_api.py` lists folder names for the folder browser (`GET /api/fs/dirs`: no files, no hidden folders) and serves the latest released CHANGELOG section as "What's new" (`GET /api/whats-new`; the wheel carries `CHANGELOG.md` through hatch `force-include`).
 - `server/static/agent.js` renders the event stream; `app.js` handles chat and models. They share the helpers in `app.js` (`api`, `esc`, `renderMarkdown`, `readNdjson`).
 
 **Agent engine (`core/agent`, `core/tools`):**
@@ -190,6 +191,7 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 
 **Frontend (`server/static/`):**
 - No framework, no build step, no third-party JS.
+- The web task box takes slash commands (`WEB_COMMANDS` in `agent.js`): only a known first word is a command, as in the CLI and ACP. Keep their wording in step with `cli/session.py: COMMANDS`.
 - Agent is the main page and the default; Chat (no files) is the plain chat that grew into smolcoder, kept for questions without a project.
 - Colours live only in `style.css`'s palette (light, and dark twice: `data-theme="dark"` and the system setting unless `data-theme="light"`). Every text colour passes WCAG AA on the page and panel backgrounds; check a new one before using it. `theme.js` sets the chosen theme in `<head>` so it never flashes. The logo is drawn inline with the palette's variables; `favicon.svg` is its fixed-colour copy.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.

@@ -60,6 +60,7 @@
     <!-- Agent mode -->
     <section id="agent-view">
       <div id="agent-open" class="agent-open">
+       <div class="open-main">
         <h1>Open a project folder</h1>
         <p class="lead">smolcoder works inside one folder: it reads and searches the code, edits files and runs
           commands, asking you first unless you choose otherwise. Every turn can be undone. The model runs on this computer.</p>
@@ -74,12 +75,36 @@
           </select>
           <button class="primary">Open folder</button>
         </form>
-        <div id="agent-recent"></div>
         <div id="agent-open-error" class="err" role="alert"></div>
+        <div id="agent-recent"></div>
+        <div id="browser" class="browser" aria-label="Folders on this computer">
+          <div class="browser-head">
+            <button type="button" id="browser-up" class="ghost" title="Up one folder" aria-label="Up one folder">↑</button>
+            <nav id="browser-crumbs" class="crumbs" aria-label="Current folder"></nav>
+          </div>
+          <div id="browser-note" class="browser-note hidden" role="status"></div>
+          <ul id="browser-list" class="browser-list"></ul>
+          <div class="browser-foot hint">Click a folder to choose it, double-click to look inside. Folders marked
+            <span class="badge">git</span> are repositories.</div>
+        </div>
         <p class="other">Just want to ask a question, without a project? Use <button type="button" class="linkish" data-go="chat">Chat (no files)</button>.</p>
+       </div>
+       <aside class="open-side">
+        <section class="card">
+          <h3>How it works</h3>
+          <ol class="steps">
+            <li><b>Open a folder.</b> The agent can only see and change files inside it.</li>
+            <li><b>Describe a task</b> in plain words: a bug to fix, a feature, a question about the code.</li>
+            <li><b>Approve each step.</b> You see every edit as a diff and every command before it runs.</li>
+            <li><b>Undo</b> any turn. Files go back to how they were.</li>
+          </ol>
+        </section>
+        <section class="card whats-new hidden"></section>
+       </aside>
       </div>
 
       <div id="agent-session" class="hidden">
+       <div id="agent-main">
         <div id="agent-bar">
           <span id="agent-where" class="where"></span>
           <select id="agent-model" title="Model for this session"></select>
@@ -91,6 +116,8 @@
           </select>
           <label class="toggle"><input type="checkbox" id="agent-think"> Think</label>
           <div class="spacer"></div>
+          <button id="ctx-mini" class="ghost ctx-mini" title="Context window: how full it is. Click for details"
+            aria-controls="agent-rail"><span class="mini-bar"><span></span></span><span class="mini-pct">0%</span></button>
           <button id="agent-undo" class="ghost" title="Restore files to before the last turn">Undo</button>
           <button id="agent-clear" class="ghost" title="Start a new conversation in this folder">Clear</button>
         </div>
@@ -98,11 +125,41 @@
           Undo restores files, not what a command did.</div>
         <div id="agent-log" aria-live="polite"></div>
         <form id="agent-composer">
+          <div id="slash-menu" class="slash-menu hidden" role="listbox" aria-label="Commands"></div>
           <textarea id="agent-input" rows="1"
-            placeholder="Describe a task… (Enter to run, Shift+Enter for a new line)"></textarea>
+            placeholder="Describe a task, or type / for commands (Enter to run, Shift+Enter for a new line)"></textarea>
           <button type="submit" id="agent-run" class="primary">Run</button>
           <button type="button" id="agent-stop" class="danger hidden">Stop</button>
         </form>
+       </div>
+       <aside id="agent-rail" aria-label="Session details">
+        <section class="card" id="ctx-card">
+          <h3>Context window <span id="ctx-numbers" class="hint"></span></h3>
+          <div id="ctx-bar" class="ctx-bar" role="img"><div class="segs"></div><i class="mark trim-to"></i></div>
+          <div class="ctx-scale hint"><span>0</span><span id="ctx-budget-label"></span></div>
+          <ul id="ctx-legend" class="ctx-legend"></ul>
+          <p id="ctx-explain" class="hint"></p>
+          <details id="ctx-items" class="hidden"><summary class="hint">Largest items</summary><ul></ul></details>
+          <button type="button" id="ctx-compact" class="ghost small" title="Summarise the conversation so far (/compact)">Compact now</button>
+        </section>
+        <section class="card" id="cmd-card">
+          <h3>Commands <span class="hint">type / in the box</span></h3>
+          <ul id="cmd-list" class="cmd-list"></ul>
+          <p class="hint">In the terminal (<code>smolcoder</code>) and editors there are also
+            <code>/jobs</code>, <code>/stats</code> and <code>/init</code>.</p>
+        </section>
+        <section class="card">
+          <h3>Tips</h3>
+          <ul class="tips">
+            <li><kbd>Esc</kbd> stops a run. The files keep what was done so far; <b>Undo</b> puts them back.</li>
+            <li>Name files and functions in your task: a small model finds its way faster.</li>
+            <li>One task at a time works best. Use <code>/clear</code> when you move on to something new.</li>
+            <li>An <code>AGENTS.md</code> in the folder is read with every task: put the test command and house rules there.</li>
+            <li>Approval buttons wake up after a moment, so a stray Enter can't approve a change.</li>
+          </ul>
+        </section>
+        <section class="card whats-new hidden"></section>
+       </aside>
       </div>
     </section>
   </main>
@@ -121,11 +178,11 @@
         <option value="2048">2,048</option>
         <option value="4096">4,096</option>
         <option value="8192">8,192</option>
-        <option value="16384">16,384</option>
+        <option value="16384">16,384 (default; what smolcoder is tested at)</option>
         <option value="32768">32,768 (uses lots of RAM)</option>
       </select>
     </label>
-    <p class="hint">A longer context remembers more of the chat but uses more memory. On 16 GB, 8K–16K is a safe range.</p>
+    <p class="hint">A longer context remembers more of the chat but uses more memory. On 16 GB, 8K–16K is a safe range; 32K can run out of memory.</p>
     <button id="save-settings" class="primary">Save</button>
   </div>
 

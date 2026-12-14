@@ -523,12 +523,24 @@ class Agent:
 
     # ------------------------------------------------------------ context window
 
-    async def _fit_context(self) -> AsyncIterator[Event]:
-        # The estimate runs low on code: scale it by what Ollama really counted last time.
+    @property
+    def token_ratio(self) -> float:
+        """Real tokens (Ollama's count) per estimated token, learned from the last reply."""
+        return self._token_ratio
+
+    def context_fill(self) -> tuple[int, int]:
+        """(tokens the conversation takes, budget) as the trimmer sees them: the estimate scaled by what
+        Ollama really counted last time. Past the budget, the next step trims. The web meter shows this."""
         ratio = self._token_ratio
         tools_tokens = estimate_tokens(json.dumps(self._tool_schemas()))
         budget = budget_for(self.config.num_ctx, round(tools_tokens * ratio))
-        if message_tokens(self.messages) * ratio <= budget:
+        return round(message_tokens(self.messages) * ratio), budget
+
+    async def _fit_context(self) -> AsyncIterator[Event]:
+        # The estimate runs low on code: scale it by what Ollama really counted last time.
+        ratio = self._token_ratio
+        used, budget = self.context_fill()
+        if used <= budget:
             return
         n = trim_tool_outputs(self.messages, round(budget * TRIM_TARGET), ratio)
         if message_tokens(self.messages) * ratio <= budget:

@@ -13,6 +13,8 @@ from pathlib import Path
 
 from platformdirs import user_data_dir
 
+from .config import Config
+
 
 def data_dir() -> Path:
     return Path(os.environ.get("SMOLCODER_DATA_DIR") or user_data_dir("smolcoder", appauthor=False))
@@ -79,8 +81,10 @@ def create_conversation(model: str | None) -> dict:
     now = time.time()
     with _connect() as c:
         cur = c.execute(
-            "INSERT INTO conversations (model, created_at, updated_at) VALUES (?, ?, ?)",
-            (model, now, now),
+            # The context the agent uses and the evals measure. The column's own default (8192) stays for
+            # old databases: there are no migrations, and existing chats keep their setting.
+            "INSERT INTO conversations (model, num_ctx, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (model, Config().num_ctx, now, now),
         )
         conv_id = cur.lastrowid
     return get_conversation(conv_id)

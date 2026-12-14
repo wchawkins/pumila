@@ -49,6 +49,9 @@ path = "src/smolcoder/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/smolcoder"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"CHANGELOG.md" = "smolcoder/CHANGELOG.md"     # the web UI's "What's new"
+
 # The source archive: what's needed to build, test and run the evals. Listed explicitly, so local files
 # (eval results, data/, .venv, notes) can never slip in, whatever .gitignore says.
 [tool.hatch.build.targets.sdist]

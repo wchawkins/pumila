@@ -346,7 +346,7 @@ function syncSettingsUI() {
   $("system-prompt").value = c?.system_prompt ?? "";
   $("temperature").value = c?.temperature ?? 0.7;
   $("temp-val").textContent = (+$("temperature").value).toFixed(2);
-  $("num-ctx").value = String(c?.num_ctx ?? 8192);
+  $("num-ctx").value = String(c?.num_ctx ?? 16384);
 }
 
 // ---------------- messages ----------------

@@ -15,6 +15,10 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 - The web UI opens on Agent, its main page. The other tab is now "Chat (no files)", and each page says in one line what it's for and points to the other. A new session suggests example tasks.
 - Web approvals are harder to give by accident: the card no longer moves focus to Allow, and its buttons wake up after 0.6 s, so the Enter of the next task can't approve a change nobody read. Closing a session and Clear now take two clicks. A change's result appears under the approval card, not above it.
 - While a web run starts, a line shows that the model is loading and for how long. Esc stops a run. Full auto shows a warning that stays visible, and the modes use the same long names everywhere.
+- Opening a project in the web UI no longer needs a typed path: a folder browser lists the folders on this computer (names only), marks git repositories, and says when a folder is too broad or kept in sync by a cloud service.
+- A web session has a side panel: a live context meter (what fills the window, measured as the trimmer measures it, with the line it trims back to), the commands, tips, and what's new in the latest release. A small meter in the session bar opens it on narrow screens.
+- The web task box takes commands, like the terminal and editors: `/undo`, `/clear`, `/compact [focus]`, `/context`, `/mode`, `/model`, `/think` and `/help`, with suggestions as you type `/`.
+- New chats use a 16K context, the size smolcoder is tested at (it was 8K). Existing chats keep theirs.
 - When Ollama isn't running, the web UI says so instead of "No models installed", and its wording no longer assumes a Mac.
 - Releases now check the PyPI install on Ubuntu, Windows and macOS themselves, once PyPI's index lists the new version. Before, that check never started on its own.
 

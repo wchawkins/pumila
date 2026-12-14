@@ -1,4 +1,4 @@
-"""Web server for the smolcoder browser UI (chat mode for now; agent mode comes next)."""
+"""Web server for the smolcoder browser UI: Agent (a project folder) and Chat (no files)."""
 from __future__ import annotations
 
 import json
@@ -18,6 +18,7 @@ from ..core.models import ModelManager
 from ..core.models.catalog import SUGGESTED
 from .agent_api import create_agent_router
 from .auth import LocalOnlyAuth, load_or_create_token
+from .info_api import create_info_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 NO_THINKING_NOTICE = "This model doesn't support thinking. Answering without it."
@@ -77,6 +78,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     app.state.token = token
     app.add_middleware(LocalOnlyAuth, token=token, extra_hosts=extra_hosts)
     app.include_router(create_agent_router(backend, models))
+    app.include_router(create_info_router())
 
     def require_conv(conv_id: int) -> dict:
         conv = store.get_conversation(conv_id)
