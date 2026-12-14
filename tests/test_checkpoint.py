@@ -181,6 +181,10 @@ def _plant_git_commands(root, marker):
     (root / ".git" / "info").mkdir(exist_ok=True)
     (root / ".git" / "info" / "attributes").write_text("*.dat filter=evil\n")
     (root / "data.dat").write_text("data\n")
+    for hook in ("post-index-change", "reference-transaction"):     # git runs these on index and ref writes
+        h = root / ".git" / "hooks" / hook
+        h.write_text(f"#!/bin/sh\n{cmd}\n", newline="\n")
+        h.chmod(0o755)
 
 
 @posix_only        # the git config commands are sh; the protection itself is the same on every OS
@@ -194,6 +198,9 @@ def test_the_repos_own_git_commands_never_run(repo, tmp_path):
     subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True,
                    env={**os.environ, "GIT_INDEX_FILE": str(tmp_path / "i")})
     assert marker.exists(), "the planted commands should run under a plain git call"
+    marker.unlink()
+    git(repo, "update-ref", "refs/test/x", "HEAD")
+    assert marker.exists(), "the planted hook should run under a plain git call"
     marker.unlink()
 
     cp = Checkpointer(repo)

@@ -1,19 +1,43 @@
 """Running git in a folder smolcoder didn't create, without running the folder's own commands.
 
-A repository's own config can name commands that git runs by itself: `core.fsmonitor` when it reads
-the index, and filter drivers (`clean`, `smudge`, `process`, chosen by `.gitattributes` or
-`.git/info/attributes`) when it adds or checks out files. A folder from a zip file or a shared drive
-can carry such a config (a clone can't: `git clone` doesn't copy `.git/config`). smolcoder's own git
+A repository can make git run commands by itself: hooks in `.git/hooks` (git runs
+`post-index-change` when it writes an index and `reference-transaction` when it moves a ref, both of
+which checkpoints do), `core.fsmonitor` when it reads the index, and filter drivers (`clean`, `smudge`,
+`process`, chosen by `.gitattributes` or `.git/info/attributes`) when it adds or checks out files.
+A folder from a zip file or a shared drive can carry them (a clone can't: `git clone` copies neither
+`.git/config` nor hooks). smolcoder's own git
 calls (undo checkpoints, file listings) must never run them: they'd run without approval, even in
 read-only mode.
 """
 from __future__ import annotations
 
+import atexit
+import contextlib
+import functools
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
-# For calls that only read the index and the file list (ls-files): no filters run there.
-NO_FSMONITOR = ("-c", "core.fsmonitor=false")
+
+def _remove_dir(path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.rmdir(path)
+
+
+@functools.cache
+def _no_hooks_dir() -> str:
+    """An empty folder of our own (mode 0700), so `core.hooksPath` finds no hooks. Not a path the
+    folder could fill: a relative hooksPath is read from the work tree."""
+    path = tempfile.mkdtemp(prefix="smolcoder-nohooks-")
+    atexit.register(_remove_dir, path)
+    return Path(path).as_posix()
+
+
+def base_git_args() -> list[str]:
+    """For every git call in a user's folder: no hooks and no fsmonitor. Enough for calls that only
+    read the index and the file list (ls-files), where no filter runs."""
+    return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_no_hooks_dir()}"]
 # Where a repository's own settings live: what a folder from elsewhere can bring with it. Filters the
 # user set up themselves (Git LFS, in the global config) keep working, and so do line-ending attributes.
 REPO_SCOPES = {"local", "worktree"}
@@ -39,9 +63,9 @@ def _repo_filter_drivers(root: Path) -> set[str]:
 
 
 def safe_git_args(root: Path) -> list[str]:
-    """`-c` options that switch off fsmonitor and the filter drivers the repository's own config names,
+    """`base_git_args()`, plus the filter drivers the repository's own config names switched off,
     wherever its attributes pick them (`.gitattributes` or `.git/info/attributes`)."""
-    args = list(NO_FSMONITOR)
+    args = base_git_args()
     for driver in sorted(_repo_filter_drivers(root)):
         for key, value in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")):
             args += ["-c", f"{driver}.{key}={value}"]

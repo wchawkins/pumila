@@ -29,7 +29,7 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Security
 
-- smolcoder's own git calls (undo checkpoints, file listings) no longer run commands that a folder's git config names (`core.fsmonitor`, filter drivers). A folder from a zip file or a shared drive could carry such a config, and its command ran without asking, even in read-only mode. A `git clone` doesn't copy that config.
+- smolcoder's own git calls (undo checkpoints, file listings) no longer run commands that a folder's `.git` brings with it: hooks, and commands its git config names (`core.fsmonitor`, filter drivers). A folder from a zip file or a shared drive could carry them, and they ran without asking, even in read-only mode. A `git clone` copies neither.
 - The agent can't write inside a nested repository's `.git/` either (a hook there would run on your next git command in it), and it can't read `.git-credentials` or `.git/config`, where a remote's URL can hold an access token.
 - The web UI sends security headers: other pages can't frame it (a page on another port of 127.0.0.1 counts as the same site), it runs only its own scripts, and it sends no Referer.
 

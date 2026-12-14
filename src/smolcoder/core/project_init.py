@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .prompts import load as load_prompt
-from .tools.gitsafe import NO_FSMONITOR
+from .tools.gitsafe import base_git_args
 from .tools.sandbox import SandboxError, Workspace
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "env", ".tox", ".mypy_cache",
@@ -43,7 +43,7 @@ def _git_files(root: Path) -> list[Path] | None:
     if not (root / ".git").exists():
         return None
     try:
-        res = subprocess.run(["git", *NO_FSMONITOR, "ls-files", "-z", "--cached", "--others",  # noqa: S603,S607
+        res = subprocess.run(["git", *base_git_args(), "ls-files", "-z", "--cached", "--others",  # noqa: S603,S607
                               "--exclude-standard"], cwd=root, capture_output=True, timeout=10, check=True)
     except (OSError, subprocess.SubprocessError):
         return None

@@ -214,7 +214,7 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
   - The token is stored in `<data dir>/server_token` with mode 0600.
   - **Every new route gets this protection automatically. Don't add routes outside the app.**
 - Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it. `.git/` is read-only at any depth, and `.git/config` and `.git-credentials` count as secrets.
-- smolcoder's own git calls must not run the repo's commands: `tools/gitsafe.py` switches off `core.fsmonitor` and the filter drivers the repo's config names. Use it for any new git call in a user's folder.
+- smolcoder's own git calls must not run the repo's commands: `tools/gitsafe.py` switches off hooks (`core.hooksPath` to an empty folder of ours), `core.fsmonitor` and the filter drivers the repo's config names. Use it for any new git call in a user's folder.
 - `LocalOnlyAuth` adds `SECURITY_HEADERS` (a CSP with `script-src 'self'`, no framing) to every response, so the static files can't use inline scripts or `on…=` handlers.
 - Writes and commands require approval by default.
 - Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.
