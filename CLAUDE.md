@@ -171,7 +171,12 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 
 **Reading eval results:** measured results and the open issues are in `evals/ISSUES.md` (the README's Evals section has the summary).
 - Runs aren't reproducible, even with the same seed: Ollama's output differs from the first token. Compare on the same seeds, with several trials, and treat a difference of one or two runs as noise.
-- Known quirks, not yet worked on: prefill (`prompt_eval_*`) takes 23–30% of wall time, and whether Ollama reuses the prompt prefix between steps hasn't been measured; gemma4 sometimes leaks channel markers (`<channel|>`) into its content with thinking off.
+- **Prompt processing** (measured 2026-12-13, Ollama 0.40.22, MLX runner, qwen3.5:9b):
+  - `prompt_eval_count` includes cached tokens; Ollama's `prefix_cache.go` lines in `~/.ollama/logs/server*.log` (total/matched/cached/left) show what was really processed.
+  - The prefix is reused only when a request extends the previous one exactly. Any change to earlier messages (a context trim, a summary, another task's system prompt, whose first line names the workspace) means processing the whole prompt again, at about 240 tokens/s.
+  - In a tier 1–3 run, 25 trims and summaries cost about as much prompt time as 685 normal steps (~40 s each).
+  - A 32K context removes most trims but crashed the runner twice with Metal "Insufficient Memory" on 16 GB (qwen peaked at 13 GB): stay at 16K.
+- Known quirk, not yet worked on: gemma4 sometimes leaks channel markers (`<channel|>`) into its content with thinking off.
 
 **Streaming protocol (web):** chat and pull return NDJSON. Chat chunks are reshaped into the app's own schema, which `static/app.js` (`send()`, through `readNdjson()`) relies on:
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
