@@ -22,6 +22,7 @@ from ..core.agent.loop import CompactError
 from ..core.config import Config, load_config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
+from ..core.status import status_rows
 from ..core.tools import MODES, SandboxError, ToolContext, Workspace
 from ..core.tools.builtin import ToolFailure, proposed_change
 from ..core.tools.checkpoint import CheckpointError
@@ -35,6 +36,7 @@ NOT_FOUND = -32002
 
 # name -> (input hint or "", description). Typed as "/name args" in the prompt.
 COMMANDS = {
+    "status": ("", "Show the version, model, settings and where each setting came from"),
     "undo": ("", "Restore files to before the agent's last turn"),
     "clear": ("", "Start a new conversation (keeps undo history)"),
     "compact": ("optional focus", "Summarise the conversation so far to free space"),
@@ -317,6 +319,8 @@ class AcpSession:
             await self.say(context_text(await a.context_report()))
         elif name == "jobs":
             await self.say(await self.jobs(arg))
+        elif name == "status":
+            await self.say("\n".join(f"- **{label}:** {text}" for label, text in await status_rows(a)))
 
     async def jobs(self, arg: str) -> str:
         ws = self.agent.workspace

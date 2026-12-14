@@ -24,6 +24,8 @@ def test_precedence_and_project_cannot_loosen_mode(tmp_path, monkeypatch):
 
     cfg = load_config(proj, {"mode": "auto-edit", "model": None})
     assert cfg.mode == "auto-edit" and cfg.model == "gemma4:12b-it-qat"
+    assert cfg.sources == {"model": "user config", "max_steps": "user config",        # for /status
+                           "test_command": "project config", "mode": "command line"}
 
 
 def test_defaults_without_files(tmp_path, monkeypatch):

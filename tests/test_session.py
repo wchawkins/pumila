@@ -282,6 +282,32 @@ def test_help_says_which_version_and_how_to_update():
     assert "uv tool upgrade smolcoder" in HELP and "smolcoder 0." in HELP
 
 
+async def test_status_shows_the_live_settings_and_where_they_came_from(session, mock):
+    mock.LOADED["qwen3.5:9b"] = {"context_length": 16384}
+    await session.command("/status")
+    out = output(session)
+    assert "smolcoder 0." in out and "not a git repo" in out and "in memory at 16,384 tokens" in out
+    assert "ask [default]" in out and "off [default]" in out and "none (no AGENTS.md" in out
+
+    await session.command("/think")
+    await session.command("/mode auto-edit")
+    (session.workspace.root / "AGENTS.md").write_text("Run make test.\n")
+    session.console.file.truncate(0)
+    session.console.file.seek(0)
+    await session.command("/status")
+    out = output(session)
+    assert "auto-edit [changed this session]" in out and "on [changed this session]" in out
+    assert "AGENTS.md, sent with every request" in out
+    assert not mock.REQUESTS                                          # no model run
+
+
+async def test_status_works_without_ollama(tmp_path):
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    s = Session(Config(ollama_host="http://127.0.0.1:9"), tmp_path, console, interactive=False)
+    await s.command("/status")
+    assert "not reachable" in output(s) and "not in memory yet" in output(s)
+
+
 async def test_stats_show_the_last_tasks_numbers(session, mock):
     await session.command("/stats")
     assert "No task yet" in output(session)

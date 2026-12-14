@@ -64,6 +64,7 @@ class Config:
     # [router] table: roles = {category = [models, best first]}, switch_margin, model (optional classifier)
     router: dict[str, Any] = field(default_factory=dict, compare=False)
     notes: list[str] = field(default_factory=list, compare=False)   # where settings came from / what was ignored
+    sources: dict[str, str] = field(default_factory=dict, compare=False)   # setting -> the source that set it
 
 
 def user_config_path() -> Path:
@@ -117,7 +118,7 @@ def _valid(key: str, value: Any) -> bool:
 
 def _coerce(cfg: Config, data: dict[str, Any], source: str, allowed: set[str] | None,
             problem: str | None = None) -> Config:
-    known = {f.name: f for f in fields(Config) if f.name != "notes"}
+    known = {f.name: f for f in fields(Config) if f.name not in ("notes", "sources")}
     updates: dict[str, Any] = {}
     notes = list(cfg.notes) + ([f"{source}: {problem}"] if problem else [])
     for key, value in data.items():
@@ -142,7 +143,7 @@ def _coerce(cfg: Config, data: dict[str, Any], source: str, allowed: set[str] | 
         if key == "temperature":
             value = float(value)
         updates[key] = value
-    return replace(cfg, notes=notes, **updates)
+    return replace(cfg, notes=notes, sources={**cfg.sources, **dict.fromkeys(updates, source)}, **updates)
 
 
 def load_config(workspace: Path | None = None, overrides: dict[str, Any] | None = None) -> Config:

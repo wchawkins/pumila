@@ -149,7 +149,7 @@ async def test_initialize_and_new_session(client, proj):
     assert opts["think"]["type"] == "select"          # the client didn't say it supports booleans
     await settle()
     commands = client.of("available_commands_update")[0]["availableCommands"]
-    assert {c["name"] for c in commands} == {"undo", "clear", "compact", "context", "jobs"}
+    assert {c["name"] for c in commands} == {"undo", "clear", "compact", "context", "jobs", "status"}
 
 
 async def test_new_session_refuses_bad_folders(client, proj):
@@ -303,6 +303,8 @@ async def test_slash_commands_and_unknown_slashes(client, mock, proj):
     assert "Context" in client.said() and not mock.REQUESTS          # answered without the model
     await client.prompt(sid, "/jobs")
     assert "Nothing is running" in client.said()
+    await client.prompt(sid, "/status")
+    assert "**Version:** smolcoder" in client.said() and "**Mode:**" in client.said() and not mock.REQUESTS
     await client.prompt(sid, f"{proj}/app.py looks wrong")           # a path, not a command
     assert mock.REQUESTS
 
