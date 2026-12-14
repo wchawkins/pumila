@@ -3,7 +3,7 @@
 The server can edit files and run commands, and it listens on localhost,
 which every website you visit can also send requests to. Three checks:
 
-1. Host header must be a loopback name with our port. This blocks DNS
+1. Host header must be a loopback name. This blocks DNS
    rebinding (evil.example resolving to 127.0.0.1).
 2. Every request needs the server token: either the HttpOnly, SameSite=Strict
    cookie the browser gets from the link `smolcoder serve` prints, or an
@@ -27,6 +27,17 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 COOKIE = "smolcoder_token"
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# On every response. No framing (another page on 127.0.0.1, any port, is the same site to the browser and
+# could frame the approval buttons), scripts only from our own files, and no token in a Referer header.
+# Inline styles stay allowed: the page sets widths with style attributes, and LOCKED_PAGE has a <style>.
+SECURITY_HEADERS = [
+    (b"content-security-policy", b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+     b"img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+     b"frame-ancestors 'none'"),
+    (b"x-frame-options", b"DENY"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+]
 
 LOCKED_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>smolcoder</title>
 <style>body{font:16px -apple-system,system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#333}
@@ -61,11 +72,17 @@ class LocalOnlyAuth:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+
+        async def send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), *SECURITY_HEADERS]}
+            await send(message)
+
         blocked = self.check(Request(scope))
         if blocked is not None:
-            await blocked(scope, receive, send)
+            await blocked(scope, receive, send_with_headers)
             return
-        await self.app(scope, receive, send)
+        await self.app(scope, receive, send_with_headers)
 
     def _host_ok(self, host: str) -> bool:
         name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"

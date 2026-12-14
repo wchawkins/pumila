@@ -79,3 +79,14 @@ def test_token_file_is_private_and_stable(tmp_path):
 def test_default_token_comes_from_data_dir(mock_ollama_host):
     app = create_app(OllamaBackend(mock_ollama_host))
     assert app.state.token == (store.data_dir() / "server_token").read_text()
+
+
+def test_security_headers_on_every_response(anon):
+    """No framing (another page on 127.0.0.1 is the same site), no inline scripts, no Referer."""
+    bearer = {"Authorization": f"Bearer {TOKEN}"}
+    for r in (anon.get("/"), anon.get("/?token=" + TOKEN), anon.get("/api/conversations", headers=bearer)):
+        assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+        assert "script-src 'self';" in r.headers["content-security-policy"]
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["referrer-policy"] == "no-referrer"

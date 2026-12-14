@@ -27,7 +27,7 @@ from .procs import WINDOWS, ProcessGroup
 # Files the agent may not read or write unless the user explicitly allows them.
 SECRET_PATTERNS = (
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
-    ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.*", "*.keystore",
+    ".netrc", ".npmrc", ".pypirc", "credentials", "credentials.*", "*.keystore", ".git-credentials",
 )
 # Paths the agent may read but never write.
 PROTECTED_WRITE_DIRS = (".git",)
@@ -220,8 +220,10 @@ class Workspace:
         rel = resolved.relative_to(self.root)
         if not self.allow_secrets and self.is_secret(rel):
             raise SandboxError(f"'{rel.as_posix()}' looks like a secrets file; smolcoder won't open it.")
-        if for_write and rel.parts and _name_key(rel.parts[0]) in PROTECTED_WRITE_DIRS:
-            raise SandboxError(f"'{rel.as_posix()}' is inside {rel.parts[0]}/, which the agent may not modify.")
+        # At any depth: a nested repository's .git/hooks would run on the user's next git command there.
+        protected = next((p for p in rel.parts if _name_key(p) in PROTECTED_WRITE_DIRS), None)
+        if for_write and protected:
+            raise SandboxError(f"'{rel.as_posix()}' is inside {protected}/, which the agent may not modify.")
         return resolved
 
     def rel(self, path: Path) -> str:
@@ -231,6 +233,8 @@ class Workspace:
     @staticmethod
     def is_secret(rel: Path) -> bool:
         name = _name_key(rel.name)
+        if name == "config" and len(rel.parts) > 1 and _name_key(rel.parts[-2]) == ".git":
+            return True                       # remote URLs can carry access tokens (https://user:token@host)
         return any(fnmatch.fnmatchcase(name, pat) for pat in SECRET_PATTERNS)
 
     # ---- commands ----

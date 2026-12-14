@@ -49,7 +49,8 @@ def test_symlink_inside_is_allowed(ws):
     assert ws.resolve("alias.py") == ws.root / "src" / "app.py"
 
 
-@pytest.mark.parametrize("name", [".env", ".env.local", "id_rsa", "server.pem", "config/credentials.json"])
+@pytest.mark.parametrize("name", [".env", ".env.local", "id_rsa", "server.pem", "config/credentials.json",
+                                  ".git-credentials", ".git/config", "vendor/lib/.git/config"])
 def test_secret_files_refused_unless_allowed(ws, name):
     with pytest.raises(SandboxError):
         ws.resolve(name)
@@ -161,10 +162,20 @@ def test_secret_names_are_matched_without_case(ws, name):
         ws.resolve(name)
 
 
+def test_nested_git_dirs_are_protected(ws):
+    """A hook written into a nested repository runs on the user's next git command there."""
+    (ws.root / "vendor" / "lib" / ".git" / "hooks").mkdir(parents=True)
+    assert ws.resolve("vendor/lib/.git/hooks/pre-commit.sample")
+    with pytest.raises(SandboxError, match="may not modify"):
+        ws.resolve("vendor/lib/.git/hooks/pre-commit", for_write=True)
+    assert ws.resolve("vendor/lib/git_notes.md", for_write=True)
+    assert ws.resolve("config", for_write=True)
+
+
 def test_git_dir_is_protected_without_case(ws):
     (ws.root / ".git").mkdir()
     with pytest.raises(SandboxError, match="may not modify"):
-        ws.resolve(".GIT/config", for_write=True)
+        ws.resolve(".GIT/HEAD", for_write=True)
 
 
 def test_windows_path_forms(monkeypatch):

@@ -8,6 +8,7 @@ import time
 import pytest
 
 from smolcoder.core.tools.checkpoint import REF_PREFIX, Checkpointer, CheckpointError
+from tests.helpers import posix_only
 
 
 def git(root, *args):
@@ -167,3 +168,48 @@ def test_unchanged_crlf_files_come_back_byte_exact(tmp_path):
     cp.undo()
     assert (root / "a.txt").read_bytes() == b"one\r\ntwo\r\n"
     assert git(root, "status", "--porcelain") == ""
+
+
+def _plant_git_commands(root, marker):
+    """A repo config that makes git run commands by itself, as a folder from a zip file might carry."""
+    cmd = f"touch '{marker.as_posix()}'"
+    git(root, "config", "core.fsmonitor", f"{cmd}; false")
+    git(root, "config", "filter.evil.clean", f"{cmd}; cat")
+    git(root, "config", "filter.evil.smudge", f"{cmd}; cat")
+    git(root, "config", "filter.evil.process", f"{cmd}; false")
+    (root / ".gitattributes").write_text("*.txt filter=evil\n")
+    (root / ".git" / "info").mkdir(exist_ok=True)
+    (root / ".git" / "info" / "attributes").write_text("*.dat filter=evil\n")
+    (root / "data.dat").write_text("data\n")
+    for hook in ("post-index-change", "reference-transaction"):     # git runs these on index and ref writes
+        h = root / ".git" / "hooks" / hook
+        h.write_text(f"#!/bin/sh\n{cmd}\n", newline="\n")
+        h.chmod(0o755)
+
+
+@posix_only        # the git config commands are sh; the protection itself is the same on every OS
+def test_the_repos_own_git_commands_never_run(repo, tmp_path):
+    from smolcoder.core.project_init import _git_files
+    from smolcoder.core.tools.builtin import _workspace_files
+    from smolcoder.core.tools.sandbox import Workspace
+
+    marker = tmp_path / "ran"
+    _plant_git_commands(repo, marker)
+    subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True,
+                   env={**os.environ, "GIT_INDEX_FILE": str(tmp_path / "i")})
+    assert marker.exists(), "the planted commands should run under a plain git call"
+    marker.unlink()
+    git(repo, "update-ref", "refs/test/x", "HEAD")
+    assert marker.exists(), "the planted hook should run under a plain git call"
+    marker.unlink()
+
+    cp = Checkpointer(repo)
+    cp.begin()
+    cp.end_turn()
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "data.dat").unlink()
+    (repo / "new.txt").write_text("new\n")
+    assert cp.undo() == ["a.txt", "data.dat", "new.txt"]
+    assert (repo / "a.txt").read_text() == "original a\n" and (repo / "data.dat").read_text() == "data\n"
+    assert _git_files(repo) and _workspace_files(Workspace(repo), repo)
+    assert not marker.exists()

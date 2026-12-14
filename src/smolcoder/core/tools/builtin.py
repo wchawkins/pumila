@@ -17,6 +17,7 @@ from typing import Any
 from ..text import truncate_middle
 from .base import Tool, ToolContext, ToolOutput, ToolRegistry
 from .edit import EditError, apply_edit, restore_endings, to_lf, unified_diff
+from .gitsafe import base_git_args
 from .procs import WINDOWS, shell
 from .sandbox import SandboxError, Workspace, native_path
 
@@ -54,7 +55,7 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
             out = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 # A relative pathspec: an absolute one must match git's own spelling of the root
                 # (Windows short names like RUNNER~1 don't), or git fails and .gitignore is ignored.
-                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                ["git", *base_git_args(), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
                  sub.relative_to(ws.root).as_posix() or "."],
                 cwd=ws.root, capture_output=True, timeout=20, check=True,
             ).stdout.decode(errors="replace")

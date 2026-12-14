@@ -342,8 +342,9 @@ body.rail-off .rail-strip { display: flex; }
 .browser-list li:hover, .browser-list li:focus { background: var(--bg3); outline: none; }
 .browser-list li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-list li .ico { color: var(--accent-text); }
-.browser-list li.empty { color: var(--muted); cursor: default; font-size: 13px; }
+.browser-list li.empty { display: block; margin: 0; padding: 6px 7px; text-align: left; color: var(--muted); cursor: default; font-size: 13px; }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--accent-text); color: var(--accent-text); }
 .browser-foot { padding: 4px 9px 5px; border-top: 1px solid var(--border); font-size: 11.5px; }
-.browser-list li.sel { background: var(--user); }
+.browser-list li .go { color: var(--muted); font-size: 15px; line-height: 1; }
+#agent-open-btn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-cmd { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13.5px; }

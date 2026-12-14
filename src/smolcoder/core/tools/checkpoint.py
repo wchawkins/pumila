@@ -21,6 +21,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .gitsafe import safe_git_args
+
 REF_PREFIX = "refs/smolcoder/checkpoints/"
 # Snapshots and restores must be byte-exact: with autocrlf (Git for Windows' default) git would convert
 # line endings on the way in or out, and safecrlf could refuse the snapshot outright.
@@ -61,7 +63,8 @@ class Checkpointer:
     def _git(self, *args: str, env: dict[str, str] | None = None, input: bytes | None = None) -> bytes:  # noqa: A002
         try:
             return subprocess.run(  # noqa: S603 - fixed argv, no shell
-                ["git", *_GIT_CONFIG, *args], cwd=self.root, input=input, capture_output=True, check=True, timeout=120,
+                ["git", *_GIT_CONFIG, *safe_git_args(self.root), *args], cwd=self.root, input=input,
+                capture_output=True, check=True, timeout=120,
                 env={**os.environ, **_GIT_ID, **(env or {})},
             ).stdout
         except subprocess.CalledProcessError as e:

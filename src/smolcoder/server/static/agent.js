@@ -76,15 +76,16 @@ function showOpenForm() {
     $("agent-recent").appendChild(b);
   }
   renderSessionList();
-  const start = $("agent-path").value.trim() || recent[0];
-  browse(start ? parentOf(start) : "").catch(() => browse(""));
+  const start = $("agent-path").value.trim() || recent[0];      // inside the last project: Open reopens it
+  browse(start || "").catch(() => browse(""));
   $("agent-path").focus();
 }
 
 // ---------- folder browser ----------
 // A browser can't give a page the full path of a folder, so the server lists folder names (only).
+// Clicking a folder goes inside it; Open opens the folder you're in, and says which.
 
-const parentOf = (p) => p.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") || p;
+const baseName = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 const FOLDER_SVG = '<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5v7.5A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>';
 
 async function browse(path) {
@@ -115,28 +116,38 @@ async function browse(path) {
     const li = document.createElement("li");
     li.tabIndex = 0;
     li.title = d.path;
-    li.innerHTML = `${FOLDER_SVG}<span class="name">${esc(d.name)}</span>${d.git ? '<span class="badge">git</span>' : ""}`;
-    li.onclick = () => chooseFolder(d.path, li);
-    li.ondblclick = () => browse(d.path);
+    li.innerHTML = `${FOLDER_SVG}<span class="name">${esc(d.name)}</span>${d.git ? '<span class="badge">git</span>' : ""}`
+      + '<span class="go" aria-hidden="true">›</span>';
+    li.setAttribute("role", "button");
+    li.setAttribute("aria-label", `Go into ${d.name}`);
+    li.onclick = () => browse(d.path).catch((err) => setBrowserNote(err.message, true));
     li.onkeydown = (e) => {
-      if (e.key === "ArrowRight") browse(d.path);
-      else if (e.key === "Enter") { chooseFolder(d.path, li); createSession(e); }
+      if (e.key === "Enter" || e.key === "ArrowRight") browseAndFocus(d.path);
       else if (e.key === "ArrowDown") li.nextElementSibling?.focus();
       else if (e.key === "ArrowUp") li.previousElementSibling?.focus();
-      else if (e.key === "ArrowLeft" && r.parent) browse(r.parent);
+      else if (e.key === "ArrowLeft" && r.parent) browseAndFocus(r.parent);
       else return;
       e.preventDefault();
     };
     ul.appendChild(li);
   }
-  if (!r.dirs.length && !r.error) ul.innerHTML = '<li class="empty">No folders here.</li>';
+  if (!r.dirs.length && !r.error) ul.innerHTML = `<li class="empty">No folders inside${r.can_open ? ". Open it with the button below." : "."}</li>`;
   if (r.more) ul.insertAdjacentHTML("beforeend", `<li class="empty">…and ${r.more} more. Type the path above to reach one.</li>`);
   $("agent-path").value = r.can_open ? r.path : "";
+  updateOpenButton();
 }
 
-function chooseFolder(path, li) {
-  $("browser-list").querySelectorAll("li").forEach((x) => x.classList.toggle("sel", x === li));
-  $("agent-path").value = path;
+async function browseAndFocus(path) {          // keyboard: stay in the list
+  try { await browse(path); } catch (err) { setBrowserNote(err.message, true); return; }
+  $("browser-list").querySelector("li[tabindex]")?.focus();
+}
+
+function updateOpenButton() {
+  const path = $("agent-path").value.trim();
+  const b = $("agent-open-btn");
+  b.disabled = !path;
+  b.textContent = path ? `Open ${baseName(path)}` : "Open folder";
+  b.title = path || (AG.browsed && !AG.browsed.can_open ? "Too broad to open: go into a project folder" : "");
 }
 
 function setBrowserNote(text, isError) {
@@ -702,6 +713,7 @@ $("agent-clear").onclick = async () => {
   await doClear();
 };
 $("ctx-mini").onclick = toggleRail;
+$("agent-path").addEventListener("input", updateOpenButton);
 $("agent-path").addEventListener("change", (e) => {     // a typed path: show it in the browser too
   if (e.target.value.trim()) browse(e.target.value.trim()).catch(() => {});
 });
