@@ -17,6 +17,7 @@ import asyncio
 import json
 import secrets
 import sys
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from ..core.agent import Agent, ApprovalRequest, Decision, Done, Error
+from ..core.agent import Agent, ApprovalRequest, Decision, Done, Error, Event
 from ..core.agent.context import TRIM_TARGET
 from ..core.agent.loop import CompactError
 from ..core.config import load_config
@@ -58,14 +59,21 @@ class WebSession:
             self.pending.pop(req.id, None)
 
     def start(self, text: str) -> asyncio.Queue:
-        self.queue = asyncio.Queue()
         self.last_task = text
-        self.task = asyncio.create_task(self._pump(text, self.queue))
+        return self._start(self.agent.run(text))
+
+    def ask(self, question: str) -> asyncio.Queue:
+        """/btw: a side question, streamed like a task but left out of the conversation."""
+        return self._start(self.agent.side_question(question))
+
+    def _start(self, events: AsyncIterator[Event]) -> asyncio.Queue:
+        self.queue = asyncio.Queue()
+        self.task = asyncio.create_task(self._pump(events, self.queue))
         return self.queue
 
-    async def _pump(self, text: str, queue: asyncio.Queue) -> None:
+    async def _pump(self, events: AsyncIterator[Event], queue: asyncio.Queue) -> None:
         try:
-            async for ev in self.agent.run(text):
+            async for ev in events:
                 await queue.put(ev.to_dict())
         except asyncio.CancelledError:
             await queue.put(Done("stopped").to_dict())
@@ -73,6 +81,7 @@ class WebSession:
             await queue.put(Error(f"Internal error: {type(e).__name__}: {e}").to_dict())
             await queue.put(Done("error").to_dict())
         finally:
+            await events.aclose()           # type: ignore[attr-defined]
             await queue.put(None)
 
     def stop(self) -> bool:
@@ -105,6 +114,10 @@ class SessionPatch(BaseModel):
 
 class RunReq(BaseModel):
     task: str
+
+
+class BtwReq(BaseModel):
+    question: str
 
 
 class CompactReq(BaseModel):
@@ -199,16 +212,27 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
             raise HTTPException(400, "Empty task")
         if s.busy:
             raise HTTPException(409, "This session is already working on a task.")
-        queue = s.start(text)
+        return stream(s, s.start(text))
 
-        async def stream():
+    @router.post("/sessions/{sid}/btw")
+    async def btw(sid: str, req: BtwReq):
+        s = get(sid)
+        question = req.question.strip()
+        if not question:
+            raise HTTPException(400, "Empty question")
+        if s.busy:
+            raise HTTPException(409, "This session is working on a task; ask when it's done.")
+        return stream(s, s.ask(question))
+
+    def stream(s: WebSession, queue: asyncio.Queue) -> StreamingResponse:
+        async def lines():
             try:
                 while (item := await queue.get()) is not None:
                     yield json.dumps(item) + "\n"
             finally:
                 s.stop()     # client went away (closed tab or pressed Stop): stop the run too
 
-        return StreamingResponse(stream(), media_type="application/x-ndjson")
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @router.post("/sessions/{sid}/approve")
     def approve(sid: str, req: ApproveReq):
