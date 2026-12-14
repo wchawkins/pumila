@@ -194,10 +194,10 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
 4. ~~Model router: Auto or manual choice~~
 5. ~~Eval suite and tuned system prompts~~
 6. ~~Windows support, `smolcoder setup`, packaging and installers~~
-7. IDE integration: ~~ACP adapter (Zed, JetBrains)~~, then a VS Code extension
+7. IDE integration: ~~ACP adapter (Zed, JetBrains, and VS Code through the community ACP Client extension)~~, then our own VS Code extension
 8. Speed: faster runs on the same hardware, with no new features. Each change is measured on the eval ladder before it's kept.
    - ~~**Measure prompt reuse.**~~ Done: Ollama reuses the prompt when a step only adds to it, but any change to earlier history means processing it all again, at about 240 tokens/s on an M4. Context trims and summaries caused about 40% of prompt time in a tier 1–3 eval run.
-   - **Fewer, bigger trims.** Trim less often and more at once, out-of-date output first, and decide by Ollama's real token counts. (A 32K context removed the trims, but ran out of GPU memory on 16 GB.)
+   - ~~**Fewer, bigger trims.**~~ Done in 0.3.0: trims cut to half the context, out-of-date output first, and go by Ollama's real token counts. On two tier 3 eval runs, re-processing after trims fell from 15.3 to 8.9 and 11.4 minutes, with the pass rate within the noise. (A 32K context removed the trims, but ran out of GPU memory on 16 GB.)
    - **A smaller fixed prompt.** The system prompt and tool descriptions (about 1,700 tokens) start every task; after the first step they're cached, so this mainly speeds up each task's start.
    - **Fewer re-reads after edits.** Show a few lines around each change in the edit result, so the model doesn't spend a step reading the file again.
    - **Keep the model loaded during a session.** Avoid a reload of about 5 s after a few idle minutes.
