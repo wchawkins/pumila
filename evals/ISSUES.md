@@ -115,7 +115,20 @@ Tiers 4–5 mark the ceiling. They improve only as a side effect.
 | H1 | smolcoder can't show the web apps it builds. | T | **Fixed in cycle 1** (fix 5): background jobs. Related to E2. |
 | H2 | Replies are Markdown-heavy. | P | The writing-style rule is held. It counts against the `agent.md` budget. Measured before any change (`pre020-qwen`): 41/51 answers use bold, 22/51 headings, 6.3 bullet lines on average. |
 
-Session logs (local only) now record real use, so more hands-on issues will come from them.
+### From session logs (2026-12-14, not yet ranked)
+
+Session logs (local only) record real use. The first review covered two CLI sessions (12 tasks), on an earlier version (one session) and 0.3.0 plus logging (the other), and 41 prompts typed into the CLI before logging existed. Numbers are from qwen3.5:9b at 16K on the 16 GB M4.
+
+| # | Issue | Class | Notes |
+|---|---|---|---|
+| H3 | **Virtualenvs with other names aren't skipped.** Only `venv`, `.venv` and `env` were. | T | One project's virtualenv held 4546 of the 4563 files `list_dir` counted (the project had 17); a search returned site-packages hits, and the summary listed the virtualenv as a part of the project. **Fixed** on `hands-on-fixes`: a folder with a `pyvenv.cfg` is skipped whatever its name. |
+| H4 | **Tool numbers the model can't explain.** `list_dir`'s "(N files)" leaves out `.git` and caches without saying so. | T / M | Asked whether the count was right, it ran `find` (7718), answered "Yes, that's correct … 7,718 (not 4,563)" and called the difference "a display artifact". Saying in the header what was left out would give it the real reason. |
+| H5 | **After a trim it loses its evidence and concedes it was wrong.** | T / M | Asked where it had seen the app's name (line 1 of the README, read 3 tasks earlier and since trimmed), it searched again, hit the H3 noise, then opened with "You're right - I should have been more careful" when it had been right. Related to E4. |
+| H6 | **Trims cost a quarter of the time in real use.** | T | 8 tasks, 21 steps, ~220 s of agent time: prompt processing 142 s (65%), generation 72 s (33%). Its 2 trims made Ollama process the conversation again: 35 s and 23 s, 26% of all agent time. File reads drive both: 250 lines of Python cost 20 s of processing. |
+| H7 | **The first request processes the fixed prompt while the user has long been waiting.** | T | The model was loaded at start, but the first request still spent 7.3 s on the 1.7K-token instructions and tool definitions; the user had been typing for 22 s. Processing that prefix during the preload would save ~7 s per session. Must be measured: Ollama reuses a prefix only if the next request extends it exactly. |
+| H8 | **Terminal habits typed as tasks.** Shell commands (`ls` twice, `smolcoder --version`, a script path), a command without its slash (`init`), and questions about smolcoder itself ("How do I update smolcoder?"), which the model can't answer and treats as questions about the project. | T | Each one starts a model run. A CLI-side hint ("Did you mean /init?") and a version and update line in `/help` would cover most, without growing `agent.md`. |
+| H9 | **An unclear request becomes a long search.** | P / M | `-- version` (meant for smolcoder): 8 exploring steps (~42 s), including a 207-line HTML read for a version string, ending in `python app.py --version`, which would have started the project's Flask server in the foreground. The user stopped it at the approval. |
+| H10 | **`/stats` and the web UI's done line show session totals as the last task's.** `Done.stats` add up over the session; `/stats` even replaces the task's step count with the session's. | T | A one-step task reported 9 steps; the last task of an 8-task session reported 21. Evals aren't affected (each run has a new agent). |
 
 ## Known before the ladder, not seen this time
 
