@@ -410,3 +410,32 @@ def test_repeated_lines_ignore_code_and_short_lines():
     assert not r.feed("A line long enough to count, said again.\n" * 2 + "A line long enough")
     assert not r.looping       # two copies, and the third isn't finished yet
     assert r.feed(" to count, said again.\n") and r.looping
+
+
+async def test_trim_goes_by_ollamas_real_token_count(mock_ollama_host, mock, proj):
+    (proj / "big.py").write_text("x = 1\n" * 900)                       # ~5,400 characters
+    mock.SCRIPT[:] = [tc("read_file", path="big.py"), tc("read_file", path="app.py"),
+                      tc("read_file", path="app.py", start_line=1), say("done")]
+    agent = make_agent(mock_ollama_host, proj, num_ctx=8192)
+    events = await collect(agent, "t")
+    assert agent._token_ratio == 1.0 and "notice" not in types(events)   # fits by the estimate
+
+    mock.PROMPT_TOKENS = 10**6                       # Ollama says the prompts are much bigger: ratio capped at 2
+    mock.SCRIPT[:] = [tc("read_file", path="big.py"), tc("read_file", path="app.py"), say("done")]
+    events = await collect(agent, "again")
+    assert agent._token_ratio == 2.0
+    assert any(e.type == "notice" and e.text.startswith("Trimmed") for e in events)
+
+
+async def test_trim_placeholders_are_never_written(mock_ollama_host, mock, proj):
+    async def approve(req):
+        raise AssertionError("must not reach the user")
+
+    mock.SCRIPT[:] = [tc("write_file", path="app.py", content="def greet(): … [text removed to save context; x]"),
+                      tc("edit_file", path="app.py", old_text="[output removed: a later call replaced it]",
+                         new_text="x"),
+                      say("ok")]
+    events = await collect(make_agent(mock_ollama_host, proj, approver=approve), "t")
+    results = [e for e in events if e.type == "tool_result"]
+    assert len(results) == 2 and all(not r.ok and "placeholder" in r.output for r in results)
+    assert (proj / "app.py").read_text() == "def greet():\n    return 'hi'\n"

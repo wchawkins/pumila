@@ -20,6 +20,7 @@ REQUESTS: list[dict] = []         # every /api/chat body, for assertions
 SCRIPT: list[list[dict]] = []     # queued chat turns
 LOADS: list[tuple[str, int]] = []  # every (re)load: a new model, or the same one at a different num_ctx
 STICKY_CONTEXT = False  # like Ollama's MLX runner: a loaded model keeps its context whatever num_ctx asks
+PROMPT_TOKENS: int | None = None  # if set, chat replies report this prompt_eval_count (Ollama's real token count)
 CLASSIFY: dict = {"category": "debug"}  # reply to structured-output (format=...) requests, e.g. the router
 CAPABILITIES = {"qwen3.5:9b": ["completion", "tools", "thinking", "vision"],
                 "gemma4:12b-it-qat": ["completion", "tools", "thinking", "vision", "audio"],
@@ -36,8 +37,9 @@ def reset() -> None:
     LOADS.clear()
     CLASSIFY.clear()
     CLASSIFY["category"] = "debug"
-    global STICKY_CONTEXT
+    global STICKY_CONTEXT, PROMPT_TOKENS
     STICKY_CONTEXT = False
+    PROMPT_TOKENS = None
 
 
 
@@ -147,6 +149,7 @@ async def chat(req: Request):
                 return
             yield json.dumps({"message": {"role": "assistant", "content": "", **part}, "done": False}) + "\n"
         yield json.dumps({"message": {"role": "assistant", "content": ""}, "done": True,
-                          "eval_count": 3, "eval_duration": 100_000_000, "total_duration": 1}) + "\n"
+                          "eval_count": 3, "eval_duration": 100_000_000, "total_duration": 1,
+                          **({"prompt_eval_count": PROMPT_TOKENS} if PROMPT_TOKENS else {})}) + "\n"
 
     return StreamingResponse(gen())
