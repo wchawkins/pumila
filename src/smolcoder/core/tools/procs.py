@@ -112,7 +112,7 @@ class ProcessGroup:
             # Its own console process group: Ctrl+C in smolcoder's terminal doesn't reach it, and
             # CTRL_BREAK_EVENT can ask it to stop. Suspended until it's in its job: otherwise a fast
             # shell can start a program before the job exists, and that program escapes it.
-            kwargs["creationflags"] = 0x00000200 | 0x00000004     # CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED
+            kwargs["creationflags"] = 0x00000200 | (0 if os.environ.get("PROBE_UNFIXED") else 0x00000004)
         else:
             kwargs["start_new_session"] = True
         proc = await asyncio.create_subprocess_exec(
@@ -122,7 +122,7 @@ class ProcessGroup:
             **kwargs,
         )
         group = cls(proc)
-        if WINDOWS:
+        if WINDOWS and not os.environ.get("PROBE_UNFIXED"):
             _win.resume(proc.pid)
         return group
 

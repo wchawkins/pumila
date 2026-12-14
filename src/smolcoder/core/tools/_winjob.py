@@ -62,6 +62,9 @@ _ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
 _ntdll.NtResumeProcess.restype = ctypes.c_long
 
 
+EVENTS: list = []          # throwaway probe
+
+
 def job_for(pid: int) -> int | None:
     """A new kill-on-close job holding process `pid`; None if that fails (the command still runs, but
     what it leaves behind can't be found)."""
@@ -77,6 +80,7 @@ def job_for(pid: int) -> int | None:
     if proc:
         _kernel32.CloseHandle(proc)
     if not ok:
+        EVENTS.append(("job_for_failed", pid, ctypes.get_last_error()))
         _kernel32.CloseHandle(job)
         return None
     return job
@@ -102,7 +106,12 @@ def active_processes(job: int) -> int:
 
 
 def terminate(job: int) -> None:
-    _kernel32.TerminateJobObject(job, 1)
+    info = _Accounting()
+    _kernel32.QueryInformationJobObject(job, _JobObjectBasicAccountingInformation, ctypes.byref(info),
+                                        ctypes.sizeof(info), None)
+    ok = _kernel32.TerminateJobObject(job, 1)
+    EVENTS.append(("terminate", int(info.ActiveProcesses), int(info.TotalProcesses), bool(ok),
+                   ctypes.get_last_error()))
 
 
 def close(job: int) -> None:

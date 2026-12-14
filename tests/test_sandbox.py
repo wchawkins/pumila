@@ -153,10 +153,17 @@ async def test_a_timed_out_program_is_stopped(ws, tmp_path):
     import os
     marker = tmp_path / "ticks"
     t0 = time.monotonic()
+    if os.name == "nt":
+        from smolcoder.core.tools import _winjob
+        _winjob.EVENTS.clear()
     res = await ws.run(ticker(marker), timeout=1.5)
     took = time.monotonic() - t0
     assert res.timed_out and marker.exists()
-    if not await stopped(marker):
+    ok = await stopped(marker)
+    if os.name == "nt":
+        with open(os.environ.get("PROBE_LOG", "probe-events.txt"), "a", encoding="utf-8") as f:
+            f.write(f"stopped={ok} took={took:.2f}s events={_winjob.EVENTS}\n")
+    if not ok:
         diag = _diagnose(marker) if os.name == "nt" else ""
         print(f"\nPROBE took={took:.2f}s exit={res.exit_code} left_running={res.left_running} "
               f"output={res.output[-300:]!r}\n{diag}")

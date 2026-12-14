@@ -16,12 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: full, unfixed, 1
-            unfixed: true
-          - name: full, unfixed, 2
-            unfixed: true
-          - name: full, unfixed, 3
-            unfixed: true
+          - name: old start, 1
+            unfixed: "1"
+          - name: old start, 2
+            unfixed: "1"
+          - name: paused start, 1
+            unfixed: ""
+          - name: paused start, 2
+            unfixed: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,12 +34,11 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
-      - name: Put back the code without the fix
-        if: matrix.unfixed
-        shell: bash
-        run: git checkout origin/security-followups -- src/smolcoder/core/tools/procs.py src/smolcoder/core/tools/_winjob.py 2>/dev/null || { git fetch -q origin security-followups && git checkout FETCH_HEAD -- src/smolcoder/core/tools/procs.py src/smolcoder/core/tools/_winjob.py; }; git status --short
       - shell: bash
+        env:
+          PROBE_UNFIXED: ${{ matrix.unfixed }}
+          PROBE_LOG: ${{ github.workspace }}/probe-events.txt
         run: pytest -q -rf -p no:cacheprovider tests
       - name: Python processes left over
         if: always()
-        run: tasklist /v | findstr /i "python bash sleep"; exit 0
+        run: Get-Content probe-events.txt; exit 0
