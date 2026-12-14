@@ -242,7 +242,15 @@ async def test_stats_show_the_last_tasks_numbers(session, mock):
     await session.run_task("What is in a.txt?")
     await session.command("/stats")
     out = output(session)
-    assert "Last task: finished" in out and "2 model steps" in out
+    assert "Last task: finished" in out and "2 model steps" in out and "Wrote 6 tokens" in out
+
+    mock.SCRIPT[:] = [[{"content": "Still v1."}]]           # the next task's own numbers, not the session's
+    await session.run_task("And now?")
+    session.console.file.truncate(0)
+    session.console.file.seek(0)
+    await session.command("/stats")
+    out = output(session)
+    assert "1 model step" in out and "model steps" not in out and "Wrote 3 tokens" in out
 
 
 async def test_an_action_no_one_could_approve_says_so(session, mock):

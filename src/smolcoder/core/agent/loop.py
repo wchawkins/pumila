@@ -250,6 +250,7 @@ class Agent:
 
     async def run(self, task: str) -> AsyncIterator[Event]:
         steps = 0
+        start = dict(self.stats)        # Done carries this task's own numbers; self.stats keeps the totals
         self._pending = []
         self._last_call, self._same_calls = None, 0
         self._no_change_edits = {}
@@ -297,7 +298,7 @@ class Agent:
                 if steps >= self.config.max_steps:
                     yield Notice(f"Stopped after {steps} steps (the step limit). "
                                  "Say 'continue' to keep going, or raise max_steps.")
-                    yield Done("step_limit", steps, dict(self.stats))
+                    yield Done("step_limit", steps, self._task_stats(start))
                     return
                 steps += 1
                 self.stats["steps"] += 1
@@ -344,7 +345,7 @@ class Agent:
                     if invalid_streak >= MAX_INVALID_STREAK:
                         yield Error(f"{self.model} kept repeating itself instead of acting. "
                                     "Try rephrasing the task, or use a larger model.")
-                        yield Done("error", steps, dict(self.stats))
+                        yield Done("error", steps, self._task_stats(start))
                         return
                     yield Notice("The model started repeating itself, so that reply was stopped "
                                  "and it was asked to act.")
@@ -361,7 +362,7 @@ class Agent:
                     if invalid_streak >= MAX_INVALID_STREAK:
                         yield Error(f"{self.model} kept making tool calls that aren't valid JSON. "
                                     "Try rephrasing the task, or use a larger model.")
-                        yield Done("error", steps, dict(self.stats))
+                        yield Done("error", steps, self._task_stats(start))
                         return
                     yield Notice("The model's tool call wasn't valid JSON; asking it to try again.")
                     self.messages.append({"role": "assistant", "content": "".join(content)})
@@ -371,7 +372,7 @@ class Agent:
                     continue
                 if error:
                     yield Error(str(error))
-                    yield Done("error", steps, dict(self.stats))
+                    yield Done("error", steps, self._task_stats(start))
                     return
 
                 text = "".join(content)
@@ -386,7 +387,7 @@ class Agent:
                 self.messages.append(assistant)
 
                 if not calls:
-                    yield Done("complete", steps, dict(self.stats))
+                    yield Done("complete", steps, self._task_stats(start))
                     return
 
                 self._pending = [str((c.get("function") or {}).get("name")) for c in calls]
@@ -401,13 +402,13 @@ class Agent:
                 if self._same_calls >= REPEAT_STOP:
                     yield Error(f"{self.model} kept making the same call and getting the same result, so the "
                                 "run was stopped. Changes it already made are kept.")
-                    yield Done("error", steps, dict(self.stats))
+                    yield Done("error", steps, self._task_stats(start))
                     return
                 invalid_streak = invalid_streak + 1 if all_invalid else 0
                 if invalid_streak >= MAX_INVALID_STREAK:
                     yield Error(f"{self.model} kept making invalid tool calls. Try rephrasing the task, "
                                 "or use a larger model.")
-                    yield Done("error", steps, dict(self.stats))
+                    yield Done("error", steps, self._task_stats(start))
                     return
         finally:
             # A stop in the middle of tool calls: answer the calls that never ran,
@@ -520,6 +521,12 @@ class Agent:
                 await asyncio.to_thread(self.checkpoints.record, rel)
         except (CheckpointError, SandboxError, OSError) as e:
             yield Notice(f"Couldn't save an undo checkpoint ({e}); /undo won't cover this change.")
+
+    def _task_stats(self, start: dict[str, Any]) -> dict[str, Any]:
+        """self.stats since `start`: one task's numbers. self.stats adds up over the session (the evals
+        read it), and /stats and the web's done line showed those totals as the last task's."""
+        return {k: (round(v - start.get(k, 0), 3) if isinstance(v, float) else v - start.get(k, 0))
+                for k, v in self.stats.items()}
 
     # ------------------------------------------------------------ context window
 
