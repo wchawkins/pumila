@@ -105,8 +105,8 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     async def health():
         try:
             return {"ok": True, "version": await backend.version(), "host": backend.host}
-        except Exception as e:  # noqa: BLE001 - any failure means "not reachable"
-            return {"ok": False, "error": unreachable(e), "host": backend.host}
+        except Exception:  # noqa: BLE001 - any failure means "not reachable"; polled, so not logged
+            return {"ok": False, "error": UNREACHABLE, "host": backend.host}
 
     @app.get("/api/models")
     async def list_models():

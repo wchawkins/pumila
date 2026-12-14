@@ -36,11 +36,12 @@ def _no_hooks_dir() -> str:
     return Path(path).as_posix()
 
 
-def base_git_args(root: Path) -> list[str]:
-    """For every git call in a user's folder (run with `cwd=root`): this work tree, no hooks and no
-    fsmonitor. Enough for calls that only read the index and the file list (ls-files), where no
+def base_git_args() -> list[str]:
+    """For every git call in a user's folder, run with `cwd=root`: that folder as the work tree (`.`,
+    since git may spell an absolute path differently: Windows short names like RUNNER~1), no hooks and
+    no fsmonitor. Enough for calls that only read the index and the file list (ls-files), where no
     filter runs."""
-    return [f"--work-tree={root}", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_no_hooks_dir()}"]
+    return ["--work-tree=.", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_no_hooks_dir()}"]
 # Where a repository's own settings live: what a folder from elsewhere can bring with it. Filters the
 # user set up themselves (Git LFS, in the global config) keep working, and so do line-ending attributes.
 REPO_SCOPES = {"local", "worktree"}
@@ -68,7 +69,7 @@ def _repo_filter_drivers(root: Path) -> set[str]:
 def safe_git_args(root: Path) -> list[str]:
     """`base_git_args()`, plus the filter drivers the repository's own config names switched off,
     wherever its attributes pick them (`.gitattributes` or `.git/info/attributes`)."""
-    args = base_git_args(root)
+    args = base_git_args()
     for driver in sorted(_repo_filter_drivers(root)):
         for key, value in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")):
             args += ["-c", f"{driver}.{key}={value}"]

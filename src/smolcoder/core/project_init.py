@@ -43,7 +43,7 @@ def _git_files(root: Path) -> list[Path] | None:
     if not (root / ".git").exists():
         return None
     try:
-        res = subprocess.run(["git", *base_git_args(root), "ls-files", "-z", "--cached", "--others",  # noqa: S603,S607
+        res = subprocess.run(["git", *base_git_args(), "ls-files", "-z", "--cached", "--others",  # noqa: S603,S607
                               "--exclude-standard"], cwd=root, capture_output=True, timeout=10, check=True)
     except (OSError, subprocess.SubprocessError):
         return None
