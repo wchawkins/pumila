@@ -70,6 +70,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/stats` | numbers for the last task: time, steps, tokens and speed |
 | `!command` | run a command yourself in the project folder, without asking; the model doesn't see it. `!!command` also shows its output to the model with your next message |
 | `/status` | the version, model, approval mode, thinking, context size and config files, with where each setting came from |
+| `/btw question` | ask about the conversation so far (what it changed, why); answered without tools, and neither question nor answer is kept in the conversation |
 | `/context` | what fills the context window: instructions, project file, tool definitions, messages, tool results, and the largest single items |
 | `/compact [focus]` | summarise the conversation now to free space, optionally saying what to keep (`/compact keep the failing test names`) |
 | `/init` | draft an `AGENTS.md` for the project: commands and layout from your files, a short overview from the model; you see it before it's written |
@@ -85,7 +86,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 ## Use it in your editor
 
-`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context`, `/jobs` and `/status` work as in the terminal. Your user config applies as usual.
+`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context`, `/jobs`, `/status` and `/btw` work as in the terminal. Your user config applies as usual.
 
 Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which smolcoder` prints (`where smolcoder` on Windows).
 

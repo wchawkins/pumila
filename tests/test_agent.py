@@ -1,6 +1,8 @@
 """The agent loop, driven by scripted model turns from the fake Ollama."""
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 from smolcoder.core.agent import Agent, ApprovalRequest, Decision
@@ -451,3 +453,50 @@ async def test_trim_placeholders_are_never_written(mock_ollama_host, mock, proj)
     results = [e for e in events if e.type == "tool_result"]
     assert len(results) == 2 and all(not r.ok and "placeholder" in r.output for r in results)
     assert (proj / "app.py").read_text() == "def greet():\n    return 'hi'\n"
+
+
+# ---------------------------------------------------------------- /btw
+
+async def test_a_side_question_leaves_the_conversation_alone(mock_ollama_host, mock, proj):
+    agent = make_agent(mock_ollama_host, proj, mode="auto-edit")
+    mock.SCRIPT[:] = [tc("read_file", path="app.py"), say("It returns 'hi'."),
+                      say("Because greet is tiny."),                       # the side answer
+                      tc("write_file", path="new.py", content="x\n"),      # a side answer that tries to act
+                      say("You're welcome.")]
+    await collect(agent, "what does greet return?")
+    history, stats, last = copy.deepcopy(agent.messages), dict(agent.stats), mock.REQUESTS[-1]
+    agent.tell("[a queued note]")
+
+    events = [ev async for ev in agent.side_question("why so short?", notes=["[shared output]"])]
+    assert types(events) == ["content"] and events[0].text == "Because greet is tiny."
+    side = mock.REQUESTS[-1]
+    assert side["messages"][:-1] == history                      # the next task's prefix, word for word
+    ask = side["messages"][-1]
+    assert ask["role"] == "user" and ask["content"].startswith("[a queued note]\n\n[shared output]\n\n[A side")
+    assert ask["content"].endswith("why so short?")
+    assert (side["tools"], side["options"], side.get("think")) == (last["tools"], last["options"], last.get("think"))
+    assert agent.messages == history and agent.stats == stats and agent._notes == ["[a queued note]"]
+
+    events = [ev async for ev in agent.side_question("make a file")]
+    assert types(events) == ["notice"] and "write_file" in events[0].text
+    assert not (proj / "new.py").exists() and agent.messages == history
+
+    await collect(agent, "thanks")
+    sent = mock.REQUESTS[-1]["messages"]
+    assert sent[:len(history)] == history and "why so short" not in str(sent) and "[a queued note]" in str(sent)
+
+
+async def test_a_side_question_before_any_task(mock_ollama_host, mock, proj):
+    agent = make_agent(mock_ollama_host, proj)
+    mock.SCRIPT[:] = [say("No task yet.")]
+    assert types([ev async for ev in agent.side_question("what now?")]) == ["content"]
+    system, ask = mock.REQUESTS[-1]["messages"]
+    assert system["role"] == "system" and str(proj.resolve()) in system["content"] and ask["role"] == "user"
+    assert agent.messages == []
+
+
+async def test_a_side_question_needs_room(mock_ollama_host, mock, proj):
+    agent = make_agent(mock_ollama_host, proj)
+    agent.messages[:] = [{"role": "system", "content": "s"}, {"role": "user", "content": "x " * 40_000}]
+    events = [ev async for ev in agent.side_question("anything?")]
+    assert types(events) == ["error"] and "/compact" in events[0].message and not mock.REQUESTS

@@ -37,6 +37,7 @@ NOT_FOUND = -32002
 # name -> (input hint or "", description). Typed as "/name args" in the prompt.
 COMMANDS = {
     "status": ("", "Show the version, model, settings and where each setting came from"),
+    "btw": ("question", "Ask about the conversation so far; the answer isn't kept in it"),
     "undo": ("", "Restore files to before the agent's last turn"),
     "clear": ("", "Start a new conversation (keeps undo history)"),
     "compact": ("optional focus", "Summarise the conversation so far to free space"),
@@ -150,10 +151,14 @@ class AcpSession:
         if not task:
             raise RpcError(INVALID_PARAMS, "Empty prompt.")
         name, _, arg = task.partition(" ")
-        if name.startswith("/") and name[1:] in COMMANDS:
+        if name == "/btw":                       # asks the model: cancellable, like a task
+            work = self.side_question(arg.strip())
+        elif name.startswith("/") and name[1:] in COMMANDS:
             await self.command(name[1:], arg.strip())
             return "end_turn"
-        self.task = asyncio.create_task(self.run(task))
+        else:
+            work = self.run(task)
+        self.task = asyncio.create_task(work)
         try:
             await asyncio.wait({self.task})
         except asyncio.CancelledError:          # the connection is closing
@@ -188,6 +193,25 @@ class AcpSession:
         with contextlib.suppress(OSError, RpcError):
             await self.update({"sessionUpdate": "usage_update", "used": used, "size": self.agent.config.num_ctx})
         return reason
+
+    async def side_question(self, question: str) -> str:
+        """/btw: answered from the conversation so far, without tools, and left out of it."""
+        if not question:
+            await self.say("Usage: /btw your question. It's answered from the conversation so far, without "
+                           "tools, and the answer isn't kept in it.")
+            return "end_turn"
+        self._said = self._new_step = False
+        failed = False
+        gen = self.agent.side_question(question)
+        try:
+            async for ev in gen:
+                failed = failed or ev.type == "error"
+                await self.render(ev)
+        finally:
+            await gen.aclose()
+        if not failed:
+            await self.say("\n\n> A side answer: it isn't kept in the conversation.\n")
+        return "end_turn"
 
     async def render(self, ev: Event) -> None:
         d = ev.to_dict()

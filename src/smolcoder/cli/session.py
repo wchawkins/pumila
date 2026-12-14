@@ -45,6 +45,7 @@ COMMANDS = {
     "/think": ("", "toggle thinking (slower, often better for tricky tasks)"),
     "/undo": ("", "restore files to before the agent's last turn"),
     "/jobs": ("[stop [n]]", "list what's running in the background (dev servers), or stop it"),
+    "/btw": ("question", "ask about the conversation so far; the answer isn't kept in it"),
     "/context": ("", "show what fills the context window"),
     "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
     "/compact": ("[focus]", "summarise the conversation so far to free space"),
@@ -484,6 +485,8 @@ class Session:
             for label, text in await status_rows(self.agent):
                 grid.add_row(label, escape(text))
             c.print(grid)
+        elif cmd == "/btw":
+            await self.side_question(arg)
         elif cmd == "/context":
             render_context(c, await self.agent.context_report())
         elif cmd == "/compact":
@@ -497,6 +500,35 @@ class Session:
         else:
             c.print(f"[red]Unknown command {escape(cmd)}. Try /help.[/]")
         return None
+
+    async def side_question(self, question: str) -> None:
+        """/btw: a question answered from the conversation so far, without tools, and left out of it."""
+        c = self.console
+        if not question:
+            c.print("Usage: /btw your question. It's answered from the conversation so far, without tools, "
+                    "and the answer isn't kept in it.")
+            return
+        failed = False
+        gen = self.agent.side_question(question, notes=self._shared)
+        self.renderer.working("Thinking")
+        try:
+            with self._ctrl_c_cancels() as ctrl_c:
+                try:
+                    async for ev in gen:
+                        failed = failed or ev.type == "error"
+                        self.renderer.event(ev)
+                except asyncio.CancelledError:
+                    if not ctrl_c.pressed:
+                        raise
+                    ctrl_c.uncancel()
+                    self.renderer.finish()
+                    c.print("[yellow]Stopped.[/]")
+                    return
+        finally:
+            self.renderer.finish()
+            await gen.aclose()
+        if not failed:
+            c.print("[dim]› A side answer: it isn't kept in the conversation.[/]")
 
     # ------------------------------------------------------------ context commands
 

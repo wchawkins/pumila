@@ -1,0 +1,1 @@
+[A side question from the user, apart from the task. Answer it briefly from what this conversation already shows. Don't call tools and don't carry on with the task. If answering would need a file or a command, say which.]

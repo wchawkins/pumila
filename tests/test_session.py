@@ -511,3 +511,15 @@ async def test_closing_the_session_stops_background_commands(session, mock):
     job = next(iter(session.workspace.jobs.values()))
     await session.close()
     assert not job.running and "(background job 1)" in output(session)
+
+
+@requires_bash
+async def test_btw_answers_without_keeping_it(session, mock):
+    await session.command("/btw")
+    assert "Usage: /btw" in output(session) and not mock.REQUESTS
+    await session.shell("!!echo from-the-user")
+    mock.SCRIPT[:] = [[{"content": "It printed from-the-user."}]]
+    await session.command("/btw what did my command print?")
+    assert "It printed from-the-user." in output(session) and "isn't kept in the conversation" in output(session)
+    assert "from-the-user" in mock.REQUESTS[-1]["messages"][-1]["content"]
+    assert session.agent.messages == [] and len(session._shared) == 1   # still goes with the next task
