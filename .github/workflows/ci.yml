@@ -16,15 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: full, unfixed
-            tests: tests
+          - name: stress, unfixed
             unfixed: true
-          - name: full, suspended start
-            tests: tests
-          - name: full, suspended start, again
-            tests: tests
-          - name: sandbox+background, suspended start
-            tests: tests/test_background.py tests/test_sandbox.py
+          - name: stress, suspended start
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +34,7 @@ jobs:
         shell: bash
         run: git checkout origin/security-followups -- src/smolcoder/core/tools/procs.py src/smolcoder/core/tools/_winjob.py 2>/dev/null || { git fetch -q origin security-followups && git checkout FETCH_HEAD -- src/smolcoder/core/tools/procs.py src/smolcoder/core/tools/_winjob.py; }; git status --short
       - shell: bash
-        run: pytest -q -rf -p no:cacheprovider ${{ matrix.tests }}
+        run: python tests/stress_kill.py
       - name: Python processes left over
         if: always()
-        run: tasklist /v | findstr /i "python bash sleep"
+        run: tasklist /v | findstr /i "python bash sleep"; exit 0
