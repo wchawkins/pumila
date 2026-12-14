@@ -13,9 +13,9 @@ function setUiMode(mode) {
   $("tab-agent").classList.toggle("active", agent);
   $("tab-chat").setAttribute("aria-selected", String(!agent));
   $("tab-agent").setAttribute("aria-selected", String(agent));
-  for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings"]) $(id).classList.toggle("hidden", agent);
-  for (const id of ["agent-view", "agent-list"]) $(id).classList.toggle("hidden", !agent);
-  $("new-chat").textContent = agent ? "+ Open folder" : "+ New chat";
+  for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings", "new-chat"]) $(id).classList.toggle("hidden", agent);
+  for (const id of ["agent-view", "agent-list", "open-panel", "projects-h"]) $(id).classList.toggle("hidden", !agent);
+  markSession();
   document.title = agent ? "smolcoder" : "smolcoder · Chat";
   if (agent) loadSessions();
 }
@@ -28,9 +28,15 @@ async function loadSessions() {
   if (!AG.cur) showOpenForm();
 }
 
+// The session cards in the right panel (context, commands, tips) show only with a session open.
+function markSession() {
+  document.body.classList.toggle("has-session", localStorage.getItem("uiMode") !== "chat" && !!AG.cur);
+}
+
 function renderSessionList() {
   const ul = $("agent-list");
   ul.innerHTML = "";
+  $("projects-h").classList.toggle("hidden", !AG.sessions.length || localStorage.getItem("uiMode") === "chat");
   for (const s of AG.sessions) {
     const li = document.createElement("li");
     if (AG.cur?.id === s.id) li.classList.add("active");
@@ -57,13 +63,15 @@ function renderSessionList() {
 function showOpenForm() {
   if (AG.abort) return;
   AG.cur = null;
+  markSession();
   $("agent-open").classList.remove("hidden");
   $("agent-session").classList.add("hidden");
+  $("open-panel").open = true;
   const recent = JSON.parse(localStorage.getItem("agentRecent") || "[]");
   $("agent-recent").innerHTML = recent.length ? "<span class='hint'>Recent:</span> " : "";
   for (const p of recent) {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "chip"; b.textContent = p; b.title = p;
+    b.type = "button"; b.className = "chip"; b.textContent = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p; b.title = p;
     b.onclick = () => { browse(p).catch((e) => { $("agent-open-error").textContent = e.message; }); };
     $("agent-recent").appendChild(b);
   }
@@ -98,6 +106,7 @@ async function browse(path) {
     b.onclick = () => browse(c.path);
     crumbs.appendChild(b);
   });
+  crumbs.scrollLeft = crumbs.scrollWidth;      // the current folder, not the root, when the path is long
   $("browser-up").disabled = !r.parent;
   setBrowserNote(r.error || r.note, !!r.error);
   const ul = $("browser-list");
@@ -159,6 +168,8 @@ async function createSession(e) {
 async function openSession(id) {
   if (AG.abort) return;
   AG.cur = await api(`/api/agent/sessions/${id}`);
+  markSession();
+  $("open-panel").open = false;               // the conversation gets the room; the panel reopens on a click
   $("agent-open").classList.add("hidden");
   $("agent-session").classList.remove("hidden");
   $("agent-log").innerHTML = "";
@@ -265,28 +276,6 @@ function renderContext(c) {
   $("ctx-mini").querySelector(".mini-pct").textContent = `${pct}%`;
   $("ctx-mini").classList.toggle("high", pct >= 80);
   $("ctx-mini").title = `Context window ${pct}% full (${c.used.toLocaleString()} of ${c.budget.toLocaleString()} tokens). Click for details`;
-}
-
-// ---------- side rail ----------
-
-const narrow = () => matchMedia("(max-width: 1150px)").matches;
-
-function toggleRail() {
-  const box = $("agent-session");
-  if (narrow()) box.classList.toggle("rail-on");
-  else {
-    box.classList.toggle("rail-off");
-    localStorage.setItem("railOff", box.classList.contains("rail-off") ? "1" : "");
-  }
-}
-
-function showRail(cardId) {
-  const box = $("agent-session");
-  if (narrow()) box.classList.add("rail-on");
-  else { box.classList.remove("rail-off"); localStorage.setItem("railOff", ""); }
-  const card = $(cardId);
-  card.scrollIntoView({ block: "nearest" });
-  card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
 }
 
 // ---------- commands ----------
@@ -647,9 +636,6 @@ async function doClear() {
 
 $("tab-chat").onclick = () => setUiMode("chat");
 $("tab-agent").onclick = () => setUiMode("agent");
-$("new-chat").addEventListener("click", (e) => {
-  if (localStorage.getItem("uiMode") === "agent") { e.stopImmediatePropagation(); showOpenForm(); }
-}, true);
 $("agent-open-form").addEventListener("submit", createSession);
 $("agent-composer").addEventListener("submit", runTask);
 $("agent-input").addEventListener("input", updateSlashMenu);
@@ -681,12 +667,8 @@ $("agent-input").addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {      // Esc stops a run, unless a dialog is open to close
-  if (e.key === "Escape" && !AG.abort && $("agent-session").classList.contains("rail-on")) {
-    $("agent-session").classList.remove("rail-on");
-    return;
-  }
   if (e.key !== "Escape" || !AG.abort) return;
-  if (!$("models").classList.contains("hidden") || !$("settings").classList.contains("hidden")) return;
+  if (!$("settings").classList.contains("hidden")) return;
   $("agent-stop").click();
 });
 document.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => setUiMode(b.dataset.go); });
@@ -725,10 +707,6 @@ $("agent-path").addEventListener("change", (e) => {     // a typed path: show it
 });
 $("ctx-compact").onclick = () => doCompact("");
 $("browser-up").onclick = () => AG.browsed?.parent && browse(AG.browsed.parent);
-$("agent-main").addEventListener("click", (e) => {       // on narrow screens the panel floats: a click outside closes it
-  if (!e.target.closest("#ctx-mini")) $("agent-session").classList.remove("rail-on");
-});
-if (localStorage.getItem("railOff")) $("agent-session").classList.add("rail-off");
 renderCommandList();
 loadWhatsNew();
 

@@ -151,7 +151,9 @@ function renderInstalled() {
   for (const m of state.models) {
     const li = document.createElement("li");
     const d = m.details || {};
-    li.innerHTML = `<span class="name">${esc(m.name)}</span>
+    li.dataset.name = m.name;
+    li.classList.toggle("loaded", (state.running || []).includes(m.name));
+    li.innerHTML = `<span class="name">${esc(m.name)}<span class="mem" title="Loaded in memory now">in memory</span></span>
       <span class="meta">${fmtBytes(m.size)}${d.parameter_size ? " · " + esc(d.parameter_size) : ""}${d.quantization_level ? " · " + esc(d.quantization_level) : ""}</span>`;
     const del = document.createElement("button");
     del.textContent = "Delete";
@@ -165,6 +167,7 @@ function renderInstalled() {
     li.appendChild(del);
     ul.appendChild(li);
   }
+  if (!state.models.length) $("pull-box").open = true;
   const dl = $("suggestions"), chips = $("suggest-chips");
   dl.innerHTML = ""; chips.innerHTML = "";
   for (const s of SUGGESTED) {
@@ -177,6 +180,33 @@ function renderInstalled() {
     b.onclick = () => { $("pull-name").value = s.name; };
     chips.appendChild(b);
   }
+}
+
+// ---------------- right panel ----------------
+// Models, then (Agent, with a session open) context, commands and tips. Open by default on wide windows;
+// on narrow ones it floats over the page when asked for.
+
+const narrow = () => matchMedia("(max-width: 1150px)").matches;
+const railShown = () => narrow() ? document.body.classList.contains("rail-on") : !document.body.classList.contains("rail-off");
+
+function toggleRail() {
+  const b = document.body;
+  if (narrow()) b.classList.toggle("rail-on");
+  else {
+    b.classList.toggle("rail-off");
+    localStorage.setItem("railOff", b.classList.contains("rail-off") ? "1" : "");
+  }
+  $("open-models").setAttribute("aria-pressed", String(railShown()));
+}
+
+function showRail(cardId) {
+  const b = document.body;
+  if (narrow()) b.classList.add("rail-on");
+  else { b.classList.remove("rail-off"); localStorage.setItem("railOff", ""); }
+  $("open-models").setAttribute("aria-pressed", "true");
+  const card = $(cardId);
+  card.scrollIntoView({ block: "nearest" });
+  card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
 }
 
 function alertInline(msg) { $("pull-status").textContent = msg; $("pull-progress").classList.remove("hidden"); }
@@ -338,6 +368,9 @@ async function refreshInMemory() {
   $("in-memory").textContent = running.length
     ? "In memory: " + running.map((m) => `${m.name} (${fmtBytes(m.size_vram || m.size)})`).join(", ")
     : "In memory: none";
+  state.running = running.map((m) => m.name);
+  document.querySelectorAll("#installed li[data-name]").forEach((li) =>
+    li.classList.toggle("loaded", state.running.includes(li.dataset.name)));
 }
 
 function syncSettingsUI() {
@@ -374,7 +407,7 @@ function renderMessages() {
   if (!msgs.length) {
     const lead = !state.ollamaOk ? "Ollama isn't running. Start the Ollama app, then wait a few seconds."
       : state.models.length ? "Ask the model anything. It answers from what it knows: it can't open, run or change anything on your computer."
-      : `No models yet. Click <b>Models</b> to download one (${esc(DEFAULT_MODEL)} is the tested default).`;
+      : `No models yet. Download one in the <b>Models</b> panel on the right (${esc(DEFAULT_MODEL)} is the tested default).`;
     box.innerHTML = `<div class="empty"><h1>Chat (no files)</h1><p class="lead">${lead}</p>
       <p class="other">To work on a project, use <button type="button" class="linkish" data-go="agent">Agent</button>.</p></div>`;
     box.querySelector("[data-go]").onclick = () => setUiMode("agent");
@@ -406,7 +439,7 @@ async function send(e) {
   if (!text || state.controller) return;
   const model = $("model-select").value;
   if (!model || !state.models.some((m) => m.name === model)) {
-    $("open-models").click();
+    showRail("models-card");
     return;
   }
   if (!state.conv) await newChat();
@@ -496,7 +529,8 @@ $("think-toggle").onchange = async (e) => {
   await patchConv({ think: e.target.checked });
 };
 $("open-settings").onclick = () => { syncSettingsUI(); $("settings").classList.toggle("hidden"); };
-$("open-models").onclick = () => { loadModels(); $("models").classList.remove("hidden"); $("pull-name").focus(); };
+$("open-models").onclick = () => { if (!railShown()) { loadModels(); showRail("models-card"); } else toggleRail(); };
+$("rail-close").onclick = toggleRail;
 $("temperature").oninput = (e) => { $("temp-val").textContent = (+e.target.value).toFixed(2); };
 $("save-settings").onclick = async () => {
   const fields = {
@@ -513,10 +547,15 @@ $("save-settings").onclick = async () => {
 document.querySelectorAll("[data-close]").forEach((b) => {
   b.onclick = () => $(b.dataset.close).classList.add("hidden");
 });
-$("models").addEventListener("click", (e) => { if (e.target.id === "models") $("models").classList.add("hidden"); });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { $("models").classList.add("hidden"); $("settings").classList.add("hidden"); }
+  if (e.key !== "Escape") return;
+  $("settings").classList.add("hidden");
+  document.body.classList.remove("rail-on");        // the floating panel on narrow windows
 });
+document.querySelector("main").addEventListener("click", (e) => {   // a click beside the floating panel closes it
+  if (!e.target.closest("#open-models, #ctx-mini")) document.body.classList.remove("rail-on");
+});
+if (localStorage.getItem("railOff")) document.body.classList.add("rail-off");
 $("pull-form").addEventListener("submit", pullModel);
 $("theme-select").value = localStorage.getItem("theme") || "system";
 $("theme-select").onchange = (e) => {         // theme.js applies it on the next load, before the page draws

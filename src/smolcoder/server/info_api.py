@@ -61,7 +61,7 @@ def list_dirs(raw: str | None) -> dict:
         error = _private_folder_note()
     except OSError as e:
         error = f"Couldn't list this folder: {e.strerror or e}"
-    names.sort(key=str.lower)
+    names.sort(key=lambda n: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", n)])   # 2 before 10
     note = ""
     if too_broad(p):
         note = "This is too much for an agent to work in. Choose a project folder inside it."

@@ -192,6 +192,7 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 **Frontend (`server/static/`):**
 - No framework, no build step, no third-party JS.
 - The web task box takes slash commands (`WEB_COMMANDS` in `agent.js`): only a known first word is a command, as in the CLI and ACP. Keep their wording in step with `cli/session.py: COMMANDS`.
+- Layout: the sidebar holds "Open a project folder" (the folder browser) and the session list; the middle is the conversation; the right panel (`#rail`, open by default, toggled by Models) holds Models, then the session cards (`.session-only`, shown with `body.has-session`). There is no Models dialog any more.
 - Agent is the main page and the default; Chat (no files) is the plain chat that grew into smolcoder, kept for questions without a project.
 - Colours live only in `style.css`'s palette (light, and dark twice: `data-theme="dark"` and the system setting unless `data-theme="light"`). Every text colour passes WCAG AA on the page and panel backgrounds; check a new one before using it. `theme.js` sets the chosen theme in `<head>` so it never flashes. The logo is drawn inline with the palette's variables; `favicon.svg` is its fixed-colour copy.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
