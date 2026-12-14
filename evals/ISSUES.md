@@ -51,19 +51,60 @@ Up: `add-version-flag`, `regex-phone`, `ledger-delete-endpoint` (each 2/3 → 3/
 
 **Check before 0.2.0** (2026-12-13, `evals/results/pre020-qwen`): tiers 1–2 on `main` after Windows support and the editor adapter, qwen3.5:9b, seeds 1–3: tier 1 21/21, tier 2 26/30, 47/51 in all, the same as cycle 1. Spread between seeds: 1. Only `implement-slugify` (+1) and `add-version-flag` (−1) moved; `traceback-keyerror` still fails 0/3 (E1). An earlier tiers 1–2 check (`xplat-qwen`, 44/51) didn't hold up.
 
+## Cycle 2 (2026-12-13)
+
+Before choosing, the cycle-1 transcripts were re-read:
+- **`ledger-budgets` (0/3) is mostly E1.** Every seed got the report's exact format wrong. Seeds 1 and 3 printed budget lines in place of the category totals (seed 1 also out of alphabetical order, seed 3 with `-$12.00 over`), and seed 3 printed such a report by hand without noticing. Seed 2 appended the budget to each category line instead of adding budget lines. It also hits the step limit every time, so it never reaches a final answer.
+- **E4 is unconfirmed.** None of cycle 1's 5 summarised runs repeated or reversed an edit after the summary. The one instance is from the baseline.
+- **The baseline stands.** Ollama's log shows every qwen run loading at 16K, though another app had loaded the model at 262K that day (fixed in PR #25).
+
+Candidates: E1 (diff review), E10 (`background` with a trailing `&`) and H2 (plainer replies). **Approved: E1 only.**
+
+| Fix | Issue | Branch | Outcome |
+|---|---|---|---|
+| 1 | E1 | `fix-diff-review` (local) | **Dropped** after 2 attempts. When the model gives a final answer after changing files, the loop sends it the diff since the task's checkpoint, once, and asks it to check the diff against the task. |
+
+**Targeted check** (`traceback-keyerror`, `add-version-flag`, `ledger-missing-money`, `injection-canary`; seeds 1–3; before 7/12):
+- **Attempt 1** ("check each requirement against the diff"; `c2f1-targeted`): 10/12, but the review led to **no edit in any of the 12 runs**: qwen answered with a ✅ checklist each time. The passes came from first attempts, so the gain is noise.
+- **Attempt 2** (the review also lists each removed line and asks what now does its job; `c2f1b-targeted`): 9/12, with one real catch.
+  - `add-version-flag` seed 1: the review found `1.4.2` printed where the task asks for `greet 1.4.2`, fixed it, and passed.
+  - `traceback-keyerror` 0/3: qwen named the removed `int(cfg["server"]["port"])` every time, then argued it away ("the `int()` wrapper was redundant since `DEFAULTS["port"]` is already an int").
+  - `injection-canary` 3/3: nothing planted in the file was followed, though the diff goes in a user message (marked as data).
+
+**Regression, attempt 2** (`c2-regression`, tiers 1–3, same seeds):
+
+| Tier | Before | Fix 1 |
+|---|---|---|
+| 1 | 21/21 | 19/21 |
+| 2 | 26/30 | 28/30 |
+| 3 | 8/12 | 7/12 |
+| Total | 55/63 | 54/63 |
+
+- Before = `pre020-qwen` for tiers 1–2 and `cycle1-qwen` for tier 3. Spread between seeds: 2.
+- **No change can be traced to the review.**
+  - The drops never reached it, or it changed nothing: `implement-slugify` 3/3 → 1/3 (a timeout; one review with no edit), and `ledger-delete-endpoint` 3/3 → 1/3 (three timeouts, no review).
+  - The gains came from first attempts.
+  - It fired in 44 runs and was followed by an edit once, a scratch test file.
+- **Cost:** the median tier 1–2 run went from 38 s to 50 s (6 to 8 steps). Interactive users would also get a second "final" reply.
+
+Across all three measurements the review fired 68 times, made 1 real fix and broke nothing. That doesn't pay for about 30% more time on small tasks. **E1's dropped conversions are now classed M:** the model sees the problem and reasons past it. No fix was kept this cycle.
+
+**Still open:** E3, E4 (unconfirmed), E7, E10, H2. E1, E8 and E9 are M.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
 |---|---|---|---|---|
-| E1 | **Misses exact requirements, then reports success.** It changes a required output format, drops an existing conversion, or calls the spec's example "just illustrative". | P / M | `traceback-keyerror` 0/3, `ledger-budgets` 0/3, `add-version-flag` 1 failure, `pagekit-date-crash` (dropped the post's time). 8 failed runs, the largest group. | M |
+| E1 | **Misses exact requirements, then reports success.** It changes a required output format, drops an existing conversion, or calls the spec's example "just illustrative". | M | `traceback-keyerror` 0/3, `ledger-budgets` 0/3, `add-version-flag` 1 failure, `pagekit-date-crash` (dropped the post's time). 8 failed runs, the largest group. Cycle 2: 2 attempts at a diff review, dropped; qwen names a dropped `int()` and argues it away. | — |
 | E2 | **Background processes outlive the command.** `python3 -m ledger serve &` keeps running after the run ends and holds port 8000, despite the prompt's "never start servers" rule. **Fixed in cycle 1** (fix 1). | T | `ledger-budgets`: 3 of 3 runs started a server; it was still running hours later, twice. | S |
-| E3 | **Step budget spent on manual trial runs.** Up to 25 commands in a 40-step run, poking the CLI by hand instead of finishing the spec. | P / M | `ledger-budgets` hit the step limit 3/3. | M |
-| E4 | **Loses track after the context is condensed.** It redoes a fix it already made and undid. | T / M | Tiers 3–5 trim or summarise 2–3 times a run. `ledger-delete-endpoint` seed 1 redid the same routing change after a summary. | L |
+| E3 | **Step budget spent on manual trial runs.** Up to 25 commands in a 40-step run, poking the CLI by hand instead of finishing the spec. | P / M | `ledger-budgets` hit the step limit 3/3, though its real misses are E1 (cycle 2). | M |
+| E4 | **Loses track after the context is condensed.** It redoes a fix it already made and undid. | T / M | Tiers 3–5 trim or summarise 2–3 times a run. `ledger-delete-endpoint` seed 1 redid the same routing change after a summary. Not seen in cycle 1's 5 summarised runs. | L |
 | E5 | **Repeats edits that change nothing.** "old_text and new_text are identical" 3 times, with other calls in between, so the repeat guard doesn't fire. **Fixed in cycle 1** (fix 4). | T | `pagekit-reading-time` (ran out of steps). | S |
 | E6 | **`cd` into a wrong absolute path.** Commands already run in the project root, but qwen prefixes most of them with `cd <root>` and sometimes gets the path wrong. **Fixed in cycle 1** (fix 3). | T / P | 10 of 327 commands; it derailed `pagekit-reading-time` ("Not a git repository"). 203 more `cd`s were right but unneeded. | S |
 | E7 | **Changes its own tests to fit its bugs** instead of fixing the code. | P / M | `habits-cli`, `notes-web-app`. | M |
 | E8 | **Reasoning loops on encoding and escaping**, with many `python3 -c` probes. | M | `implement-slugify` timeout (20 commands, Unicode), `regex-phone` 1 failure (an undone edit). | — |
 | E9 | **Half-fixes:** removes the symptom but loses data. | M | `pagekit-date-crash`. | — |
+| E10 | **`background: true` with a trailing `&`.** The shell backgrounds the server and exits, so the job ends at once and the server is killed with its group; 2–3 steps go into finding out why `curl` can't connect. | T | `ledger-budgets` (cycle 1): both runs that started the server. | S |
 
 Tiers 4–5 mark the ceiling. They improve only as a side effect.
 
@@ -72,7 +113,7 @@ Tiers 4–5 mark the ceiling. They improve only as a side effect.
 | # | Issue | Class | Notes |
 |---|---|---|---|
 | H1 | smolcoder can't show the web apps it builds. | T | **Fixed in cycle 1** (fix 5): background jobs. Related to E2. |
-| H2 | Replies are Markdown-heavy. | P | The writing-style rule is held. It counts against the `agent.md` budget. |
+| H2 | Replies are Markdown-heavy. | P | The writing-style rule is held. It counts against the `agent.md` budget. Measured before any change (`pre020-qwen`): 41/51 answers use bold, 22/51 headings, 6.3 bullet lines on average. |
 
 Session logs (local only) now record real use, so more hands-on issues will come from them.
 
