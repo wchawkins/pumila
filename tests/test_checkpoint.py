@@ -213,3 +213,23 @@ def test_the_repos_own_git_commands_never_run(repo, tmp_path):
     assert (repo / "a.txt").read_text() == "original a\n" and (repo / "data.dat").read_text() == "data\n"
     assert _git_files(repo) and _workspace_files(Workspace(repo), repo)
     assert not marker.exists()
+
+
+def test_undo_stays_in_the_workspace_when_the_repo_points_elsewhere(repo, tmp_path):
+    """A repo config (or a .git file) can move git's work tree; checkpoints must not follow it."""
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "v.txt").write_text("victim\n")
+    git(repo, "config", "core.worktree", victim.as_posix())
+    assert "v.txt" in git(repo, "ls-files", "--others"), "plain git should follow core.worktree"
+
+    from smolcoder.core.project_init import _git_files
+    cp = Checkpointer(repo)
+    cp.begin()
+    cp.end_turn()
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "new.txt").write_text("new\n")
+    assert cp.undo() == ["a.txt", "new.txt"]
+    assert (repo / "a.txt").read_text() == "original a\n" and not (repo / "new.txt").exists()
+    assert sorted(victim.iterdir()) == [victim / "v.txt"] and (victim / "v.txt").read_text() == "victim\n"
+    assert repo / "a.txt" in _git_files(repo) and not any(p.name == "v.txt" for p in _git_files(repo))

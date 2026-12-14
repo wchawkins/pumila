@@ -5,7 +5,9 @@ A repository can make git run commands by itself: hooks in `.git/hooks` (git run
 which checkpoints do), `core.fsmonitor` when it reads the index, and filter drivers (`clean`, `smudge`,
 `process`, chosen by `.gitattributes` or `.git/info/attributes`) when it adds or checks out files.
 A folder from a zip file or a shared drive can carry them (a clone can't: `git clone` copies neither
-`.git/config` nor hooks). smolcoder's own git
+`.git/config` nor hooks). Its config can also move the work tree elsewhere (`core.worktree`), and so
+can a `.git` file pointing at another repository's: then checkpoints would snapshot, and undo would
+write, another folder. Every call names the workspace as the work tree. smolcoder's own git
 calls (undo checkpoints, file listings) must never run them: they'd run without approval, even in
 read-only mode.
 """
@@ -35,9 +37,11 @@ def _no_hooks_dir() -> str:
 
 
 def base_git_args() -> list[str]:
-    """For every git call in a user's folder: no hooks and no fsmonitor. Enough for calls that only
-    read the index and the file list (ls-files), where no filter runs."""
-    return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_no_hooks_dir()}"]
+    """For every git call in a user's folder, run with `cwd=root`: that folder as the work tree (`.`,
+    since git may spell an absolute path differently: Windows short names like RUNNER~1), no hooks and
+    no fsmonitor. Enough for calls that only read the index and the file list (ls-files), where no
+    filter runs."""
+    return ["--work-tree=.", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_no_hooks_dir()}"]
 # Where a repository's own settings live: what a folder from elsewhere can bring with it. Filters the
 # user set up themselves (Git LFS, in the global config) keep working, and so do line-ending attributes.
 REPO_SCOPES = {"local", "worktree"}

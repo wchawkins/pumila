@@ -4,8 +4,16 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Security
+
+- A project's own `.smolcoder/config.toml` is checked: it can lower the context but not raise it above yours (a larger one can run a 16 GB Mac out of GPU memory), it can't choose an Ollama cloud model (that would send the project's code off this computer), and it must be a file inside the project, not a link to one elsewhere. A setting of the wrong type or out of range, from any config, is skipped with a note instead of stopping smolcoder, and so is a file that isn't valid TOML.
+- The agent won't write a file that's hard-linked to another (package managers link files from their caches into `.venv` and `node_modules`): the change would reach the other copy too, maybe outside the project.
+- Undo checkpoints use the project folder as git's work tree, even when the repository's config (`core.worktree`) or a `.git` file points somewhere else.
+- When Ollama can't be reached, the web UI gets a fixed message rather than the error's own text; the server's log keeps the details.
+
 ### Fixed
 
+- The release's install check waited for PyPI by asking it directly, then installed with uv, which could still see an older copy of PyPI's index (0.3.0's Ubuntu check failed this way). It now waits by asking through uv.
 - Python virtual environments are left out of the agent's listings and searches, and of `/init`'s scan, whatever their folder is called (one has a `pyvenv.cfg`). Before, only `venv`, `.venv` and `env` were skipped: a project with a virtualenv named otherwise showed thousands of library files, and searches found matches inside installed packages. A virtualenv opened by name is still listed.
 - Windows: a command the agent ran could keep running after a timeout, Stop, or the end of the session. Git Bash's `bash.exe` starts the real bash, and when it did so before smolcoder had put it in its process group, the real bash and the command were left outside it. The shell now starts paused until it's in the group.
 

@@ -173,6 +173,20 @@ def test_nested_git_dirs_are_protected(ws):
     assert ws.resolve("config", for_write=True)
 
 
+def test_hard_linked_files_are_not_written(ws, tmp_path):
+    """A hard link shares its contents with a file elsewhere (uv and pnpm caches link files in)."""
+    outside = tmp_path / "cache-copy.py"
+    outside.write_text("shared\n")
+    try:
+        os.link(outside, ws.root / "linked.py")
+    except OSError:
+        pytest.skip("no hard links on this filesystem")
+    assert ws.resolve("linked.py")                           # reading is fine
+    with pytest.raises(SandboxError, match="hard-linked"):
+        ws.resolve("linked.py", for_write=True)
+    assert ws.resolve("src/app.py", for_write=True) and ws.resolve("new_file.py", for_write=True)
+
+
 def test_git_dir_is_protected_without_case(ws):
     (ws.root / ".git").mkdir()
     with pytest.raises(SandboxError, match="may not modify"):
