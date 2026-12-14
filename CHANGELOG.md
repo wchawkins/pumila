@@ -2,6 +2,12 @@
 
 All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## [Unreleased]
+
+### Fixed
+
+- Python virtual environments are left out of the agent's listings and searches, and of `/init`'s scan, whatever their folder is called (one has a `pyvenv.cfg`). Before, only `venv`, `.venv` and `env` were skipped: a project with a virtualenv named otherwise showed thousands of library files, and searches found matches inside installed packages. A virtualenv opened by name is still listed.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
