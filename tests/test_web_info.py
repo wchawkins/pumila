@@ -44,6 +44,13 @@ def test_folder_browser_refuses_what_it_cant_list(client, tmp_path):
     assert client.get("/api/fs/dirs", params={"path": str(tmp_path / "f.txt")}).status_code == 400
 
 
+def test_folder_browser_refuses_windows_network_paths(client, monkeypatch):
+    monkeypatch.setattr("smolcoder.server.info_api.sys.platform", "win32")
+    for path in (r"\\server\share", "//server/share"):
+        r = client.get("/api/fs/dirs", params={"path": path})
+        assert r.status_code == 400 and "Network folders" in r.text
+
+
 def test_folder_browser_starts_at_home_and_says_it_is_too_broad(client, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))          # Path.home() on Windows

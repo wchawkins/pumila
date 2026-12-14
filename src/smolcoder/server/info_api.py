@@ -38,6 +38,9 @@ def _is_git(p: Path) -> bool:
 
 
 def list_dirs(raw: str | None) -> dict:
+    if sys.platform == "win32" and raw and raw.replace("/", "\\").startswith("\\\\"):
+        # \\server\share: just looking makes Windows contact that machine and offer the user's login.
+        raise HTTPException(400, "Network folders can't be browsed. Choose a folder on this computer.")
     p = Path(raw).expanduser() if raw else Path.home()
     if not p.is_absolute():
         raise HTTPException(400, "Use a full path.")
