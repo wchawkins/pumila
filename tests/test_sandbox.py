@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 
 import pytest
@@ -119,12 +120,47 @@ async def test_a_program_left_running_is_stopped(ws, tmp_path):
     assert await stopped(marker)
 
 
+def _diagnose(marker) -> str:
+    """Throwaway (probe): what is still running, and is it in a job?"""
+    import ctypes
+    import json
+    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'python|bash|sleep|sh' } | "
+          "Select-Object ProcessId,ParentProcessId,Name,CreationDate,CommandLine | ConvertTo-Json -Depth 2")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                         encoding="utf-8").stdout
+    procs = json.loads(out or "[]")
+    procs = procs if isinstance(procs, list) else [procs]
+    alive = {p["ProcessId"] for p in procs}
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    lines = []
+    for p in procs:
+        mine = marker.name in (p.get("CommandLine") or "") and str(marker.parent.name) in (p.get("CommandLine") or "")
+        in_job = None
+        h = k32.OpenProcess(0x1000, False, p["ProcessId"])
+        if h:
+            b = ctypes.c_int(0)
+            if k32.IsProcessInJob(ctypes.c_void_p(h), None, ctypes.byref(b)):
+                in_job = bool(b.value)
+            k32.CloseHandle(ctypes.c_void_p(h))
+        lines.append(f"{'>>' if mine else '  '} pid={p['ProcessId']} ppid={p['ParentProcessId']} "
+                     f"parent_alive={p['ParentProcessId'] in alive} in_job={in_job} {p['Name']} "
+                     f"{(p.get('CommandLine') or '')[:160]}")
+    return "\n".join(lines)
+
+
 @requires_bash
 async def test_a_timed_out_program_is_stopped(ws, tmp_path):
+    import os
     marker = tmp_path / "ticks"
+    t0 = time.monotonic()
     res = await ws.run(ticker(marker), timeout=1.5)
+    took = time.monotonic() - t0
     assert res.timed_out and marker.exists()
-    assert await stopped(marker)
+    if not await stopped(marker):
+        diag = _diagnose(marker) if os.name == "nt" else ""
+        print(f"\nPROBE took={took:.2f}s exit={res.exit_code} left_running={res.left_running} "
+              f"output={res.output[-300:]!r}\n{diag}")
+        raise AssertionError("the timed-out program kept running (see PROBE above)")
 
 
 @requires_bash
