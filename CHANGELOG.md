@@ -2,6 +2,12 @@
 
 All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
+## [Unreleased]
+
+### Fixed
+
+- Windows: a command the agent ran could keep running after a timeout, Stop, or the end of the session. Git Bash's `bash.exe` starts the real bash, and when it did so before smolcoder had put it in its process group, the real bash and the command were left outside it. The shell now starts paused until it's in the group.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

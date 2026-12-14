@@ -10,12 +10,14 @@ import ctypes
 from ctypes import wintypes
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_ntdll = ctypes.WinDLL("ntdll")
 
 _JobObjectBasicAccountingInformation = 1
 _JobObjectExtendedLimitInformation = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 _PROCESS_SET_QUOTA = 0x0100
 _PROCESS_TERMINATE = 0x0001
+_PROCESS_SUSPEND_RESUME = 0x0800
 
 
 class _BasicLimit(ctypes.Structure):
@@ -55,6 +57,9 @@ _kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
 _kernel32.OpenProcess.restype = wintypes.HANDLE
 _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+_kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+_ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
+_ntdll.NtResumeProcess.restype = ctypes.c_long
 
 
 def job_for(pid: int) -> int | None:
@@ -75,6 +80,17 @@ def job_for(pid: int) -> int | None:
         _kernel32.CloseHandle(job)
         return None
     return job
+
+
+def resume(pid: int) -> None:
+    """Let a process created suspended (CREATE_SUSPENDED) run. One that can't be resumed is ended:
+    left suspended, its command would hang until the timeout."""
+    proc = _kernel32.OpenProcess(_PROCESS_SUSPEND_RESUME | _PROCESS_TERMINATE, False, pid)
+    if not proc:
+        return
+    if _ntdll.NtResumeProcess(proc) != 0:
+        _kernel32.TerminateProcess(proc, 1)
+    _kernel32.CloseHandle(proc)
 
 
 def active_processes(job: int) -> int:
