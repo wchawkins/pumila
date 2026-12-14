@@ -68,6 +68,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/undo` | restore files to before the agent's last turn |
 | `/jobs [stop [n]]` | list what the agent started in the background (dev servers, watchers), or stop it |
 | `/stats` | numbers for the last task: time, steps, tokens and speed |
+| `!command` | run a command yourself in the project folder, without asking; the model doesn't see it. `!!command` also shows its output to the model with your next message |
 | `/status` | the version, model, approval mode, thinking, context size and config files, with where each setting came from |
 | `/context` | what fills the context window: instructions, project file, tool definitions, messages, tool results, and the largest single items |
 | `/compact [focus]` | summarise the conversation now to free space, optionally saying what to keep (`/compact keep the failing test names`) |

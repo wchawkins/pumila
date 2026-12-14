@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import re
 import shutil
 import subprocess
@@ -80,6 +81,16 @@ def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
         if p.is_file() and _inside(ws, p):
             files.append(p)
     return drop_venvs(files, sub)
+
+
+def fingerprint(ws: Workspace) -> dict[str, tuple[int, int]]:
+    """Each workspace file's (mtime, size), to tell whether something changed the files (blocking)."""
+    stamps = {}
+    for p in _workspace_files(ws, ws.root):
+        with contextlib.suppress(OSError):
+            st = p.stat()
+            stamps[ws.rel(p)] = (st.st_mtime_ns, st.st_size)
+    return stamps
 
 
 def _inside(ws: Workspace, p: Path) -> bool:

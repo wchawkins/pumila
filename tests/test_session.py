@@ -10,7 +10,7 @@ from rich.console import Console
 from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter, input_hint
 from smolcoder.core.agent.events import ApprovalRequest, Decision
 from smolcoder.core.config import Config
-from tests.helpers import needs_symlink
+from tests.helpers import needs_symlink, posix_only, requires_bash
 
 
 @pytest.fixture
@@ -238,9 +238,9 @@ async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, t
 @pytest.mark.parametrize(("text", "says"), [
     ("init", "Did you mean /init?"), ("Help", "Did you mean /help?"), ("exit", "Did you mean /exit?"),
     ("quit", "Did you mean /quit?"),
-    ("smolcoder --version", "terminal command"), ("-- version", "terminal command"),
-    ("~/.local/bin/smolcoder-refresh.", "run ~/.local/bin/smolcoder-refresh"),
-    ("ls", "list the files"), ("ls -la", "list the files"), ("pwd", "list the files"),
+    ("smolcoder --version", "type !smolcoder --version"), ("-- version", "terminal command"),
+    ("~/.local/bin/smolcoder-refresh.", "type !~/.local/bin/smolcoder-refresh "),
+    ("ls", "type !ls."), ("ls -la", "type !ls -la."), ("pwd", "list the files"),
     ("How do I update smolcoder?", "uv tool upgrade smolcoder"),
     ("what version of smolcoder is this", "This is smolcoder"),
 ])
@@ -258,7 +258,7 @@ def test_tasks_still_go_to_the_agent(text):
 
 
 async def test_the_repl_answers_a_hint_without_calling_the_model(session, mock, monkeypatch):
-    typed = iter(["init", "smolcoder --version"])
+    typed = iter(["init", "smolcoder --version", "!echo from-the-repl"])
 
     class Prompt:
         async def prompt_async(self, _):
@@ -275,7 +275,163 @@ async def test_the_repl_answers_a_hint_without_calling_the_model(session, mock, 
     assert await session.repl() == 0
     out = output(session)
     assert "Did you mean /init?" in out and "That's a terminal command" in out
+    assert "from-the-repl" in out and "exit code 0" in out
     assert not [r for r in mock.REQUESTS if "messages" in r]          # no chat request reached Ollama
+
+
+# ---------------------------------------------------------------- !command and !!command
+
+def reset_output(session):
+    session.console.file.truncate(0)
+    session.console.file.seek(0)
+
+
+@requires_bash
+async def test_bang_runs_a_command_for_you_and_the_model_never_sees_it(session, mock):
+    await session.shell("!echo hello from you")
+    out = output(session)
+    assert "hello from you" in out and "exit code 0" in out
+    await session.shell("!exit 3")
+    assert "exit code 3" in output(session)
+    mock.SCRIPT[:] = [[{"content": "Done."}]]
+    await session.run_task("next task")
+    assert "hello from you" not in mock.REQUESTS[-1]["messages"][-1]["content"]
+
+
+@requires_bash
+async def test_double_bang_shares_the_output_with_the_next_task(session, mock):
+    await session.shell("!!echo the test failed")
+    assert "The model will see this output" in output(session)
+    assert not mock.REQUESTS                                          # nothing sent yet
+    mock.SCRIPT[:] = [[{"content": "I see."}]]
+    await session.run_task("fix that")
+    task = mock.REQUESTS[-1]["messages"][-1]["content"]
+    assert "$ echo the test failed" in task and "exit code 0\nthe test failed" in task
+    assert task.endswith("fix that")
+    mock.SCRIPT[:] = [[{"content": "OK."}]]
+    await session.run_task("and now?")                               # told once, not every time
+    assert "the test failed" not in mock.REQUESTS[-1]["messages"][-1]["content"]
+
+
+async def test_bang_alone_explains_itself(session):
+    await session.shell("!")
+    assert "Usage: !command" in output(session)
+
+
+async def agent_writes(session, mock, path, text):
+    mock.SCRIPT[:] = [tc("write_file", path=path, content=text), [{"content": "Written."}]]
+    await session.run_task(f"write {path}")
+
+
+@pytest.fixture
+def git_session(tmp_path, mock_ollama_host):
+    import subprocess
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "a.txt").write_text("v1\n")
+    (root / ".gitignore").write_text("build/\n")
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "t"],
+                 ["config", "user.email", "t@example.com"], ["add", "-A"], ["commit", "-qm", "init"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    return Session(Config(ollama_host=mock_ollama_host, mode="full-auto"), root, console, interactive=False)
+
+
+@requires_bash
+async def test_undo_warns_before_undoing_your_own_changes_in_git(git_session, mock):
+    s, root = git_session, git_session.workspace.root
+    await s.shell("!echo early > b.txt")                              # before any checkpoint: undo can't touch it
+    await s.command("/undo")
+    assert "Nothing to undo" in output(s) and "would also put back" not in output(s)
+
+    await agent_writes(s, mock, "c.txt", "agent\n")
+    await s.shell("!echo hi")                                          # changes nothing: no warning
+    await s.shell("!mkdir -p build && echo x > build/out.txt")        # ignored by git: undo leaves it
+    mock.SCRIPT[:] = [[{"content": "Nothing to change."}]]
+    await s.run_task("look around")                                    # a turn without changes: no new checkpoint
+    await s.shell("!echo mine > a.txt")
+    reset_output(s)
+    await s.command("/undo")
+    out = output(s)
+    assert "/undo would also put back what you changed since the agent's change: a.txt (!echo mine > a.txt)" in out
+    assert "build" not in out and (root / "c.txt").exists()            # nothing undone yet
+    reset_output(s)
+    await s.command("/undo")                                           # the second time it goes ahead...
+    assert "Restored" in output(s) and not (root / "c.txt").exists()
+    assert (root / "a.txt").read_text() == "v1\n"                     # ...and really does put a.txt back
+    assert (root / "b.txt").exists() and (root / "build" / "out.txt").exists()
+
+
+@requires_bash
+async def test_your_changes_before_the_agents_turn_are_safe_from_undo(git_session, mock):
+    s, root = git_session, git_session.workspace.root
+    await agent_writes(s, mock, "c.txt", "one\n")
+    await s.shell("!echo mine > b.txt")                               # after checkpoint 1
+    await agent_writes(s, mock, "d.txt", "two\n")                    # checkpoint 2 snapshots b.txt as it is
+    reset_output(s)
+    await s.command("/undo")                                           # back to before checkpoint 2: b.txt is kept
+    assert "would also put back" not in output(s) and (root / "b.txt").exists()
+    reset_output(s)
+    await s.command("/undo")                                           # back to before checkpoint 1: b.txt would go
+    assert "would also put back what you changed since the agent's change: b.txt" in output(s)
+
+
+@requires_bash
+async def test_outside_git_undo_warns_only_about_files_the_agent_wrote(session, mock):
+    await session.command("/mode full-auto")
+    await agent_writes(session, mock, "c.txt", "agent\n")
+    await session.shell("!echo mine > b.txt")                         # undo restores only c.txt: no warning
+    reset_output(session)
+    await session.command("/undo")
+    assert "would also put back" not in output(session) and (session.workspace.root / "b.txt").exists()
+
+    await agent_writes(session, mock, "c.txt", "agent\n")
+    await session.shell("!echo mine > c.txt")                         # the agent's own file: warned
+    reset_output(session)
+    await session.command("/undo")
+    assert "would also put back what you changed since the agent's change: c.txt" in output(session)
+
+
+@requires_bash
+async def test_shared_output_is_capped(session, mock):
+    await session.shell("!!seq 1 5000")
+    for n in (1, 2):
+        await session.shell(f"!!echo share {n}")
+    assert "only your last 2 shared outputs are kept" in output(session)
+    mock.SCRIPT[:] = [[{"content": "OK."}]]
+    await session.run_task("go")
+    task = mock.REQUESTS[-1]["messages"][-1]["content"]
+    assert "share 1" in task and "share 2" in task and "seq" not in task
+    await session.shell("!!seq 1 5000")
+    await session.command("/clear")                                    # a new conversation drops it
+    mock.SCRIPT[:] = [[{"content": "OK."}]]
+    await session.run_task("go")
+    assert "seq" not in mock.REQUESTS[-1]["messages"][-1]["content"]
+
+
+@posix_only
+async def test_ctrl_c_stops_a_bang_command(session):
+    import asyncio
+    import os
+    import signal
+    asyncio.get_running_loop().call_later(0.5, os.kill, os.getpid(), signal.SIGINT)
+    await asyncio.wait_for(session.shell("!sleep 30"), 10)
+    assert "Stopped." in output(session)
+
+
+@posix_only
+async def test_ctrl_c_stops_a_task(session, monkeypatch):
+    import asyncio
+    import os
+    import signal
+
+    async def slow_run(task):
+        await asyncio.sleep(30)
+        yield None
+
+    monkeypatch.setattr(session.agent, "run", slow_run)
+    asyncio.get_running_loop().call_later(0.3, os.kill, os.getpid(), signal.SIGINT)
+    assert await asyncio.wait_for(session.run_task("anything"), 10) == "stopped"
 
 
 def test_help_says_which_version_and_how_to_update():

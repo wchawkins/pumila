@@ -129,7 +129,7 @@ class Agent:
         self._last_call: tuple | None = None   # (tool, arguments, result) of the last call
         self._same_calls = 0                    # how many times in a row it has come back identical
         self._no_change_edits: dict[str, int] = {}   # per path: edits that would have changed nothing
-        self._undo_note = ""                    # told to the model with the next task, after an undo
+        self._notes: list[str] = []             # told to the model with the next task (an undo, a shared command)
         self._token_ratio = 1.0                 # real tokens (Ollama's count) per estimated token, from the last reply
 
     # ------------------------------------------------------------ settings
@@ -150,7 +150,7 @@ class Agent:
     def reset(self) -> None:
         """Forget the conversation (checkpoints are kept, so /undo still works)."""
         self.messages.clear()
-        self._undo_note = ""
+        self._notes.clear()
 
     def undo(self) -> list[str]:
         """Restore the files to before the last turn (blocking: run it in a thread). Returns the files
@@ -162,9 +162,14 @@ class Agent:
         if changed and self.messages:
             names = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
             verb = "is" if len(changed) == 1 else "are"
-            self._undo_note = (f"[The user undid your last changes: {names} {verb} back to how they were before. "
-                               "Don't make those changes again unless asked.]")
+            self.tell(f"[The user undid your last changes: {names} {verb} back to how they were before. "
+                      "Don't make those changes again unless asked.]")
         return changed
+
+    def tell(self, note: str) -> None:
+        """Queue a note for the model: it goes in front of the next task, so history stays a plain
+        extension of the last request (no reprocessing of the prompt)."""
+        self._notes.append(note)
 
     def context_usage(self) -> tuple[int, int]:
         """(estimated tokens used, budget) for the current conversation."""
@@ -288,8 +293,9 @@ class Agent:
                 self.messages[0] = {"role": "system", "content": system}
             else:
                 self.messages.insert(0, {"role": "system", "content": system})
-            if self._undo_note:
-                task, self._undo_note = f"{self._undo_note}\n\n{task}", ""
+            if self._notes:
+                task = "\n\n".join([*self._notes, task])
+                self._notes.clear()
             self.messages.append({"role": "user", "content": task})
 
             think = self.config.think and "thinking" in info["capabilities"]
