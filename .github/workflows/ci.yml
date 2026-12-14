@@ -16,19 +16,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: alone
-            tests: tests/test_sandbox.py::test_a_timed_out_program_is_stopped
-          - name: sandbox
-            tests: tests/test_sandbox.py
-          - name: checkpoint+sandbox
-            tests: tests/test_checkpoint.py tests/test_sandbox.py
-          - name: config+sandbox
-            tests: tests/test_config.py tests/test_sandbox.py
-          - name: full
-            tests: tests
-          - name: full, no work-tree
-            tests: tests
-            revert_worktree: true
+          - name: acp..background
+            tests: tests/test_acp.py tests/test_agent_api.py tests/test_agent.py tests/test_auth.py tests/test_background.py tests/test_sandbox.py
+          - name: background
+            tests: tests/test_background.py tests/test_sandbox.py
+          - name: cli
+            tests: tests/test_cli.py tests/test_sandbox.py
+          - name: context..evals
+            tests: tests/test_context.py tests/test_edit.py tests/test_eval_tasks.py tests/test_evals.py tests/test_sandbox.py
+          - name: portability..router
+            tests: tests/test_portability.py tests/test_project_init.py tests/test_render.py tests/test_router.py tests/test_sandbox.py
+          - name: full minus background
+            tests: tests --ignore=tests/test_background.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,9 +38,8 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
-      - name: Undo the --work-tree=. change
-        if: matrix.revert_worktree
-        shell: bash
-        run: sed -i 's/\["--work-tree=\.", /[/' src/smolcoder/core/tools/gitsafe.py && grep -n 'return \[' src/smolcoder/core/tools/gitsafe.py
       - shell: bash
-        run: pytest -q -rf ${{ matrix.tests }}
+        run: pytest -q -rf -p no:cacheprovider ${{ matrix.tests }}
+      - name: Python processes left over
+        if: always()
+        run: tasklist /fi "imagename eq python.exe" /v
