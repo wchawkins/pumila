@@ -2,25 +2,30 @@
 
 All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
-### Fixed
+### Added
 
-- A model another app had already loaded (Zed's own agent loads qwen3.5:9b at 262K) kept that app's context length: Ollama's MLX runner doesn't reload a model asked for at another `num_ctx`. smolcoder now checks before loading a model and before each request, and loads it again at its own context.
+- A new web UI layout in three columns: open a folder on the left, the Agent conversation in the middle, and a panel on the right that's open by default. Its » button hides it to a strip at the window's edge, which brings it back; on narrow windows it floats over the page.
+- A folder browser for opening a project in the web UI: it lists the folders on this computer (names only), marks git repositories, and says when a folder is too broad or kept in sync by a cloud service. A typed path still works.
+- A Models panel (it was a dialog): what's in memory, its size and context, with Unload; Load for each installed model, which unloads any other and becomes the model of the open session or chat; tags for what each model can do, "tested" for those measured on the eval ladder, and "Chat only" for those without tool calls, which can't run the agent.
+- A live context meter for each web session: what fills the context window, measured as the trimmer measures it, with the line it trims back to. Below it, the commands, tips, and what's new in the latest release.
+- Commands in the web task box, as in the terminal and editors: `/undo`, `/clear`, `/compact [focus]`, `/context`, `/mode`, `/model`, `/think` and `/help`, with suggestions as you type `/`.
 
 ### Changed
 
 - Long tasks re-read less of the prompt after the context fills up. When smolcoder trims old tool output, it now cuts deeper (to half the context) so it trims less often, removes output that a later call replaced first, shortens the text of old edits whose changes are already in the files, and goes by the token counts Ollama reports rather than an estimate. Each trim makes Ollama process the whole prompt again; on the tier 3 evals this time fell by about a third, with the same pass rate. An edit that copies a "[… removed …]" placeholder from the trimmed history is refused.
 - The web UI has a look of its own: a logo, a pine and gold palette (every text colour passes WCAG AA, in light and dark), and a Theme menu (same as system, light or dark).
-- The web UI opens on Agent, its main page. The other tab is now "Chat (no files)", and each page says in one line what it's for and points to the other. A new session suggests example tasks.
-- Web approvals are harder to give by accident: the card no longer moves focus to Allow, and its buttons wake up after 0.6 s, so the Enter of the next task can't approve a change nobody read. Closing a session and Clear now take two clicks. A change's result appears under the approval card, not above it.
+- The web UI opens on Agent, its main page. The other tab is now "Chat (no files)", for questions without a project. A new session suggests example tasks.
+- Web approvals are harder to give by accident: the card no longer moves focus to Allow, and its buttons wake up after 0.6 s, so the Enter of the next task can't approve a change nobody read. Closing a session and Clear take two clicks. A change's result appears under the approval card, not above it.
 - While a web run starts, a line shows that the model is loading and for how long. Esc stops a run. Full auto shows a warning that stays visible, and the modes use the same long names everywhere.
-- The web UI has three columns. On the left, "Open a project folder" with a folder browser: it lists the folders on this computer (names only), marks git repositories, and says when a folder is too broad or kept in sync by a cloud service; a typed path still works. In the middle, the conversation. On the right, a panel that's open by default: Models (it was a dialog), then for a session a live context meter (what fills the window, measured as the trimmer measures it, with the line it trims back to), the commands and tips, and what's new in the latest release. Its » button hides it to a strip at the window's edge, which brings it back; on narrow windows it floats over the page.
-- The Models panel shows what's in memory (size and context) with an Unload button, and each installed model can be loaded on the spot: it unloads any other and becomes the model of the open session or chat. Models are tagged with what they can do (thinking, vision), "tested" for those measured on the eval ladder, and "Chat only" for those without tool calls, which can't run the agent.
-- The web task box takes commands, like the terminal and editors: `/undo`, `/clear`, `/compact [focus]`, `/context`, `/mode`, `/model`, `/think` and `/help`, with suggestions as you type `/`.
 - New chats use a 16K context, the size smolcoder is tested at (it was 8K). Existing chats keep theirs.
-- When Ollama isn't running, the web UI says so instead of "No models installed", and its wording no longer assumes a Mac.
 - Releases now check the PyPI install on Ubuntu, Windows and macOS themselves, once PyPI's index lists the new version. Before, that check never started on its own.
+
+### Fixed
+
+- A model another app had already loaded (Zed's own agent loads qwen3.5:9b at 262K) kept that app's context length: Ollama's MLX runner doesn't reload a model asked for at another `num_ctx`. smolcoder now checks before loading a model and before each request, and loads it again at its own context.
+- When Ollama isn't running, the web UI says so instead of "No models installed", and its wording no longer assumes a Mac.
 
 ## [0.2.0] - 2026-12-13
 
@@ -120,6 +125,6 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/smolcoder/compare/v0.2.0...HEAD
+[0.3.0]: https://github.com/wchawkins/smolcoder/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wchawkins/smolcoder/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wchawkins/smolcoder/releases/tag/v0.1.0
