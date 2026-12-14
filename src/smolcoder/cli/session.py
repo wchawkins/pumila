@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import time
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -29,9 +30,10 @@ from ..core.config import Config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
 from ..core.status import UPDATE_COMMAND, status_rows
-from ..core.text import estimate_tokens
+from ..core.text import estimate_tokens, truncate_middle
 from ..core.tools import MODES, Workspace
-from ..core.tools.checkpoint import CheckpointError
+from ..core.tools.builtin import fingerprint
+from ..core.tools.checkpoint import CheckpointError, is_cache
 from ..core.tools.sandbox import SandboxError, too_broad
 from .render import AutoDeny, Renderer, StopRun, TerminalApprover, _elapsed, working_label
 
@@ -58,6 +60,10 @@ HELP = "[bold]Commands[/] (type / to see them as you go)\n" + "\n".join(
   Choose with ↑↓ and Enter, or press 1–4 (y, a, n and s work too).
   "No" lets you tell the model what to do instead.
 While the agent works, Ctrl+C stops it.
+[bold]Your own commands[/]
+  !command runs it in the project folder, without asking; the model doesn't see it.
+  !!command does the same and shows the output to the model with your next message.
+  Not for programs that wait for your typing (an editor, a Python prompt); Ctrl+C stops a command.
 [bold]Version[/]
   smolcoder """ + __version__ + ". To update: " + UPDATE_COMMAND + ". /status shows your settings."
 
@@ -78,14 +84,16 @@ def input_hint(text: str) -> str | None:
     word = first.rstrip(".!?")
     if len(words) == 1 and ("/" + word in COMMANDS or word == "quit"):
         return f"Did you mean /{word}? Commands start with a slash; /help lists them."
-    if first == "smolcoder" or text.startswith("-"):
-        return "That's a terminal command: run it in your shell, not here. " + UPDATE
+    if first == "smolcoder":
+        return f"That's a terminal command: to run it here, type !{text}. " + UPDATE
+    if text.startswith("-"):
+        return "That looks like part of a terminal command. " + UPDATE
     if len(words) == 1 and text.startswith(("~/", "./", "../")):
-        return ("That looks like something to run in your terminal; smolcoder doesn't run what you type. "
-                f"To have the agent run it, ask, for example: run {text.rstrip('.')}")
+        return (f"That looks like a terminal command: to run it here, type !{text.rstrip('.')} "
+                "(or ask the agent to run it).")
     if _SHELL_ALONE.fullmatch(text):
-        return ("That's a terminal command; smolcoder doesn't run what you type. To have the agent look, "
-                "ask, for example: list the files in this folder.")
+        return (f"That's a terminal command: to run it here, type !{text}. To have the agent look, ask, "
+                "for example: list the files in this folder.")
     if _ABOUT_US.search(text) and (text.rstrip().endswith("?") or first in ("how", "what", "which")):
         return UPDATE
     return None
@@ -127,6 +135,19 @@ class SlashCompleter(Completer):
                 yield Completion(option, start_position=-len(arg))
 
 _UNSET = object()
+SHELL_SHOW_BYTES = 200_000      # a ! command's output shown in the terminal; the model gets less (!!)
+SHELL_TIMEOUT = 3600            # the user is there to press Ctrl+C: don't kill a long install or test run
+SHARE_CHARS, SHARE_LINES, SHARE_MAX = 3000, 60, 2    # !! output kept for the model, and how many at once
+
+
+class CtrlC:
+    """Set by Session._ctrl_c_cancels when Ctrl+C cancelled the task."""
+    pressed = False
+
+    @staticmethod
+    def uncancel() -> None:
+        if task := asyncio.current_task():
+            task.uncancel()
 EXIT_CODES = {"complete": 0, "error": 1, "step_limit": 2, "stopped": 130, "denied": 3}
 
 
@@ -147,6 +168,11 @@ class Session:
         self.backend = OllamaBackend(config.ollama_host)
         self.models = ModelManager(self.backend)
         self.workspace = Workspace(root, allow_secrets=config.allow_secrets)
+        # ! commands that changed files: (checkpoints there were then, command, paths). /undo goes back to
+        # before the newest checkpoint, so it may revert the changes made since (those at the current depth).
+        self._changed_by_you: list[tuple[int, str, list[str]]] = []
+        self._shared: list[str] = []            # !! outputs, handed to the model with the next task
+        self._undo_warned = False
         self.prompt: PromptSession | None = None
         self.completer: SlashCompleter | None = None
         self.approver: Approver
@@ -180,17 +206,15 @@ class Session:
 
     # ------------------------------------------------------------ running a task
 
-    async def run_task(self, task: str) -> str:
-        """Run one task, rendering events. Returns the Done reason ('stopped' on Ctrl+C)."""
+    @contextlib.contextmanager
+    def _ctrl_c_cancels(self) -> Iterator[CtrlC]:
+        """While inside: Ctrl+C cancels the current task, and the returned flag says it was Ctrl+C."""
         loop = asyncio.get_running_loop()
         current = asyncio.current_task()
-        reason = "stopped"
-        gen = self.agent.run(task)
-        stop_requested = False
+        flag = CtrlC()
 
         def on_sigint() -> None:
-            nonlocal stop_requested
-            stop_requested = True
+            flag.pressed = True
             if current:
                 current.cancel()
 
@@ -200,28 +224,90 @@ class Session:
         except NotImplementedError:         # Windows' event loop: a plain handler that hands over to the loop
             with contextlib.suppress(ValueError):          # not the main thread
                 previous_sigint = signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(on_sigint))
-        self.renderer.start()
         try:
-            async for ev in gen:
-                self.renderer.event(ev)
-                if ev.type == "done":
-                    reason = ev.reason
-        except StopRun:
-            self.renderer.event(Done("stopped"))
-        except asyncio.CancelledError:
-            if not stop_requested:
-                raise                      # cancelled by something other than Ctrl+C
-            if current:
-                current.uncancel()
-            self.renderer.event(Done("stopped"))
+            yield flag
         finally:
-            self.renderer.idle()
             with contextlib.suppress(NotImplementedError):
                 loop.remove_signal_handler(signal.SIGINT)
             if previous_sigint is not _UNSET:
                 signal.signal(signal.SIGINT, previous_sigint)  # type: ignore[arg-type]
+
+    async def run_task(self, task: str) -> str:
+        """Run one task, rendering events. Returns the Done reason ('stopped' on Ctrl+C)."""
+        reason = "stopped"
+        for note in self._shared:
+            self.agent.tell(note)
+        self._shared.clear()
+        gen = self.agent.run(task)
+        self._undo_warned = False
+        self.renderer.start()
+        try:
+            with self._ctrl_c_cancels() as ctrl_c:
+                try:
+                    async for ev in gen:
+                        self.renderer.event(ev)
+                        if ev.type == "done":
+                            reason = ev.reason
+                except StopRun:
+                    self.renderer.event(Done("stopped"))
+                except asyncio.CancelledError:
+                    if not ctrl_c.pressed:
+                        raise                      # cancelled by something other than Ctrl+C
+                    ctrl_c.uncancel()
+                    self.renderer.event(Done("stopped"))
+        finally:
+            self.renderer.idle()
             await gen.aclose()
         return reason
+
+    async def shell(self, text: str) -> None:
+        """`!command` runs a command for the user, in the agent's sandbox, without asking: the user typed
+        it. The model doesn't see it. `!!command` also shows the output to the model, in front of the
+        next task (Agent.tell), so the prompt cache isn't disturbed."""
+        c = self.console
+        share = text.startswith("!!")
+        command = text[2 if share else 1:].strip()
+        if not command:
+            c.print("Usage: !command runs it here; !!command also shows its output to the model.")
+            return
+        before = await asyncio.to_thread(fingerprint, self.workspace)
+        res = None
+        with self._ctrl_c_cancels() as ctrl_c:
+            try:
+                with c.status(f"[dim]Running {escape(command[:60])}… Ctrl+C stops it.[/]"):
+                    res = await self.workspace.run(command, timeout=SHELL_TIMEOUT, max_bytes=SHELL_SHOW_BYTES)
+            except asyncio.CancelledError:
+                if not ctrl_c.pressed:
+                    raise
+                ctrl_c.uncancel()
+        after = await asyncio.to_thread(fingerprint, self.workspace)
+        changed = sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p) and not is_cache(p))
+        if changed:
+            self._changed_by_you.append((self.agent.checkpoints.depth, command, changed))
+            self._undo_warned = False
+        if res is None:
+            c.print("[yellow]Stopped.[/]")
+            return
+        out = res.output.rstrip()
+        if out:
+            c.out(out, highlight=False)
+        if res.timed_out:
+            ending = f"timed out after {SHELL_TIMEOUT // 60} minutes and was stopped"
+        else:
+            ending = f"exit code {res.exit_code}"
+        if res.left_running:
+            ending += "; what it left running in the background was stopped (ask the agent to start servers)"
+        c.print(f"[dim]› {escape(ending)}[/]" if res.exit_code == 0 and not res.left_running
+                else f"[yellow]› {escape(ending)}[/]")
+        if share:
+            # The note stays in history for good (trims only cut tool outputs), so keep it small.
+            shown = truncate_middle(out, max_chars=SHARE_CHARS, max_lines=SHARE_LINES) or "(no output)"
+            self._shared = [*self._shared, f"[The user ran this command themselves:\n$ {command}\n{ending}\n{shown}]"]
+            note = ""
+            if len(self._shared) > SHARE_MAX:
+                self._shared = self._shared[-SHARE_MAX:]
+                note = f" (only your last {SHARE_MAX} shared outputs are kept)"
+            c.print(f"[dim]› The model will see this output with your next message{note}.[/]")
 
     # ------------------------------------------------------------ interactive loop
 
@@ -306,6 +392,9 @@ class Session:
                 if await self.command(text) == "exit":
                     return 0
                 continue
+            if text.startswith("!"):
+                await self.shell(text)
+                continue
             if hint := input_hint(text):
                 self.console.print(f"[dim]› {escape(hint)}[/]")
                 continue
@@ -366,6 +455,18 @@ class Session:
             self.agent.config = replace(self.agent.config, think=not self.agent.config.think)
             c.print(f"Thinking: [bold]{'on' if self.agent.config.think else 'off'}[/]")
         elif cmd == "/undo":
+            depth = self.agent.checkpoints.depth
+            mine = [(x, paths) for d, x, paths in self._changed_by_you if depth and d == depth]
+            at_risk = self.agent.checkpoints.would_restore(sorted({p for _, paths in mine for p in paths}))
+            if at_risk and not self._undo_warned:
+                self._undo_warned = True
+                files = ", ".join(at_risk[:5]) + (f" and {len(at_risk) - 5} more" if len(at_risk) > 5 else "")
+                ran = ", ".join(f"!{x[:40]}" for x, _ in mine[:3])
+                c.print(f"[yellow]/undo would also put back what you changed since the agent's change: "
+                        f"{escape(files)} ({escape(ran)}). Type /undo again to go ahead.[/]")
+                return None
+            self._changed_by_you = [e for e in self._changed_by_you if e[0] < depth]
+            self._undo_warned = False
             try:
                 changed = await asyncio.to_thread(self.agent.undo)
                 c.print(f"Restored {len(changed)} file(s): " + ", ".join(escape(p) for p in changed)
@@ -391,6 +492,7 @@ class Session:
             await self.init_project()
         elif cmd == "/clear":
             self.agent.reset()
+            self._shared.clear()
             c.print("Started a new conversation.")
         else:
             c.print(f"[red]Unknown command {escape(cmd)}. Try /help.[/]")

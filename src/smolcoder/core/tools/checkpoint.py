@@ -125,6 +125,19 @@ class Checkpointer:
     def can_undo(self) -> bool:
         return bool(self._stack)
 
+    @property
+    def depth(self) -> int:
+        """How many checkpoints there are: /undo goes back to before the newest."""
+        return len(self._stack)
+
+    def would_restore(self, paths: list[str]) -> list[str]:
+        """Which of these changed paths the next undo would put back: in git, every file git doesn't
+        ignore; otherwise only the files the agent wrote."""
+        if not self._stack:
+            return []
+        top = self._stack[-1]
+        return list(paths) if top.git_commit else [p for p in paths if p in top.journal]
+
     def undo(self) -> list[str]:
         """Restore the most recent checkpoint. Returns the paths that were changed."""
         if not self._stack:
