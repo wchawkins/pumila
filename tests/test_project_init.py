@@ -23,6 +23,19 @@ def test_node_project(tmp_path):
     assert [d for d, _ in f.layout] == ["src"]
 
 
+def test_virtual_environments_are_left_out(tmp_path):
+    (tmp_path / "app.py").write_text("print('hi')\n")
+    env = tmp_path / "analysis-env"
+    (env / "lib").mkdir(parents=True)
+    (env / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (env / "lib" / "x.js").write_text("")
+    for git in (False, True):
+        if git:
+            subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+        f = scan(tmp_path)
+        assert f.languages == ["Python"] and [d for d, _ in f.layout] == []
+
+
 def test_gitignored_folders_are_left_out(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / ".gitignore").write_text("data/\n")
