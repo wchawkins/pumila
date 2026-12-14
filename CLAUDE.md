@@ -185,7 +185,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - `{"thinking": str}`, `{"content": str}`, `{"notice": str}`, `{"error": str}`
 - `{"done": true, "stats": {...}}`
 
-Agent runs stream a different shape: one `Event.to_dict()` per line, each with a `type` field, which `static/agent.js` renders. `Done.stats` carries `steps`, `eval_*`, `prompt_eval_*`, `invalid_calls`, `text_calls`, `loops` and `repeats`. Change both ends together.
+Agent runs stream a different shape: one `Event.to_dict()` per line, each with a `type` field, which `static/agent.js` renders. `Done.stats` carries `steps`, `eval_*`, `prompt_eval_*`, `invalid_calls`, `text_calls`, `loops` and `repeats`, for that task alone; `Agent.stats` keeps the session's totals, which the evals read. Change both ends together.
 
 **Chat semantics:**
 - The server owns the history; the client sends only the new message.

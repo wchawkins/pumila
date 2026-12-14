@@ -72,6 +72,18 @@ async def test_read_edit_then_answer(mock_ollama_host, mock, proj):
     assert sent["options"]["num_ctx"] == 16384
 
 
+async def test_done_carries_this_tasks_numbers_and_the_agent_keeps_the_totals(mock_ollama_host, mock, proj):
+    agent = make_agent(mock_ollama_host, proj)
+    mock.SCRIPT[:] = [tc("read_file", path="app.py"), say("It greets.")]
+    first = (await collect(agent, "what does app.py do?"))[-1]
+    mock.SCRIPT[:] = [say("Nothing else.")]
+    second = (await collect(agent, "anything else?"))[-1]
+    assert (first.steps, first.stats["steps"], first.stats["eval_count"]) == (2, 2, 6)
+    assert (second.steps, second.stats["steps"], second.stats["eval_count"]) == (1, 1, 3)
+    assert second.stats["eval_seconds"] == 0.1
+    assert (agent.stats["steps"], agent.stats["eval_count"]) == (3, 9)        # what the evals read
+
+
 async def test_denied_edit_is_reported_to_model(mock_ollama_host, mock, proj):
     mock.SCRIPT[:] = [tc("write_file", path="x.py", content="x"), say("OK, I won't.")]
 
