@@ -233,3 +233,87 @@ def test_undo_stays_in_the_workspace_when_the_repo_points_elsewhere(repo, tmp_pa
     assert (repo / "a.txt").read_text() == "original a\n" and not (repo / "new.txt").exists()
     assert sorted(victim.iterdir()) == [victim / "v.txt"] and (victim / "v.txt").read_text() == "victim\n"
     assert repo / "a.txt" in _git_files(repo) and not any(p.name == "v.txt" for p in _git_files(repo))
+
+
+# ---------------------------------------------------------------- /diff
+
+def test_git_changes_for_the_last_turn_and_the_session(repo):
+    cp = Checkpointer(repo)
+    assert cp.changes() is None
+    cp.begin()
+    (repo / "a.txt").write_text("turn one\n")
+    cp.end_turn()
+    cp.begin()
+    (repo / "keep.txt").unlink()
+    (repo / "new.py").write_text("x = 1\ny = 2\n")
+    (repo / "data.bin").write_bytes(b"\0\1\2")
+    (repo / "pkg" / "__pycache__").mkdir(parents=True)
+    (repo / "pkg" / "__pycache__" / "m.cpython-313.pyc").write_bytes(b"\0cache")
+    (repo / "ignored.log").write_text("ignored\n")
+    git_status = git(repo, "status", "--porcelain")
+
+    turn = cp.changes()
+    assert turn.files == [("data.bin", None, None), ("keep.txt", 0, 1), ("new.py", 2, 0)]
+    assert "+y = 2" in turn.patch and "-keep" in turn.patch and "turn one" not in turn.patch
+    session = cp.changes(session=True)
+    assert [f for f, _, _ in session.files] == ["a.txt", "data.bin", "keep.txt", "new.py"]
+    assert "-original a" in session.patch and "+turn one" in session.patch
+    assert git(repo, "status", "--porcelain") == git_status          # the user's index is untouched
+
+    cp.undo()                                                         # the last turn is gone: one turn left
+    assert [f for f, _, _ in cp.changes().files] == ["a.txt"]
+
+
+def test_journal_changes_cover_only_the_files_the_agent_wrote(tmp_path):
+    (tmp_path / "a.txt").write_text("one\ntwo\n")
+    (tmp_path / "other.txt").write_text("before\n")
+    cp = Checkpointer(tmp_path)
+    assert not cp.is_git
+    cp.begin()
+    cp.record("a.txt")
+    (tmp_path / "a.txt").write_text("one\nTWO\n")
+    cp.end_turn()
+    cp.begin()
+    cp.record("a.txt")
+    cp.record("new.txt")
+    cp.record("img.png")
+    (tmp_path / "a.txt").write_text("one\nTWO\nthree\n")
+    (tmp_path / "new.txt").write_text("hi\n")
+    (tmp_path / "img.png").write_bytes(b"\x89PNG\0")
+    (tmp_path / "other.txt").write_text("a command changed this\n")
+
+    turn = cp.changes()
+    assert turn.files == [("a.txt", 1, 0), ("img.png", None, None), ("new.txt", 1, 0)]
+    assert "--- /dev/null\n+++ b/new.txt" in turn.patch and "Binary files /dev/null and b/img.png differ" in turn.patch
+    session = cp.changes(session=True)
+    assert session.files[0] == ("a.txt", 2, 1)                       # against the first saved copy
+    assert "-two\n+TWO\n+three" in session.patch and "other.txt" not in session.patch
+
+
+def test_a_huge_turn_builds_only_the_diff_that_will_be_shown(repo):
+    cp = Checkpointer(repo)
+    cp.begin()
+    (repo / "venv").mkdir()
+    for i in range(300):
+        (repo / "venv" / f"m{i:03}.py").write_text("x = 1\ny = 2\n")
+    ch = cp.changes(patch_lines=40)
+    assert len(ch.files) == 300 and ch.files[0] == ("venv/m000.py", 2, 0)
+    assert ch.patch_files == 5 and ch.patch.count("diff --git") == 5      # counted as 7 lines each: 5 fit in 40
+
+
+def test_a_snapshot_sees_a_same_size_change_made_in_the_same_second_as_the_index(repo):
+    """The snapshot starts from a copy of the user's index. If the copy took a new mtime, git would
+    trust an index entry whose stat data still matches (same size, same mtime: written in the second
+    the index was), and record the old content: /diff and /undo then miss the change."""
+    git(repo, "config", "core.trustctime", "false")        # ctime would give it away; the race is in mtime
+    a, index = repo / "a.txt", repo / ".git" / "index"
+    t0 = time.time_ns() - 100 * 10**9
+    os.utime(a, ns=(t0, t0))
+    git(repo, "add", "a.txt")                               # an entry git wrote as clean: stat data at t0
+    os.utime(index, ns=(t0, t0))                            # ...as if the index was written in that instant
+    cp = Checkpointer(repo)
+    cp.begin()
+    a.write_text("modified a\n")                           # same size as "original a\n", same mtime
+    os.utime(a, ns=(t0, t0))
+    assert [f for f, _, _ in cp.changes().files] == ["a.txt"]
+    assert cp.undo() == ["a.txt"] and a.read_text() == "original a\n"

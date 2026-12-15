@@ -19,6 +19,7 @@ from prompt_toolkit.styles import Style
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
+from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
@@ -33,7 +34,7 @@ from ..core.status import UPDATE_COMMAND, status_rows
 from ..core.text import estimate_tokens, truncate_middle
 from ..core.tools import MODES, Workspace
 from ..core.tools.builtin import fingerprint
-from ..core.tools.checkpoint import CheckpointError, is_cache
+from ..core.tools.checkpoint import Changes, CheckpointError, is_cache
 from ..core.tools.sandbox import SandboxError, too_broad
 from .render import AutoDeny, Renderer, StopRun, TerminalApprover, _elapsed, working_label
 
@@ -46,6 +47,7 @@ COMMANDS = {
     "/undo": ("", "restore files to before the agent's last turn"),
     "/jobs": ("[stop [n]]", "list what's running in the background (dev servers), or stop it"),
     "/btw": ("question", "ask about the conversation so far; the answer isn't kept in it"),
+    "/diff": ("[session]", "what the agent's last turn of changes changed; session: since its first change"),
     "/context": ("", "show what fills the context window"),
     "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
     "/compact": ("[focus]", "summarise the conversation so far to free space"),
@@ -138,6 +140,7 @@ class SlashCompleter(Completer):
 _UNSET = object()
 SHELL_SHOW_BYTES = 200_000      # a ! command's output shown in the terminal; the model gets less (!!)
 SHELL_TIMEOUT = 3600            # the user is there to press Ctrl+C: don't kill a long install or test run
+DIFF_LINES, DIFF_FILES = 400, 50   # /diff shows about this much diff, and lists this many files
 SHARE_CHARS, SHARE_LINES, SHARE_MAX = 3000, 60, 2    # !! output kept for the model, and how many at once
 
 
@@ -487,6 +490,8 @@ class Session:
             c.print(grid)
         elif cmd == "/btw":
             await self.side_question(arg)
+        elif cmd == "/diff":
+            await self.diff_command(arg)
         elif cmd == "/context":
             render_context(c, await self.agent.context_report())
         elif cmd == "/compact":
@@ -529,6 +534,40 @@ class Session:
             await gen.aclose()
         if not failed:
             c.print("[dim]› A side answer: it isn't kept in the conversation.[/]")
+
+    async def diff_command(self, arg: str) -> None:
+        """/diff: what changed since the snapshot before the agent's latest turn of changes; /diff session:
+        since the first one."""
+        c = self.console
+        if arg not in ("", "session"):
+            c.print("Usage: /diff shows what the agent's last turn of changes changed; /diff session, "
+                    "everything since its first change.")
+            return
+        session = arg == "session"
+        cps = self.agent.checkpoints
+        try:
+            changes = await asyncio.to_thread(cps.changes, session, DIFF_LINES)
+        except CheckpointError as e:
+            c.print(f"[yellow]{escape(str(e))}[/]")
+            return
+        if changes is None:
+            c.print("No changes by the agent to show: it hasn't changed any files, or they were undone.")
+            return
+        since = "the agent's first change this session" if session else "the start of the agent's last turn of changes"
+        if not changes.files:
+            c.print(f"Nothing differs from before {since}.")
+            return
+        render_diff(c, changes, since)
+        depth = cps.depth
+        mine = [(x, paths) for d, x, paths in self._changed_by_you if d >= (1 if session else depth)]
+        yours = sorted({p for _, paths in mine for p in paths} & {f for f, _, _ in changes.files})
+        if yours:
+            ran = ", ".join(f"!{x[:40]}" for x, _ in mine[:3])
+            c.print(f"[yellow]› Includes what you changed yourself ({escape(ran)}): {escape(', '.join(yours[:5]))}[/]")
+        if cps.is_git:
+            c.print("[dim]› Every change since then is shown, including any you made outside smolcoder.[/]")
+        else:
+            c.print("[dim]› Not a git repo: only the files the agent wrote are shown, not what commands changed.[/]")
 
     # ------------------------------------------------------------ context commands
 
@@ -678,6 +717,27 @@ def render_context(c: Console, rep: ContextReport) -> None:
 
 _ENDINGS = {"complete": "finished", "step_limit": "hit the step limit", "stopped": "stopped by you",
             "error": "stopped on an error", "denied": "stopped: approvals needed"}
+
+
+def render_diff(c: Console, changes: Changes, since: str) -> None:
+    n = len(changes.files)
+    c.print(f"[bold]{n} file{'s' if n != 1 else ''} changed[/] since {escape(since)}:")
+    for path, added, removed in changes.files[:DIFF_FILES]:
+        counts = "[dim]binary[/]" if added is None else f"[green]+{added}[/] [red]-{removed}[/]"
+        c.print(f"  {counts}  {escape(path)}")
+    rest = changes.files[DIFF_FILES:]
+    if rest:
+        added = sum(a or 0 for _, a, _ in rest)
+        removed = sum(r or 0 for _, _, r in rest)
+        c.print(f"  [dim]… and {len(rest):,} more files, +{added:,} -{removed:,} lines[/]")
+    lines = changes.patch.splitlines()
+    if lines:
+        c.print(Syntax("\n".join(lines[:DIFF_LINES]), "diff", theme="ansi_dark", word_wrap=True))
+    if len(lines) > DIFF_LINES:
+        c.print(f"[dim]… {len(lines) - DIFF_LINES:,} more lines of diff not shown.[/]")
+    if changes.patch_files < n:
+        c.print(f"[dim]… the diff covers the first {changes.patch_files} of the {n} files; the rest would be "
+                "too long to show here.[/]")
 
 
 def render_stats(c: Console, st: dict | None) -> None:

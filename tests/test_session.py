@@ -523,3 +523,45 @@ async def test_btw_answers_without_keeping_it(session, mock):
     assert "It printed from-the-user." in output(session) and "isn't kept in the conversation" in output(session)
     assert "from-the-user" in mock.REQUESTS[-1]["messages"][-1]["content"]
     assert session.agent.messages == [] and len(session._shared) == 1   # still goes with the next task
+
+
+@requires_bash
+async def test_diff_shows_the_agents_changes(git_session, mock):
+    s = git_session
+    await s.command("/diff")
+    assert "No changes by the agent to show" in output(s)
+    await agent_writes(s, mock, "a.txt", "v2\n")
+    await agent_writes(s, mock, "b.txt", "new\n")
+    await s.command("/diff")
+    out = output(s)
+    assert "1 file changed since the start of the agent's last turn of changes" in out and "+1 -0  b.txt" in out
+    await s.shell("!echo mine >> a.txt")
+    await s.command("/diff session")
+    out = output(s)
+    assert "2 files changed since the agent's first change this session" in out and "+2 -1  a.txt" in out
+    assert "Includes what you changed yourself (!echo mine >> a.txt): a.txt" in out
+    await s.command("/diff everything")
+    assert "Usage: /diff" in output(s)
+
+
+async def test_diff_outside_git_says_what_it_can_see(tmp_path, mock_ollama_host, mock):
+    (tmp_path / "a.txt").write_text("v1\n")
+    console = Console(file=io.StringIO(), width=200, highlight=False)
+    session = Session(Config(ollama_host=mock_ollama_host, mode="full-auto"), tmp_path, console, interactive=False)
+    await agent_writes(session, mock, "a.txt", "v2\n")
+    await session.command("/diff")
+    out = output(session)
+    assert "+1 -1  a.txt" in out and "-v1" in out and "+v2" in out and "Not a git repo" in out
+
+
+@requires_bash
+async def test_diff_stays_short_for_a_huge_turn(git_session, mock):
+    s = git_session
+    mock.SCRIPT[:] = [tc("run_command", command="mkdir gen && for i in $(seq 1 120); do echo x > gen/f$i.txt; done"),
+                      [{"content": "Made them."}]]
+    await s.run_task("generate files")
+    before = len(output(s))
+    await s.command("/diff")
+    out = output(s)[before:]
+    assert "120 files changed" in out and "… and 70 more files, +70 -0 lines" in out
+    assert "the diff covers the first" in out and len(out.splitlines()) < 500
