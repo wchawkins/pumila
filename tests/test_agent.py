@@ -491,7 +491,7 @@ async def test_a_side_question_before_any_task(mock_ollama_host, mock, proj):
     mock.SCRIPT[:] = [say("No task yet.")]
     assert types([ev async for ev in agent.side_question("what now?")]) == ["content"]
     system, ask = mock.REQUESTS[-1]["messages"]
-    assert system["role"] == "system" and str(proj.resolve()) in system["content"] and ask["role"] == "user"
+    assert system["role"] == "system" and proj.resolve().as_posix() in system["content"] and ask["role"] == "user"
     assert agent.messages == []
 
 
