@@ -140,7 +140,7 @@ class SlashCompleter(Completer):
 _UNSET = object()
 SHELL_SHOW_BYTES = 200_000      # a ! command's output shown in the terminal; the model gets less (!!)
 SHELL_TIMEOUT = 3600            # the user is there to press Ctrl+C: don't kill a long install or test run
-DIFF_LINES = 400                # /diff shows at most this much of the diff itself; the file list is complete
+DIFF_LINES, DIFF_FILES = 400, 50   # /diff shows about this much diff, and lists this many files
 SHARE_CHARS, SHARE_LINES, SHARE_MAX = 3000, 60, 2    # !! output kept for the model, and how many at once
 
 
@@ -546,7 +546,7 @@ class Session:
         session = arg == "session"
         cps = self.agent.checkpoints
         try:
-            changes = await asyncio.to_thread(cps.changes, session)
+            changes = await asyncio.to_thread(cps.changes, session, DIFF_LINES)
         except CheckpointError as e:
             c.print(f"[yellow]{escape(str(e))}[/]")
             return
@@ -722,15 +722,22 @@ _ENDINGS = {"complete": "finished", "step_limit": "hit the step limit", "stopped
 def render_diff(c: Console, changes: Changes, since: str) -> None:
     n = len(changes.files)
     c.print(f"[bold]{n} file{'s' if n != 1 else ''} changed[/] since {escape(since)}:")
-    for path, added, removed in changes.files:
+    for path, added, removed in changes.files[:DIFF_FILES]:
         counts = "[dim]binary[/]" if added is None else f"[green]+{added}[/] [red]-{removed}[/]"
         c.print(f"  {counts}  {escape(path)}")
+    rest = changes.files[DIFF_FILES:]
+    if rest:
+        added = sum(a or 0 for _, a, _ in rest)
+        removed = sum(r or 0 for _, _, r in rest)
+        c.print(f"  [dim]… and {len(rest):,} more files, +{added:,} -{removed:,} lines[/]")
     lines = changes.patch.splitlines()
-    shown = "\n".join(lines[:DIFF_LINES])
-    if shown:
-        c.print(Syntax(shown, "diff", theme="ansi_dark", word_wrap=True))
+    if lines:
+        c.print(Syntax("\n".join(lines[:DIFF_LINES]), "diff", theme="ansi_dark", word_wrap=True))
     if len(lines) > DIFF_LINES:
-        c.print(f"[dim]… {len(lines) - DIFF_LINES:,} more lines of diff not shown; the file list above is complete.[/]")
+        c.print(f"[dim]… {len(lines) - DIFF_LINES:,} more lines of diff not shown.[/]")
+    if changes.patch_files < n:
+        c.print(f"[dim]… the diff covers the first {changes.patch_files} of the {n} files; the rest would be "
+                "too long to show here.[/]")
 
 
 def render_stats(c: Console, st: dict | None) -> None:

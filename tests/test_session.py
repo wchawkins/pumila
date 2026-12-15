@@ -552,3 +552,16 @@ async def test_diff_outside_git_says_what_it_can_see(tmp_path, mock_ollama_host,
     await session.command("/diff")
     out = output(session)
     assert "+1 -1  a.txt" in out and "-v1" in out and "+v2" in out and "Not a git repo" in out
+
+
+@requires_bash
+async def test_diff_stays_short_for_a_huge_turn(git_session, mock):
+    s = git_session
+    mock.SCRIPT[:] = [tc("run_command", command="mkdir gen && for i in $(seq 1 120); do echo x > gen/f$i.txt; done"),
+                      [{"content": "Made them."}]]
+    await s.run_task("generate files")
+    before = len(output(s))
+    await s.command("/diff")
+    out = output(s)[before:]
+    assert "120 files changed" in out and "… and 70 more files, +70 -0 lines" in out
+    assert "the diff covers the first" in out and len(out.splitlines()) < 500

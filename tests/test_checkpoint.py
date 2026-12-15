@@ -288,3 +288,32 @@ def test_journal_changes_cover_only_the_files_the_agent_wrote(tmp_path):
     session = cp.changes(session=True)
     assert session.files[0] == ("a.txt", 2, 1)                       # against the first saved copy
     assert "-two\n+TWO\n+three" in session.patch and "other.txt" not in session.patch
+
+
+def test_a_huge_turn_builds_only_the_diff_that_will_be_shown(repo):
+    cp = Checkpointer(repo)
+    cp.begin()
+    (repo / "venv").mkdir()
+    for i in range(300):
+        (repo / "venv" / f"m{i:03}.py").write_text("x = 1\ny = 2\n")
+    ch = cp.changes(patch_lines=40)
+    assert len(ch.files) == 300 and ch.files[0] == ("venv/m000.py", 2, 0)
+    assert ch.patch_files == 5 and ch.patch.count("diff --git") == 5      # counted as 7 lines each: 5 fit in 40
+
+
+def test_a_snapshot_sees_a_same_size_change_made_in_the_same_second_as_the_index(repo):
+    """The snapshot starts from a copy of the user's index. If the copy took a new mtime, git would
+    trust an index entry whose stat data still matches (same size, same mtime: written in the second
+    the index was), and record the old content: /diff and /undo then miss the change."""
+    git(repo, "config", "core.trustctime", "false")        # ctime would give it away; the race is in mtime
+    a, index = repo / "a.txt", repo / ".git" / "index"
+    t0 = time.time_ns() - 100 * 10**9
+    os.utime(a, ns=(t0, t0))
+    git(repo, "add", "a.txt")                               # an entry git wrote as clean: stat data at t0
+    os.utime(index, ns=(t0, t0))                            # ...as if the index was written in that instant
+    cp = Checkpointer(repo)
+    cp.begin()
+    a.write_text("modified a\n")                           # same size as "original a\n", same mtime
+    os.utime(a, ns=(t0, t0))
+    assert [f for f, _, _ in cp.changes().files] == ["a.txt"]
+    assert cp.undo() == ["a.txt"] and a.read_text() == "original a\n"

@@ -48,9 +48,22 @@ _NOT_CACHES = [*(f":(exclude,glob)**/{d}/**" for d in sorted(CACHE_DIRS)),
 @dataclass
 class Changes:
     """What changed since a checkpoint: (path, lines added, lines removed) per file, None for a binary
-    file, and the unified diff."""
+    file, and the unified diff of the first files, as many as fit in about `patch_lines` lines
+    (`patch_files` of them; at least one)."""
     files: list[tuple[str, int | None, int | None]]
     patch: str
+    patch_files: int = 0
+
+
+def _fit(files: list[tuple[str, int | None, int | None]], budget: int) -> list[str]:
+    """The first files whose diffs fit in about `budget` lines (headers counted), at least one."""
+    chosen: list[str] = []
+    for path, added, removed in files:
+        budget -= 5 + (added or 0) + (removed or 0)
+        if chosen and budget < 0:
+            break
+        chosen.append(path)
+    return chosen
 
 
 class CheckpointError(Exception):
@@ -103,7 +116,7 @@ class Checkpointer:
         # their index entry. Under core.autocrlf those entries are the converted (LF) blobs, not the bytes
         # on disk, and undo must restore the bytes: then every file is hashed afresh.
         if real_index_path.exists() and not self._autocrlf():
-            shutil.copyfile(real_index_path, index)
+            shutil.copy2(real_index_path, index)   # keeps its mtime, which git uses to spot racily clean entries
         env = {"GIT_INDEX_FILE": index}
         self._git("add", "-A", env=env)
         return self._git("write-tree", env=env).decode().strip(), env
@@ -152,7 +165,7 @@ class Checkpointer:
         top = self._stack[-1]
         return list(paths) if top.git_commit else [p for p in paths if p in top.journal]
 
-    def changes(self, session: bool = False) -> Changes | None:
+    def changes(self, session: bool = False, patch_lines: int = 400) -> Changes | None:
         """What changed since the newest checkpoint was taken (before the agent's latest turn of changes),
         or since the first one with `session`. None when there's no checkpoint. In git this is every file
         git doesn't ignore, whoever changed it; otherwise only the files the agent wrote. Caches are left out.
@@ -161,30 +174,34 @@ class Checkpointer:
             return None
         base = self._stack[0] if session else self._stack[-1]
         if base.git_commit:
-            return self._changes_git(base.git_commit)
-        return self._changes_journal(self._stack if session else self._stack[-1:])
+            return self._changes_git(base.git_commit, patch_lines)
+        return self._changes_journal(self._stack if session else self._stack[-1:], patch_lines)
 
-    def _changes_git(self, commit: str) -> Changes:
+    def _changes_git(self, commit: str, patch_lines: int) -> Changes:
         with tempfile.TemporaryDirectory() as tmp:
             current, _ = self._snapshot_tree(tmp)
         # Plumbing, and no external diff or textconv: the repo's config never runs a program of its own.
-        args = ["-r", "--no-renames", "--no-ext-diff", "--no-textconv", f"{commit}^{{tree}}", current,
-                "--", *_NOT_CACHES]
-        stat = self._git("diff-tree", "--numstat", "-z", *args).decode("utf-8", errors="replace")
+        args = ["-r", "--no-renames", "--no-ext-diff", "--no-textconv", f"{commit}^{{tree}}", current]
+        stat = self._git("diff-tree", "--numstat", "-z", *args, "--", *_NOT_CACHES)
         files: list[tuple[str, int | None, int | None]] = []
-        for entry in filter(None, stat.split("\0")):
+        for entry in filter(None, stat.decode("utf-8", errors="surrogateescape").split("\0")):
             added, removed, path = entry.split("\t", 2)
             files.append((path, None, None) if added == "-" else (path, int(added), int(removed)))
-        patch = self._git("diff-tree", "-p", *args).decode("utf-8", errors="replace") if files else ""
-        return Changes(files, patch)
+        # Only the files that will be shown: a turn that made a virtualenv has thousands.
+        shown = _fit(files, patch_lines)
+        patch = self._git("diff-tree", "-p", *args, "--", *(f":(literal){p}" for p in shown)) if shown else b""
+        files = [(p.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace"), a, r)
+                 for p, a, r in files]
+        return Changes(files, patch.decode("utf-8", errors="replace"), len(shown))
 
-    def _changes_journal(self, checkpoints: list[_Checkpoint]) -> Changes:
+    def _changes_journal(self, checkpoints: list[_Checkpoint], patch_lines: int) -> Changes:
         before: dict[str, bytes | None] = {}
         for cp in checkpoints:                # the oldest saved copy of each file is its state back then
             for rel, data in cp.journal.items():
                 before.setdefault(rel, data)
         files: list[tuple[str, int | None, int | None]] = []
         patch: list[str] = []
+        shown, budget = 0, patch_lines
         for rel in sorted(before):
             p = self.root / rel
             old, new = before[rel], (p.read_bytes() if p.is_file() else None)
@@ -197,14 +214,16 @@ class Checkpointer:
                 if b"\0" in (old or b"") + (new or b""):
                     raise UnicodeDecodeError("utf-8", b"", 0, 1, "binary")
             except UnicodeDecodeError:
+                lines = [f"Binary files {a} and {b} differ"]
                 files.append((rel, None, None))
-                patch.append(f"Binary files {a} and {b} differ")
-                continue
-            lines = list(difflib.unified_diff(old_lines, new_lines, a, b, lineterm=""))
-            body = lines[2:]
-            files.append((rel, sum(x.startswith("+") for x in body), sum(x.startswith("-") for x in body)))
-            patch.extend(lines)
-        return Changes(files, "\n".join(patch) + ("\n" if patch else ""))
+            else:
+                lines = list(difflib.unified_diff(old_lines, new_lines, a, b, lineterm=""))
+                body = lines[2:]
+                files.append((rel, sum(x.startswith("+") for x in body), sum(x.startswith("-") for x in body)))
+            if shown == len(files) - 1 and (not shown or len(lines) <= budget):   # still in order and fits
+                patch.extend(lines)
+                shown, budget = shown + 1, budget - len(lines)
+        return Changes(files, "\n".join(patch) + ("\n" if patch else ""), shown)
 
     def undo(self) -> list[str]:
         """Restore the most recent checkpoint. Returns the paths that were changed."""
