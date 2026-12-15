@@ -298,6 +298,7 @@ const WEB_COMMANDS = [
   ["/clear", "", "start a new conversation (keeps undo history)"],
   ["/compact", "[focus]", "summarise the conversation so far to free space"],
   ["/context", "", "show what fills the context window"],
+  ["/btw", "question", "ask about the conversation so far; the answer isn't kept in it"],
   ["/mode", "[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"],
   ["/model", "[name]", "show or switch the model; /model auto lets the router choose"],
   ["/think", "", "turn thinking on or off (slower, often better for tricky tasks)"],
@@ -358,6 +359,7 @@ async function runCommand(name, arg) {
     case "/undo": return doUndo();
     case "/clear": return doClear();
     case "/compact": return doCompact(arg);
+    case "/btw": return doBtw(arg);
     case "/context": {
       showRail("ctx-card");
       await refreshContext();
@@ -623,6 +625,40 @@ async function doCompact(focus) {
   setAgentBusy(false);
   $("agent-run").disabled = false;
   refreshContext();
+}
+
+async function doBtw(question) {
+  if (!question) {
+    logLine("notice", "Usage: /btw your question. It's answered from the conversation so far, without tools, and the answer isn't kept in it.");
+    return;
+  }
+  AG.abort = new AbortController();             // Stop and Esc work as for a task
+  setAgentBusy(true);
+  const working = logLine("working", "Thinking…");
+  let failed = false, stopped = false;
+  try {
+    const res = await fetch(`/api/agent/sessions/${AG.cur.id}/btw`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }), signal: AG.abort.signal,
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    await readNdjson(res, (ev) => {
+      working.remove();
+      if (ev.type === "done") { stopped = true; return; }        // only sent when it was stopped
+      failed ||= ev.type === "error";
+      renderEvent(ev);
+    });
+  } catch (err) {
+    if (err.name === "AbortError") stopped = true;
+    else { failed = true; logLine("err", err.message); }
+  }
+  working.remove();
+  AG.block = null;
+  if (stopped) logLine("notice", "Stopped.");
+  else if (!failed) logLine("notice", "A side answer: it isn't kept in the conversation.");
+  AG.abort = null;
+  setAgentBusy(false);
+  $("agent-input").focus();
 }
 
 async function doUndo() {

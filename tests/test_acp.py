@@ -149,7 +149,7 @@ async def test_initialize_and_new_session(client, proj):
     assert opts["think"]["type"] == "select"          # the client didn't say it supports booleans
     await settle()
     commands = client.of("available_commands_update")[0]["availableCommands"]
-    assert {c["name"] for c in commands} == {"undo", "clear", "compact", "context", "jobs", "status"}
+    assert {c["name"] for c in commands} == {"undo", "clear", "compact", "context", "jobs", "status", "btw"}
 
 
 async def test_new_session_refuses_bad_folders(client, proj):
@@ -307,6 +307,14 @@ async def test_slash_commands_and_unknown_slashes(client, mock, proj):
     assert "**Version:** smolcoder" in client.said() and "**Mode:**" in client.said() and not mock.REQUESTS
     await client.prompt(sid, f"{proj}/app.py looks wrong")           # a path, not a command
     assert mock.REQUESTS
+
+
+async def test_btw_is_a_side_answer(client, mock, proj):
+    sid = await client.new_session(proj)
+    mock.SCRIPT[:] = [[{"content": "Nothing has happened yet."}]]
+    assert (await client.prompt(sid, "/btw what have you done?"))["stopReason"] == "end_turn"
+    assert "Nothing has happened yet." in client.said() and "isn't kept in the conversation" in client.said()
+    assert client.server.sessions[sid].agent.messages == []
 
 
 # ---------------------------------------------------------------- prompt blocks

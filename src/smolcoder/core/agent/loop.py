@@ -254,6 +254,61 @@ class Agent:
             opts["seed"] = self.config.seed
         return opts
 
+    def _system_prompt(self, info: dict) -> str:
+        return render_system_prompt(root=self.workspace.root, model=self.model, mode=self.mode,
+                                    test_command=self.config.test_command, details_family=info["family"])
+
+    async def side_question(self, question: str, notes: list[str] | None = None) -> AsyncIterator[Event]:
+        """/btw: answer a question about the conversation without adding to it. Yields Thinking, Content,
+        Notice and Error events; history, queued notes and stats are left as they were.
+
+        The request is the conversation as it stands plus one user message, with the same model, tools,
+        options and thinking as the next task's request. Ollama then reuses the processed prompt for this
+        one, and the next real request (the same history plus the task) still finds its own prefix cached.
+        Tool calls in the answer are never run."""
+        try:
+            info = await self.model_info()
+            await self.models.ensure_only(self.model, self.config.num_ctx)
+        except OllamaError as e:
+            yield Error(e.message)
+            return
+        except httpx.HTTPError as e:
+            yield Error(f"Can't reach Ollama at {self.backend.host}: {e}")
+            return
+        history = self.messages if self.messages else [{"role": "system", "content": self._system_prompt(info)}]
+        ask = "\n\n".join([*self._notes, *(notes or []), load_prompt("btw.md").strip(), question])
+        used, budget = self.context_fill()
+        if used + round(estimate_tokens(ask) * self.token_ratio) > budget:
+            yield Error("The conversation is too full for a side question. /compact frees space.")
+            return
+        tools = self._tool_schemas() if "tools" in info["capabilities"] else None
+        think = self.config.think and "thinking" in info["capabilities"]
+        content: list[str] = []
+        calls: list[dict] = []
+        said = RepeatedLines()
+        stream = self.backend.chat_stream(self.model, [*history, {"role": "user", "content": ask}],
+                                          self._options(), think, tools)
+        async with contextlib.aclosing(stream):
+            async for chunk in stream:
+                if "error" in chunk:
+                    yield Error(str(chunk["error"]))
+                    return
+                msg = chunk.get("message") or {}
+                if msg.get("thinking"):
+                    yield Thinking(msg["thinking"])
+                if msg.get("content"):
+                    content.append(msg["content"])
+                    yield Content(msg["content"])
+                    if said.feed(msg["content"]):
+                        break
+                calls.extend(msg.get("tool_calls") or [])
+        if calls:                       # only real calls: an answer may quote one from history as text
+            names = sorted({str((c.get("function") or {}).get("name")) for c in calls})
+            yield Notice(f"It wanted to use {', '.join(names)} to answer; a side question can't. "
+                         "Ask it as a task to let it look.")
+        elif not "".join(content).strip():
+            yield Notice("The model gave no answer.")
+
     async def run(self, task: str) -> AsyncIterator[Event]:
         steps = 0
         start = dict(self.stats)        # Done carries this task's own numbers; self.stats keeps the totals
@@ -287,8 +342,7 @@ class Agent:
                 yield Done("error")
                 return
 
-            system = render_system_prompt(root=self.workspace.root, model=self.model, mode=self.mode,
-                                          test_command=self.config.test_command, details_family=info["family"])
+            system = self._system_prompt(info)
             if self.messages and self.messages[0].get("role") == "system":
                 self.messages[0] = {"role": "system", "content": system}
             else:

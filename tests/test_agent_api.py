@@ -106,6 +106,19 @@ def test_stop_while_waiting_for_approval(server, mock, proj):
     assert server.get(f"/api/agent/sessions/{s['id']}").json()["busy"] is False
 
 
+def test_btw_streams_a_side_answer(server, mock, proj):
+    s = new_session(server, proj)
+    url = f"/api/agent/sessions/{s['id']}/btw"
+    assert server.post(url, json={"question": " "}).status_code == 400
+    mock.SCRIPT[:] = [[{"content": "Nothing "}, {"content": "yet."}]]
+    with server.stream("POST", url, json={"question": "what have you done?"}) as r:
+        events = [json.loads(line) for line in r.iter_lines()]
+    assert events == [{"type": "content", "text": "Nothing "}, {"type": "content", "text": "yet."}]
+    assert mock.REQUESTS[-1]["messages"][-1]["content"].endswith("what have you done?")
+    info = server.get(f"/api/agent/sessions/{s['id']}").json()
+    assert not info["busy"] and info["last_task"] == ""
+
+
 def test_one_run_at_a_time_and_settings(server, mock, proj):
     s = new_session(server, proj, mode="read-only")
     assert s["mode"] == "read-only"

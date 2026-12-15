@@ -276,6 +276,11 @@ class Renderer:
             self._live = None
             self._working = None
 
+    def finish(self) -> None:
+        """End streamed text and hide the spinner, for output that isn't a task (a /btw answer)."""
+        self._end_stream()
+        self.idle()
+
     def _end_stream(self) -> None:
         if self._stream == "content" and self.markdown:
             self._print_markdown(*self._md.flush())
