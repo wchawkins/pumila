@@ -116,6 +116,31 @@ Before cycle 3: does a different model, format or setting beat qwen3.5:9b on thi
 
 **Candidates for cycle 3** (not yet chosen): E3 (re-reads and manual trial runs on tier 3), E11 (empty replies), E10, H6/H7 (prompt processing, from session logs), H2. E1, E8 and E9 stay M.
 
+## Cycle 3 (2026-12-15)
+
+Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on E1 (the report's format) and on servers started with `background: true` plus a trailing `&` (E10: 4 of 6 runs, 15 starts, 9 failed `curl`s). Of 109 re-reads in 24 tier-3 runs, 65 followed a trim and 39 an edit with the earlier read still in history. **Approved: E3, E11 and E10.**
+
+| Fix | Issue | Branch | Outcome |
+|---|---|---|---|
+| 1 | E10 | `fix-background-ampersand` | **Kept.** With `background: true`, a final lone `&` is left out and the result says so. Unit-tested (the job dies without the fix). The tier-3 check (`c3-e10-t3`, 7/12) never hit it, so it's evidence of no harm only. |
+| 2 | E11 | `fix-empty-reply` | **Kept.** A reply with no tool call and no text is asked once to carry on; a second ends the task. Not an invalid step. Unit-tested; the ladder runs with thinking off, so it can't show there. |
+| 3 | E3 | `fix-step-budget` | **Kept** (attempt 1). `agent.md` swaps words, still 443: read "several at once"; verify with the tests, "not repeated manual runs"; "Keep messages brief; don't repeat file contents." |
+
+**E3 attempt 1, same seeds as the re-baseline** (`c3-e3a1-t3`, `c3-e3a1-t12`):
+
+| | Re-baseline | Attempt 1 |
+|---|---|---|
+| Tier 1 | 19/21 | 20/21 |
+| Tier 2 | 26/30 | 27/30 |
+| Tier 3 | 8/12 | 8/12 |
+| Tier 3: runs at the step or time limit | 6 | 5 |
+| Tier 3: median steps / time | 32.5 / 276 s | 17.5 / 181 s |
+| Tiers 1–2: median time | 37.3 s | 35.2 s |
+
+- The saving is on tasks that already passed: `ledger-extract-csv` ~18 → ~14 steps, `ledger-missing-money` ~18 → ~16, one `ledger-delete-endpoint` run in 16 (before 36–40).
+- The mechanism aimed at didn't show: tool calls per reply 1.07 → 1.10, re-reads 51 → 54, manual runs 75 → 64. Which line helped is unknown.
+- `ledger-budgets` stays 0/3 at 40 steps: E1.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
