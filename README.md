@@ -67,6 +67,7 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/think` | toggle thinking |
 | `/undo` | restore files to before the agent's last turn |
 | `/jobs [stop [n]]` | list what the agent started in the background (dev servers, watchers), or stop it |
+| `/diff [session]` | what the agent's last turn of changes changed (files with lines added and removed, then the diff); `session`: everything since its first change |
 | `/stats` | numbers for the last task: time, steps, tokens and speed |
 | `!command` | run a command yourself in the project folder, without asking; the model doesn't see it. `!!command` also shows its output to the model with your next message |
 | `/status` | the version, model, approval mode, thinking, context size and config files, with where each setting came from |

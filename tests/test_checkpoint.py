@@ -233,3 +233,58 @@ def test_undo_stays_in_the_workspace_when_the_repo_points_elsewhere(repo, tmp_pa
     assert (repo / "a.txt").read_text() == "original a\n" and not (repo / "new.txt").exists()
     assert sorted(victim.iterdir()) == [victim / "v.txt"] and (victim / "v.txt").read_text() == "victim\n"
     assert repo / "a.txt" in _git_files(repo) and not any(p.name == "v.txt" for p in _git_files(repo))
+
+
+# ---------------------------------------------------------------- /diff
+
+def test_git_changes_for_the_last_turn_and_the_session(repo):
+    cp = Checkpointer(repo)
+    assert cp.changes() is None
+    cp.begin()
+    (repo / "a.txt").write_text("turn one\n")
+    cp.end_turn()
+    cp.begin()
+    (repo / "keep.txt").unlink()
+    (repo / "new.py").write_text("x = 1\ny = 2\n")
+    (repo / "data.bin").write_bytes(b"\0\1\2")
+    (repo / "pkg" / "__pycache__").mkdir(parents=True)
+    (repo / "pkg" / "__pycache__" / "m.cpython-313.pyc").write_bytes(b"\0cache")
+    (repo / "ignored.log").write_text("ignored\n")
+    git_status = git(repo, "status", "--porcelain")
+
+    turn = cp.changes()
+    assert turn.files == [("data.bin", None, None), ("keep.txt", 0, 1), ("new.py", 2, 0)]
+    assert "+y = 2" in turn.patch and "-keep" in turn.patch and "turn one" not in turn.patch
+    session = cp.changes(session=True)
+    assert [f for f, _, _ in session.files] == ["a.txt", "data.bin", "keep.txt", "new.py"]
+    assert "-original a" in session.patch and "+turn one" in session.patch
+    assert git(repo, "status", "--porcelain") == git_status          # the user's index is untouched
+
+    cp.undo()                                                         # the last turn is gone: one turn left
+    assert [f for f, _, _ in cp.changes().files] == ["a.txt"]
+
+
+def test_journal_changes_cover_only_the_files_the_agent_wrote(tmp_path):
+    (tmp_path / "a.txt").write_text("one\ntwo\n")
+    (tmp_path / "other.txt").write_text("before\n")
+    cp = Checkpointer(tmp_path)
+    assert not cp.is_git
+    cp.begin()
+    cp.record("a.txt")
+    (tmp_path / "a.txt").write_text("one\nTWO\n")
+    cp.end_turn()
+    cp.begin()
+    cp.record("a.txt")
+    cp.record("new.txt")
+    cp.record("img.png")
+    (tmp_path / "a.txt").write_text("one\nTWO\nthree\n")
+    (tmp_path / "new.txt").write_text("hi\n")
+    (tmp_path / "img.png").write_bytes(b"\x89PNG\0")
+    (tmp_path / "other.txt").write_text("a command changed this\n")
+
+    turn = cp.changes()
+    assert turn.files == [("a.txt", 1, 0), ("img.png", None, None), ("new.txt", 1, 0)]
+    assert "--- /dev/null\n+++ b/new.txt" in turn.patch and "Binary files /dev/null and b/img.png differ" in turn.patch
+    session = cp.changes(session=True)
+    assert session.files[0] == ("a.txt", 2, 1)                       # against the first saved copy
+    assert "-two\n+TWO\n+three" in session.patch and "other.txt" not in session.patch

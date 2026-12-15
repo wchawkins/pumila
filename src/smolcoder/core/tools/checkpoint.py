@@ -13,6 +13,7 @@ changes made by shell commands.
 """
 from __future__ import annotations
 
+import difflib
 import os
 import shutil
 import subprocess
@@ -37,6 +38,19 @@ CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 def is_cache(rel: str) -> bool:
     path = Path(rel)
     return path.suffix in (".pyc", ".pyo") or any(part in CACHE_DIRS for part in path.parts)
+
+
+# The same caches as git pathspecs, for diffs.
+_NOT_CACHES = [*(f":(exclude,glob)**/{d}/**" for d in sorted(CACHE_DIRS)),
+               ":(exclude,glob)**/*.pyc", ":(exclude,glob)**/*.pyo"]
+
+
+@dataclass
+class Changes:
+    """What changed since a checkpoint: (path, lines added, lines removed) per file, None for a binary
+    file, and the unified diff."""
+    files: list[tuple[str, int | None, int | None]]
+    patch: str
 
 
 class CheckpointError(Exception):
@@ -137,6 +151,60 @@ class Checkpointer:
             return []
         top = self._stack[-1]
         return list(paths) if top.git_commit else [p for p in paths if p in top.journal]
+
+    def changes(self, session: bool = False) -> Changes | None:
+        """What changed since the newest checkpoint was taken (before the agent's latest turn of changes),
+        or since the first one with `session`. None when there's no checkpoint. In git this is every file
+        git doesn't ignore, whoever changed it; otherwise only the files the agent wrote. Caches are left out.
+        Blocking: run it in a thread."""
+        if not self._stack:
+            return None
+        base = self._stack[0] if session else self._stack[-1]
+        if base.git_commit:
+            return self._changes_git(base.git_commit)
+        return self._changes_journal(self._stack if session else self._stack[-1:])
+
+    def _changes_git(self, commit: str) -> Changes:
+        with tempfile.TemporaryDirectory() as tmp:
+            current, _ = self._snapshot_tree(tmp)
+        # Plumbing, and no external diff or textconv: the repo's config never runs a program of its own.
+        args = ["-r", "--no-renames", "--no-ext-diff", "--no-textconv", f"{commit}^{{tree}}", current,
+                "--", *_NOT_CACHES]
+        stat = self._git("diff-tree", "--numstat", "-z", *args).decode("utf-8", errors="replace")
+        files: list[tuple[str, int | None, int | None]] = []
+        for entry in filter(None, stat.split("\0")):
+            added, removed, path = entry.split("\t", 2)
+            files.append((path, None, None) if added == "-" else (path, int(added), int(removed)))
+        patch = self._git("diff-tree", "-p", *args).decode("utf-8", errors="replace") if files else ""
+        return Changes(files, patch)
+
+    def _changes_journal(self, checkpoints: list[_Checkpoint]) -> Changes:
+        before: dict[str, bytes | None] = {}
+        for cp in checkpoints:                # the oldest saved copy of each file is its state back then
+            for rel, data in cp.journal.items():
+                before.setdefault(rel, data)
+        files: list[tuple[str, int | None, int | None]] = []
+        patch: list[str] = []
+        for rel in sorted(before):
+            p = self.root / rel
+            old, new = before[rel], (p.read_bytes() if p.is_file() else None)
+            if old == new or is_cache(rel):
+                continue
+            a, b = (f"a/{rel}" if old is not None else "/dev/null"), (f"b/{rel}" if new is not None else "/dev/null")
+            try:
+                old_lines = (old or b"").decode("utf-8").splitlines()
+                new_lines = (new or b"").decode("utf-8").splitlines()
+                if b"\0" in (old or b"") + (new or b""):
+                    raise UnicodeDecodeError("utf-8", b"", 0, 1, "binary")
+            except UnicodeDecodeError:
+                files.append((rel, None, None))
+                patch.append(f"Binary files {a} and {b} differ")
+                continue
+            lines = list(difflib.unified_diff(old_lines, new_lines, a, b, lineterm=""))
+            body = lines[2:]
+            files.append((rel, sum(x.startswith("+") for x in body), sum(x.startswith("-") for x in body)))
+            patch.extend(lines)
+        return Changes(files, "\n".join(patch) + ("\n" if patch else ""))
 
     def undo(self) -> list[str]:
         """Restore the most recent checkpoint. Returns the paths that were changed."""
