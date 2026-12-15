@@ -121,6 +121,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - The same tool call with the same result `REPEAT_NUDGE` (3) times in a row: the tool result says so. At `REPEAT_STOP` (5) the run ends with an error. A different call or result in between resets the count.
   - Edits that would change nothing (`edit.NO_CHANGE`) are counted per file, since other calls in between hide them from the same-call guard. From the second one, the result tells the model to stop editing that file until it has found the real problem.
   - Both were checked against all recorded transcripts for false positives; re-check if you change the thresholds. The thinking side of `RepeatedLines` hasn't been checked on real reasoning traces (every run had thinking off).
+  - A reply with no tool call and no text is asked once to carry on (E11, seen with thinking on); a second one ends the task as done. It doesn't count as an invalid step.
   - A reply cut off for looping never gets Ollama's `done` chunk, so its tokens are missing from `eval_*` and `prompt_eval_*`. Runs with loops look cheaper than they were.
 - `run_command`'s preview refuses a leading `cd` to an absolute path that is missing or outside the root (qwen prefixes most commands with `cd <root>` and sometimes gets the path wrong). Like a failed edit match, it goes back to the model without asking the user.
 - `parse_text_tool_calls()` recovers calls a model wrote as text (`<tool_call>` tags or fenced JSON). Only known tools are accepted.

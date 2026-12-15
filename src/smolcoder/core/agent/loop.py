@@ -354,6 +354,7 @@ class Agent:
 
             think = self.config.think and "thinking" in info["capabilities"]
             invalid_streak = 0
+            nudged_empty = False
 
             while True:
                 if steps >= self.config.max_steps:
@@ -447,6 +448,15 @@ class Agent:
                                                for c in calls]
                 self.messages.append(assistant)
 
+                if not calls and not text.strip() and not nudged_empty:
+                    # Seen with thinking on (E11): the plan was all in the thinking, then the reply was
+                    # empty, which ended the task as done after 2 steps. Ask once; a second empty reply ends it.
+                    nudged_empty = True
+                    yield Notice("The model's reply was empty; asked it to carry on.")
+                    self.messages.append({"role": "user", "content": (
+                        "Your reply had no tool call and no answer. Carry on with the task: call a tool, "
+                        "or give your final answer.")})
+                    continue
                 if not calls:
                     yield Done("complete", steps, self._task_stats(start))
                     return
