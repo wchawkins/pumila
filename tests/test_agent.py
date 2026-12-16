@@ -67,7 +67,7 @@ async def test_read_edit_then_answer(mock_ollama_host, mock, proj):
 
     # What the model saw: system prompt, task, its own calls and the tool results.
     sent = mock.REQUESTS[-1]
-    assert sent["messages"][0]["role"] == "system" and "smolcoder" in sent["messages"][0]["content"]
+    assert sent["messages"][0]["role"] == "system" and "pumila" in sent["messages"][0]["content"]
     assert sent["messages"][1] == {"role": "user", "content": "make greet say hello"}
     assert [m["role"] for m in sent["messages"][2:]] == ["assistant", "tool", "assistant", "tool"]
     assert {t["function"]["name"] for t in sent["tools"]} >= {"read_file", "edit_file", "run_command"}

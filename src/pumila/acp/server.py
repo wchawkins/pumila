@@ -379,7 +379,7 @@ class AcpSession:
 
 
 def context_text(rep: Any) -> str:
-    rows = [("smolcoder instructions", rep.instructions), (rep.project_file or "Project file", rep.project),
+    rows = [("pumila instructions", rep.instructions), (rep.project_file or "Project file", rep.project),
             ("Tool definitions", rep.tools), ("Your messages", rep.user), ("Replies", rep.replies),
             ("Tool calls", rep.tool_calls), ("Tool results", rep.tool_results), ("Summary", rep.summary)]
     free = max(0, rep.num_ctx - rep.reserve - rep.used)
@@ -442,7 +442,7 @@ class AcpServer:
                 "mcpCapabilities": {"http": False, "sse": False},
                 "sessionCapabilities": {"close": {}},
             },
-            "agentInfo": {"name": "smolcoder", "title": "smolcoder", "version": __version__},
+            "agentInfo": {"name": "pumila", "title": "pumila", "version": __version__},
             "authMethods": [],
         }
 
@@ -487,7 +487,7 @@ class AcpServer:
         try:
             await self.models.activate(model, num_ctx)
         except (httpx.HTTPError, OllamaError) as e:
-            print(f"smolcoder acp: couldn't preload {model}: {e}", file=sys.stderr)
+            print(f"pumila acp: couldn't preload {model}: {e}", file=sys.stderr)
         finally:
             self._preload = None
 

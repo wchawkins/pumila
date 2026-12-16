@@ -38,7 +38,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # The eval fixture repos contain deliberate bugs; they aren't smolcoder's code.
+          # The eval fixture repos contain deliberate bugs; they aren't pumila's code.
           config: |
             paths-ignore:
               - evals/tasks

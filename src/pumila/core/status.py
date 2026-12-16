@@ -10,7 +10,7 @@ from .config import user_config_path
 from .llm import OllamaError
 from .prompts import project_instructions
 
-UPDATE_COMMAND = "uv tool upgrade smolcoder (or pipx upgrade smolcoder)"
+UPDATE_COMMAND = "uv tool upgrade pumila-ai (or pipx upgrade pumila-ai)"
 _SOURCE_NAMES = {"user config": "your config", "project config": "project config", "command line": "command line"}
 
 
@@ -25,7 +25,7 @@ async def status_rows(agent: Any) -> list[tuple[str, str]]:
     """(label, text) rows. Reads the live state: /mode, /model and /think change it after startup."""
     cfg, backend = agent.config, agent.backend
     root = agent.workspace.root
-    rows = [("Version", f"smolcoder {__version__}; update with {UPDATE_COMMAND}"),
+    rows = [("Version", f"pumila {__version__}; update with {UPDATE_COMMAND}"),
             ("Folder", f"{root} ({'a git repo' if agent.checkpoints.is_git else 'not a git repo'})")]
 
     try:

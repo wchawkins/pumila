@@ -7,7 +7,7 @@ CI's package job runs this on Ubuntu, Windows and macOS. It also runs locally:
 
 It checks what the wheel and the source archive contain, starts the fake Ollama, then installs the
 wheel with the real install.sh (or install.ps1 on Windows) into temporary uv tool folders, and runs the
-installed `smolcoder`. Nothing of yours is touched. It needs uv on PATH (so the installer never offers
+installed `pumila`. Nothing of yours is touched. It needs uv on PATH (so the installer never offers
 Astral's installer) and fastapi and uvicorn in this Python (for the fake Ollama).
 
 Not a pytest test: it builds nothing itself and takes about a minute.
@@ -29,9 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 
-WHEEL_NEEDS = ("smolcoder/core/prompts/agent.md", "smolcoder/server/static/app.js",
-               "smolcoder/server/static/index.html", "smolcoder/server/static/favicon.svg", "smolcoder/cli/setup.py",
-               "smolcoder/CHANGELOG.md")
+WHEEL_NEEDS = ("pumila/core/prompts/agent.md", "pumila/server/static/app.js",
+               "pumila/server/static/index.html", "pumila/server/static/favicon.svg", "pumila/cli/setup.py",
+               "pumila/CHANGELOG.md")
 SDIST_NEEDS = ("pyproject.toml", "README.md", "LICENSE", "install.sh", "install.ps1", "evals/lib.sh",
                "src/pumila/__init__.py", "tests/fixtures/mock_ollama.py")
 SDIST_NEVER = ("evals/results", "data/", ".venv", ".github", ".claude", "CLAUDE.md")
@@ -45,8 +45,8 @@ def one(paths) -> Path:
 
 
 def check_contents(dist: Path) -> Path:
-    wheel = one(dist.glob("smolcoder-*.whl"))
-    sdist = one(dist.glob("smolcoder-*.tar.gz"))
+    wheel = one(dist.glob("pumila-*.whl"))
+    sdist = one(dist.glob("pumila-*.tar.gz"))
     names = set(zipfile.ZipFile(wheel).namelist())
     missing = [n for n in WHEEL_NEEDS if n not in names]
     assert not missing, f"the wheel is missing {missing}"
@@ -90,20 +90,20 @@ def run(cmd: list[str], env: dict, cwd: Path) -> subprocess.CompletedProcess:
 
 
 def latest_on_pypi() -> str:
-    with urllib.request.urlopen("https://pypi.org/pypi/smolcoder/json", timeout=30) as r:  # noqa: S310
+    with urllib.request.urlopen("https://pypi.org/pypi/pumila-ai/json", timeout=30) as r:  # noqa: S310
         return json.load(r)["info"]["version"]
 
 
 def main() -> None:
-    # The output includes smolcoder's ✓ marks; a Windows console may default to a legacy code page.
+    # The output includes pumila's ✓ marks; a Windows console may default to a legacy code page.
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     args = sys.argv[1:]
     if args[:1] == ["--pypi"]:
         # What a user gets: the installer's default (latest) or a given version, from PyPI.
         version = args[1] if len(args) > 1 else latest_on_pypi()
-        package = None if len(args) == 1 else f"smolcoder=={version}"
-        print(f"installing smolcoder {version} from PyPI")
+        package = None if len(args) == 1 else f"pumila-ai=={version}"
+        print(f"installing pumila {version} from PyPI")
     else:
         wheel = check_contents(Path(args[0] if args else "dist").resolve())
         version = wheel.name.split("-")[1]
@@ -113,13 +113,14 @@ def main() -> None:
     try:
         with tempfile.TemporaryDirectory() as tmp_name:
             tmp = Path(tmp_name)
-            env = {**os.environ, "SMOLCODER_NO_MODIFY_PATH": "1",
+            env = {**os.environ, "PUMILA_NO_MODIFY_PATH": "1",
                    "UV_TOOL_DIR": str(tmp / "tools"), "UV_TOOL_BIN_DIR": str(tmp / "bin"),
                    "OLLAMA_HOST": f"127.0.0.1:{port}",
-                   "SMOLCODER_CONFIG": str(tmp / "config.toml"), "SMOLCODER_DATA_DIR": str(tmp / "data")}
+                   "PUMILA_CONFIG": str(tmp / "config.toml"), "PUMILA_DATA_DIR": str(tmp / "data")}
+            env.pop("PUMILA_PACKAGE", None)
             env.pop("SMOLCODER_PACKAGE", None)
             if package:
-                env["SMOLCODER_PACKAGE"] = package
+                env["PUMILA_PACKAGE"] = package
             if WINDOWS:
                 # The way users run it: the script's text piped into Invoke-Expression (irm ... | iex).
                 installer = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
@@ -129,16 +130,16 @@ def main() -> None:
             r = run(installer, env, tmp)
             out = r.stdout + r.stderr
             assert r.returncode == 0, "the installer failed"
-            assert f"smolcoder {version}" in out, "the installer didn't run the installed smolcoder"
-            assert "Ollama mock is running" in out, "the installer didn't run smolcoder setup --check"
+            assert f"pumila {version}" in out, "the installer didn't run the installed pumila"
+            assert "Ollama mock is running" in out, "the installer didn't run pumila setup --check"
 
-            smolcoder = tmp / "bin" / ("smolcoder.exe" if WINDOWS else "smolcoder")
-            r = run([str(smolcoder), "setup", "--check"], env, tmp)
+            pumila = tmp / "bin" / ("pumila.exe" if WINDOWS else "pumila")
+            r = run([str(pumila), "setup", "--check"], env, tmp)
             assert r.returncode in (0, 1), "setup --check crashed"          # 1: a model this runner lacks
             assert "Ollama mock is running" in r.stdout
 
             # The installed copy, not this checkout.
-            python = tmp / "tools" / "smolcoder" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+            python = tmp / "tools" / "pumila-ai" / ("Scripts/python.exe" if WINDOWS else "bin/python")
             r = run([str(python), "-c", "import pumila; print(pumila.__file__)"], env, tmp)
             assert Path(r.stdout.strip()).resolve().is_relative_to(tmp.resolve()), "imported the wrong copy"
     finally:

@@ -6,7 +6,7 @@ which every website you visit can also send requests to. Three checks:
 1. Host header must be a loopback name. This blocks DNS
    rebinding (evil.example resolving to 127.0.0.1).
 2. Every request needs the server token: either the HttpOnly, SameSite=Strict
-   cookie the browser gets from the link `smolcoder serve` prints, or an
+   cookie the browser gets from the link `pumila serve` prints, or an
    `Authorization: Bearer <token>` header (for IDE and script clients).
 3. State-changing requests with an Origin header must come from our own origin.
    Together with SameSite=Strict, this blocks cross-site request forgery.
@@ -24,7 +24,7 @@ from pathlib import Path
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-COOKIE = "smolcoder_token"
+COOKIE = "pumila_token"
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # On every response. No framing (another page on 127.0.0.1, any port, is the same site to the browser and
@@ -39,10 +39,10 @@ SECURITY_HEADERS = [
     (b"referrer-policy", b"no-referrer"),
 ]
 
-LOCKED_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>smolcoder</title>
+LOCKED_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>pumila</title>
 <style>body{font:16px -apple-system,system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;color:#333}
 code{background:#f3f3f3;padding:2px 6px;border-radius:4px}</style></head><body>
-<h1>smolcoder</h1><p>This page needs the access link printed by <code>smolcoder serve</code>
+<h1>pumila</h1><p>This page needs the access link printed by <code>pumila serve</code>
 (it ends in <code>?token=…</code>). Open that link once and this browser will be remembered.</p></body></html>"""
 
 

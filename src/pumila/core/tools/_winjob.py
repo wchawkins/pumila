@@ -1,7 +1,7 @@
 """Windows Job Objects through ctypes: a handle that holds a process and everything it starts.
 
 A job created with KILL_ON_JOB_CLOSE ends all its processes when its last handle closes, so commands
-can't outlive smolcoder even when its console window is closed and atexit never runs.
+can't outlive pumila even when its console window is closed and atexit never runs.
 Windows only; imported by procs.py there.
 """
 from __future__ import annotations

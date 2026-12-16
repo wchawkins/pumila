@@ -1,4 +1,4 @@
-"""The models smolcoder suggests, in one place: `smolcoder setup` and the web UI both read this.
+"""The models pumila suggests, in one place: `pumila setup` and the web UI both read this.
 
 Sizes are the download sizes on ollama.com/library (checked December 2026; recheck at each release).
 "tested" means measured on the eval ladder (evals/ISSUES.md); the others are reasonable picks that

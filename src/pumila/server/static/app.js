@@ -1,10 +1,10 @@
-// smolcoder web UI: Chat (no files). agent.js is the Agent page. No build step, no dependencies.
+// pumila web UI: Chat (no files). agent.js is the Agent page. No build step, no dependencies.
 
 // Preferred model when a chat has none and nothing was picked before (if installed).
 const DEFAULT_MODEL = "qwen3.5:9b";
 const AGENT_NUM_CTX = 16384;     // core/config.py's default: what a model loaded for the agent should use
 
-// Suggested models come from the server (core/models/catalog.py), the same list `smolcoder setup` uses.
+// Suggested models come from the server (core/models/catalog.py), the same list `pumila setup` uses.
 let SUGGESTED = [];
 
 const $ = (id) => document.getElementById(id);
@@ -106,7 +106,7 @@ async function checkHealth() {
   if (h.ok) banner.classList.add("hidden");
   else {
     banner.textContent = "Can't reach Ollama. Start the Ollama app, then wait a few seconds. " +
-      "Not installed yet? Run smolcoder setup in a terminal.";
+      "Not installed yet? Run pumila setup in a terminal.";
     banner.classList.remove("hidden");
   }
   if (h.ok !== was) { renderModelSelect(); if (!state.conv?.messages?.length) renderMessages(); }
@@ -160,7 +160,7 @@ function renderInstalled() {
     li.innerHTML = `<span class="name">${esc(m.name)}</span>
       <span class="meta">${fmtBytes(m.size)}${d.parameter_size ? " · " + esc(d.parameter_size) : ""}${d.quantization_level ? " · " + esc(d.quantization_level) : ""}</span>
       <span class="tags">${loaded ? '<span class="tag on" title="Loaded in memory now">in memory</span>' : ""}`
-      + (tested ? '<span class="tag" title="Measured on smolcoder\'s eval ladder">tested</span>' : "")
+      + (tested ? '<span class="tag" title="Measured on pumila\'s eval ladder">tested</span>' : "")
       + (m.capabilities && !caps.includes("tools") ? '<span class="tag warn" title="It can\'t call tools, so it can\'t run the agent">Chat only</span>' : "")
       + ["thinking", "vision"].filter((c) => caps.includes(c)).map((c) => `<span class="tag plain">${c}</span>`).join("") + "</span>";
     const acts = document.createElement("span");
@@ -393,7 +393,7 @@ async function refreshInMemory() {
   if (changed) renderInstalled();
 }
 
-// "In memory": what's loaded, its size and context, and Unload. smolcoder keeps one model in memory.
+// "In memory": what's loaded, its size and context, and Unload. pumila keeps one model in memory.
 function renderMemBox() {
   const box = $("mem-box");
   if (state.loading) {

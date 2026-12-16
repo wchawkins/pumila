@@ -81,7 +81,7 @@ class ContextReport:
     reserve: int                 # kept free for the model's reply
     tools: int                   # tool definitions, sent with every request
     budget: int = 0              # past this, old tool output is trimmed, then the middle is summarised
-    instructions: int = 0        # smolcoder's system prompt (without the project file)
+    instructions: int = 0        # pumila's system prompt (without the project file)
     project: int = 0             # AGENTS.md or SMOLCODER.md
     project_file: str = ""
     user: int = 0

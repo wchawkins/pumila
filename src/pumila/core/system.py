@@ -1,4 +1,4 @@
-"""What this machine has, for `smolcoder setup`: memory, disk space, Ollama, git. Read-only."""
+"""What this machine has, for `pumila setup`: memory, disk space, Ollama, git. Read-only."""
 from __future__ import annotations
 
 import ctypes

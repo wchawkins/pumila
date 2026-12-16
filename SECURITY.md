@@ -1,6 +1,6 @@
 # Security policy
 
-smolcoder runs a language model that can edit files and run commands on your machine, serves a local web UI, and talks to editors over stdio. We take reports seriously.
+pumila runs a language model that can edit files and run commands on your machine, serves a local web UI, and talks to editors over stdio. We take reports seriously.
 
 ## Reporting a problem
 
@@ -13,11 +13,11 @@ We'll acknowledge the report, keep you updated while we investigate, and credit 
 
 ## Supported versions
 
-smolcoder is pre-alpha. Security fixes go into the next release; only the latest release (and `main`) is supported.
+pumila is pre-alpha. Security fixes go into the next release; only the latest release (and `main`) is supported.
 
 ## What's in scope
 
-These are the protections smolcoder promises. A way around any of them is a vulnerability:
+These are the protections pumila promises. A way around any of them is a vulnerability:
 
 - **Workspace sandbox.**
   - Model-supplied paths can't reach outside the workspace, including through `..`, absolute paths or symlinks.
@@ -28,7 +28,7 @@ These are the protections smolcoder promises. A way around any of them is a vuln
   - In `read-only` mode, they're impossible.
   - A project's `.smolcoder/config.toml` can't loosen the mode, allow secrets or change the router.
 - **Command environment.** Variables that look like credentials are removed before agent commands run. Stopping a run kills the command's whole process group.
-- **Editor adapter (`smolcoder acp`).** Nothing a tool runs can read the editor's messages or write into the protocol stream.
+- **Editor adapter (`pumila acp`).** Nothing a tool runs can read the editor's messages or write into the protocol stream.
 - **Web UI.**
   - It binds only to localhost.
   - Every request needs the server token.

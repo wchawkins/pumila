@@ -1,4 +1,4 @@
-"""Running git in a folder smolcoder didn't create, without running the folder's own commands.
+"""Running git in a folder pumila didn't create, without running the folder's own commands.
 
 A repository can make git run commands by itself: hooks in `.git/hooks` (git runs
 `post-index-change` when it writes an index and `reference-transaction` when it moves a ref, both of
@@ -7,7 +7,7 @@ which checkpoints do), `core.fsmonitor` when it reads the index, and filter driv
 A folder from a zip file or a shared drive can carry them (a clone can't: `git clone` copies neither
 `.git/config` nor hooks). Its config can also move the work tree elsewhere (`core.worktree`), and so
 can a `.git` file pointing at another repository's: then checkpoints would snapshot, and undo would
-write, another folder. Every call names the workspace as the work tree. smolcoder's own git
+write, another folder. Every call names the workspace as the work tree. pumila's own git
 calls (undo checkpoints, file listings) must never run them: they'd run without approval, even in
 read-only mode.
 """
@@ -31,7 +31,7 @@ def _remove_dir(path: str) -> None:
 def _no_hooks_dir() -> str:
     """An empty folder of our own (mode 0700), so `core.hooksPath` finds no hooks. Not a path the
     folder could fill: a relative hooksPath is read from the work tree."""
-    path = tempfile.mkdtemp(prefix="smolcoder-nohooks-")
+    path = tempfile.mkdtemp(prefix="pumila-nohooks-")
     atexit.register(_remove_dir, path)
     return Path(path).as_posix()
 

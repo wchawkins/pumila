@@ -182,8 +182,8 @@ atexit.register(kill_all_jobs_now)
 def stop_jobs_on_hangup(terminate: bool = False) -> None:
     """Closing the terminal sends SIGHUP, whose default action skips atexit; background jobs run in their
     own sessions, so they'd survive it. Kill them first, then end the way the signal normally would.
-    `terminate`: SIGTERM too, which is how editors end the agents they start (`smolcoder acp`)."""
-    if WINDOWS:                        # each command's Job Object ends with smolcoder instead
+    `terminate`: SIGTERM too, which is how editors end the agents they start (`pumila acp`)."""
+    if WINDOWS:                        # each command's Job Object ends with pumila instead
         return
 
     def handler(signum, frame):
@@ -228,7 +228,7 @@ class Workspace:
             raise SandboxError(f"'{path}' is outside the workspace ({self.root}).")
         rel = resolved.relative_to(self.root)
         if not self.allow_secrets and self.is_secret(rel):
-            raise SandboxError(f"'{rel.as_posix()}' looks like a secrets file; smolcoder won't open it.")
+            raise SandboxError(f"'{rel.as_posix()}' looks like a secrets file; pumila won't open it.")
         # At any depth: a nested repository's .git/hooks would run on the user's next git command there.
         protected = next((p for p in rel.parts if _name_key(p) in PROTECTED_WRITE_DIRS), None)
         if for_write and protected:
@@ -237,7 +237,7 @@ class Workspace:
             # The same file is also somewhere else (package managers' caches link files into .venv and
             # node_modules), possibly outside the workspace: writing it would change that copy too.
             raise SandboxError(f"'{rel.as_posix()}' is hard-linked to another file, maybe outside the workspace; "
-                               "smolcoder won't write it.")
+                               "pumila won't write it.")
         return resolved
 
     def rel(self, path: Path) -> str:

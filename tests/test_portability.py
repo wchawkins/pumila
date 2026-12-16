@@ -1,4 +1,4 @@
-"""Checks that keep smolcoder working beyond macOS and Linux."""
+"""Checks that keep pumila working beyond macOS and Linux."""
 from __future__ import annotations
 
 import ast
@@ -97,7 +97,7 @@ def test_the_prompt_on_windows_names_the_shell(tmp_path, monkeypatch, kind, says
 def test_powershell_gets_the_command_encoded():
     argv = procs.Shell("powershell", "pwsh", "PowerShell").argv('Write-Output "a & b"; python x.py')
     script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16-le")
-    assert 'Write-Output "a & b"; python x.py\n' in script and "exit $smolcoderCode" in script
+    assert 'Write-Output "a & b"; python x.py\n' in script and "exit $pumilaCode" in script
     assert "-NoProfile" in argv and "-NonInteractive" in argv
 
 

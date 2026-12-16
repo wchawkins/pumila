@@ -1,8 +1,8 @@
 """SQLite storage for conversations and messages.
 
 The database lives in the per-user data directory
-(macOS: ~/Library/Application Support/smolcoder, Linux: ~/.local/share/smolcoder).
-Set SMOLCODER_DATA_DIR to use a different folder, for example in tests.
+(macOS: ~/Library/Application Support/pumila, Linux: ~/.local/share/pumila).
+Set PUMILA_DATA_DIR to use a different folder, for example in tests.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .config import Config
 
 
 def data_dir() -> Path:
-    return Path(os.environ.get("SMOLCODER_DATA_DIR") or user_data_dir("smolcoder", appauthor=False))
+    return Path(os.environ.get("PUMILA_DATA_DIR") or user_data_dir("smolcoder", appauthor=False))
 
 
 def db_path() -> Path:

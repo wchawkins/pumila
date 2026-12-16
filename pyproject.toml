@@ -3,14 +3,14 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "smolcoder"
+name = "pumila-ai"
 dynamic = ["version"]
 description = "An on-prem code agent built for small local models and low-memory machines."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-authors = [{ name = "smolcoder contributors" }]
+authors = [{ name = "pumila contributors" }]
 keywords = ["llm", "ollama", "coding-agent", "local-ai", "on-prem"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
@@ -37,11 +37,11 @@ dependencies = [
 dev = ["pytest>=8.2", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]
-smolcoder = "pumila.cli.main:main"
+pumila = "pumila.cli.main:main"
 
 [project.urls]
-Repository = "https://github.com/wchawkins/smolcoder"
-Issues = "https://github.com/wchawkins/smolcoder/issues"
+Repository = "https://github.com/wchawkins/pumila"
+Issues = "https://github.com/wchawkins/pumila/issues"
 
 [tool.hatch.version]
 path = "src/pumila/__init__.py"
@@ -63,7 +63,7 @@ only-include = ["src", "tests", "evals/README.md", "evals/ISSUES.md", "evals/lib
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 asyncio_mode = "auto"
-markers = ["live: needs a running Ollama with qwen3.5:9b (skipped unless SMOLCODER_LIVE=1)"]
+markers = ["live: needs a running Ollama with qwen3.5:9b (skipped unless PUMILA_LIVE=1)"]
 
 [tool.ruff]
 line-length = 120

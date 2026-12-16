@@ -1,6 +1,6 @@
 """Async client for the Ollama REST API.
 
-This is smolcoder's only model backend for now. Keep the public method
+This is pumila's only model backend for now. Keep the public method
 names stable: the engine, the model manager and the web server all
 depend on them, and other backends (llama.cpp server, LM Studio) are
 expected to implement the same methods later.

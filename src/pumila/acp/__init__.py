@@ -1,6 +1,6 @@
-"""Agent Client Protocol adapter: smolcoder inside editors such as Zed and JetBrains IDEs.
+"""Agent Client Protocol adapter: pumila inside editors such as Zed and JetBrains IDEs.
 
-The editor starts `smolcoder acp` and talks JSON-RPC with it over stdin and stdout.
+The editor starts `pumila acp` and talks JSON-RPC with it over stdin and stdout.
 """
 from __future__ import annotations
 

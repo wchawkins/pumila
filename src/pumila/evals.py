@@ -18,7 +18,7 @@ check.sh runs with these environment variables:
     TASK_DIR     the task folder (for hidden/ and the original repo/)
     BASE_DIR     the base project's folder, or empty
     ANSWER_FILE  everything the agent wrote as text (for questions)
-    PYTHON       the Python running smolcoder
+    PYTHON       the Python running pumila
     EVALS_LIB    shell helpers to source (evals/lib.sh), if present
 
 Every run gets a fresh copy of repo/ in a temp folder, full-auto mode and
@@ -59,7 +59,7 @@ from .core.tools.procs import find_git_bash
 
 CHECK_TIMEOUT = 120.0
 # The user's git config may sign commits or run hooks; the fixture repos need neither.
-GIT = ["git", "-c", "user.name=smolcoder-eval", "-c", "user.email=eval@localhost",
+GIT = ["git", "-c", "user.name=pumila-eval", "-c", "user.email=eval@localhost",
        "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}", "-c", "init.defaultBranch=main"]
 GIT_EXCLUDE = "__pycache__/\n*.pyc\n.pytest_cache/\n"
 
@@ -137,7 +137,7 @@ def load_task(d: Path) -> EvalTask:
 def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
     """The tasks in a folder, easiest tier first."""
     if not root.is_dir():
-        raise TaskError(f"No tasks folder at {root}. The eval tasks are in the smolcoder repository "
+        raise TaskError(f"No tasks folder at {root}. The eval tasks are in the pumila repository "
                         "(evals/tasks): run from a clone, or pass --tasks DIR.")
     dirs = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
     if only:
@@ -467,13 +467,13 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     code = Path(__file__).resolve().parent
     tasks_dir = tasks[0].dir.parent if tasks else None
     # Where the code, prompts and tasks came from: long runs use a frozen worktree, and this shows it.
-    header = {"smolcoder": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
+    header = {"pumila": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
               "options": asdict(opts), "tasks": [t.id for t in tasks],
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
               "lib": str(lib) if lib else ""}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
-    work_root = Path(tempfile.mkdtemp(prefix="smolcoder-eval-"))
+    work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))
     results: list[EvalResult] = []
     with _python3_on_windows(work_root):
         await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,

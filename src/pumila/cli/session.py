@@ -68,26 +68,26 @@ While the agent works, Ctrl+C stops it.
   !!command does the same and shows the output to the model with your next message.
   Not for programs that wait for your typing (an editor, a Python prompt); Ctrl+C stops a command.
 [bold]Version[/]
-  smolcoder """ + __version__ + ". To update: " + UPDATE_COMMAND + ". /status shows your settings."
+  pumila """ + __version__ + ". To update: " + UPDATE_COMMAND + ". /status shows your settings."
 
-UPDATE = f"This is smolcoder {__version__}. To update it, run {UPDATE_COMMAND} in your terminal."
+UPDATE = f"This is pumila {__version__}. To update it, run {UPDATE_COMMAND} in your terminal."
 _SHELL_ALONE = re.compile(r"(ls|pwd)(\s+-\S+)*")                       # `ls`, `ls -la`, `pwd`
-_ABOUT_US = re.compile(r"\bsmolcoder\b.*\b(version|update|upgrade|install)|"
-                       r"\b(version|update|upgrade|install)\w*\b.*\bsmolcoder\b", re.IGNORECASE)
+_ABOUT_US = re.compile(r"\b(?:pumila|smolcoder)\b.*\b(version|update|upgrade|install)|"
+                       r"\b(version|update|upgrade|install)\w*\b.*\b(?:pumila|smolcoder)\b", re.IGNORECASE)
 
 
 def input_hint(text: str) -> str | None:
     """What to say instead of starting the agent, when the input is clearly meant for the terminal or
-    for smolcoder itself; None for a task. Seen in real sessions: `init`, `ls`, `smolcoder --version`,
-    `-- version`, a script's path, "How do I update smolcoder?". Each started a model run that couldn't
-    help (the model knows nothing about smolcoder). Only short, unmistakable inputs are caught: "clear
+    for pumila itself; None for a task. Seen in real sessions: `init`, `ls`, `pumila --version`,
+    `-- version`, a script's path, "How do I update pumila?". Each started a model run that couldn't
+    help (the model knows nothing about pumila). Only short, unmistakable inputs are caught: "clear
     the cache in app.py" is a task."""
     words = text.split()
     first = words[0].lower() if words else ""
     word = first.rstrip(".!?")
     if len(words) == 1 and ("/" + word in COMMANDS or word == "quit"):
         return f"Did you mean /{word}? Commands start with a slash; /help lists them."
-    if first == "smolcoder":
+    if first in ("pumila", "smolcoder"):           # smolcoder: its name before 0.4.0
         return f"That's a terminal command: to run it here, type !{text}. " + UPDATE
     if text.startswith("-"):
         return "That looks like part of a terminal command. " + UPDATE
@@ -167,7 +167,7 @@ class Session:
     def __init__(self, config: Config, root: Path, console: Console, interactive: bool,
                  approvals: PromptSession | None = None):
         """`approvals`: a prompt to ask for approvals on, when the session isn't interactive
-        (for example `smolcoder run` with piped input still has the terminal, via /dev/tty)."""
+        (for example `pumila run` with piped input still has the terminal, via /dev/tty)."""
         self.console = console
         self.backend = OllamaBackend(config.ollama_host)
         self.models = ModelManager(self.backend)
@@ -319,7 +319,7 @@ class Session:
         c = self.console
         cfg = self.agent.config
         model = "auto (router picks per task)" if self.agent.auto else self.agent.model
-        c.print(f"[bold]smolcoder[/] {__version__} [dim]·[/] {escape(model)} [dim]·[/] "
+        c.print(f"[bold]pumila[/] {__version__} [dim]·[/] {escape(model)} [dim]·[/] "
                 f"mode: [bold]{self.agent.mode}[/] [dim]·[/] {escape(str(self.workspace.root))}")
         c.print("[dim]Describe a task, or /help. Ctrl+C stops the agent; Ctrl+D quits.[/]")
         for note in cfg.notes:
@@ -341,7 +341,7 @@ class Session:
         except httpx.HTTPError:
             c.print(f"[yellow]› Can't reach Ollama at {escape(self.backend.host)}. "
                     "Start the Ollama app, or run: ollama serve[/]")
-            c.print("[yellow]  Not installed yet? smolcoder setup checks this machine and can install it.[/]")
+            c.print("[yellow]  Not installed yet? pumila setup checks this machine and can install it.[/]")
             return False
         except OllamaError as e:
             c.print(f"[yellow]› Ollama returned an error: {escape(e.message)}[/]")
@@ -352,7 +352,7 @@ class Session:
         wanted = {model, model if ":" in model else f"{model}:latest"}
         if not wanted & set(installed):
             c.print(f"[yellow]› {escape(model)} isn't installed. Install it with: ollama pull {escape(model)}[/]"
-                    "\n[yellow]  (or run smolcoder setup, which suggests a model for this machine)[/]")
+                    "\n[yellow]  (or run pumila setup, which suggests a model for this machine)[/]")
             if installed:
                 c.print(f"[yellow]  Or switch with /model. Installed: {escape(', '.join(installed))}[/]")
             return False
@@ -565,7 +565,7 @@ class Session:
             ran = ", ".join(f"!{x[:40]}" for x, _ in mine[:3])
             c.print(f"[yellow]› Includes what you changed yourself ({escape(ran)}): {escape(', '.join(yours[:5]))}[/]")
         if cps.is_git:
-            c.print("[dim]› Every change since then is shown, including any you made outside smolcoder.[/]")
+            c.print("[dim]› Every change since then is shown, including any you made outside pumila.[/]")
         else:
             c.print("[dim]› Not a git repo: only the files the agent wrote are shown, not what commands changed.[/]")
 
@@ -680,7 +680,7 @@ CONTEXT_COLORS = ["blue", "cyan", "magenta", "green", "yellow", "bright_yellow",
 
 def render_context(c: Console, rep: ContextReport) -> None:
     """A bar and a table of what fills the context window, plus the largest items."""
-    rows = [("smolcoder instructions", rep.instructions), (rep.project_file or "Project file", rep.project),
+    rows = [("pumila instructions", rep.instructions), (rep.project_file or "Project file", rep.project),
             ("Tool definitions", rep.tools), ("Your messages", rep.user), ("Replies", rep.replies),
             ("Tool calls", rep.tool_calls), ("Tool results", rep.tool_results), ("Summary", rep.summary)]
     free = max(0, rep.num_ctx - rep.reserve - rep.used)
@@ -701,7 +701,7 @@ def render_context(c: Console, rep: ContextReport) -> None:
         table.add_column()
     table.columns[1].justify = "right"
     for (label, n), color in zip(rows, CONTEXT_COLORS, strict=True):
-        if n or label in ("smolcoder instructions", "Tool definitions"):
+        if n or label in ("pumila instructions", "Tool definitions"):
             table.add_row(Text("█ ", style=color) + Text(label), f"{n:,}", f"{100 * n / rep.num_ctx:.0f}%")
     table.add_row(Text("░ Free", style="dim"), f"{free:,}", f"{100 * free / rep.num_ctx:.0f}%")
     table.add_row(Text("▒ Kept for the reply", style="dim"), f"{rep.reserve:,}",
@@ -711,7 +711,7 @@ def render_context(c: Console, rep: ContextReport) -> None:
         c.print("[bold]Largest items[/]")
         for label, n in rep.items:
             c.print(f"  {n:>6,}  {escape(label)}")
-    c.print("[dim]When free space runs out, smolcoder trims old tool output, then summarises older steps. "
+    c.print("[dim]When free space runs out, pumila trims old tool output, then summarises older steps. "
             "/compact does that now; /clear starts over. Counts are estimates (about 3.5 characters a token).[/]")
 
 

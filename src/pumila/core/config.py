@@ -1,6 +1,6 @@
 """Configuration: built-in defaults < user config < project config < command-line flags.
 
-User config:    ~/.config/smolcoder/config.toml (macOS: ~/Library/Application Support/smolcoder/config.toml)
+User config:    ~/.config/pumila/config.toml (macOS: ~/Library/Application Support/pumila/config.toml)
 Project config: <workspace>/.smolcoder/config.toml
 
 A project config comes from the repository, which may not be trustworthy, so
@@ -68,7 +68,7 @@ class Config:
 
 
 def user_config_path() -> Path:
-    override = os.environ.get("SMOLCODER_CONFIG")
+    override = os.environ.get("PUMILA_CONFIG")
     return Path(override) if override else Path(user_config_dir("smolcoder", appauthor=False)) / "config.toml"
 
 

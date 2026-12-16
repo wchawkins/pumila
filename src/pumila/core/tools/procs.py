@@ -6,7 +6,7 @@ command signals the whole group, so nothing it started (`server &`) outlives it.
 Windows: Git Bash when it's installed (small models write Unix commands), else
 PowerShell. Each command runs in a Job Object, which holds every process it
 starts, even ones whose parent has exited; terminating the job ends them all,
-and closing smolcoder (or its console) closes the job and ends them too. Never
+and closing pumila (or its console) closes the job and ends them too. Never
 `os.kill(pid, 0)` on Windows: there, signal 0 is CTRL_C_EVENT.
 """
 from __future__ import annotations
@@ -39,21 +39,21 @@ class Shell:
             script = ("try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}\n"
                       "$OutputEncoding = [Text.Encoding]::UTF8\n"
                       f"{command}\n"
-                      "$smolcoderOk = $?; $smolcoderCode = $LASTEXITCODE\n"
-                      "if ($smolcoderOk) { exit 0 } elseif ($smolcoderCode) { exit $smolcoderCode } else { exit 1 }")
+                      "$pumilaOk = $?; $pumilaCode = $LASTEXITCODE\n"
+                      "if ($pumilaOk) { exit 0 } elseif ($pumilaCode) { exit $pumilaCode } else { exit 1 }")
             encoded = base64.b64encode(script.encode("utf-16-le")).decode()
             return [self.path, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
         if self.kind == "bash":
             # The command travels in the environment, not on the command line, where Windows' quoting
             # rules and MSYS's would each get a say.
-            return [self.path, "-c", 'eval "$SMOLCODER_COMMAND"']
+            return [self.path, "-c", 'eval "$PUMILA_COMMAND"']
         return [self.path, "-c", command]
 
     def env(self, command: str) -> dict[str, str]:
         """Extra environment for this shell."""
         if self.kind == "bash":
             # MSYS_NO_PATHCONV: don't rewrite arguments that look like paths (`/d`, `/c/x`) for programs.
-            return {"SMOLCODER_COMMAND": command, "MSYS_NO_PATHCONV": "1", "CHERE_INVOKING": "1"}
+            return {"PUMILA_COMMAND": command, "MSYS_NO_PATHCONV": "1", "CHERE_INVOKING": "1"}
         return {}
 
     def prompt_note(self) -> str:
@@ -109,7 +109,7 @@ class ProcessGroup:
         sh = shell()
         kwargs: dict = {}
         if WINDOWS:
-            # Its own console process group: Ctrl+C in smolcoder's terminal doesn't reach it, and
+            # Its own console process group: Ctrl+C in pumila's terminal doesn't reach it, and
             # CTRL_BREAK_EVENT can ask it to stop. Suspended until it's in its job: Git Bash's bash.exe
             # is a launcher that starts the real bash, and if that happens before the launcher is in
             # the job, the real bash and the command escape it and outlive a timeout or Stop.

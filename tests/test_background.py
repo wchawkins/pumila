@@ -94,7 +94,7 @@ async def test_a_job_that_dies_later_is_reported(ws):
     assert ws.job_news() == ""
 
 
-async def test_jobs_are_killed_when_smolcoder_exits(ws, tmp_path):
+async def test_jobs_are_killed_when_pumila_exits(ws, tmp_path):
     marker = tmp_path / "child-alive"
     job, _ = await ws.start_background(f"echo http://127.0.0.1:1; {ticker(marker)}", wait=5)
     assert await ticking(marker)

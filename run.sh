@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Developer launcher: create .venv, install smolcoder in editable mode, start the web UI.
+# Developer launcher: create .venv, install pumila in editable mode, start the web UI.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -27,4 +27,4 @@ if ! curl -sf http://localhost:11434/api/version >/dev/null 2>&1; then
   echo "⚠️  Ollama isn't responding on localhost:11434. Open the Ollama app first."
 fi
 
-exec .venv/bin/smolcoder serve --port "${PORT:-8000}" "$@"
+exec .venv/bin/pumila serve --port "${PORT:-8000}" "$@"

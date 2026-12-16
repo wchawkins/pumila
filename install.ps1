@@ -1,23 +1,23 @@
-# Install smolcoder on Windows. Read it first if you like: it's short, and it asks before any change.
+# Install pumila on Windows. Read it first if you like: it's short, and it asks before any change.
 #
-#   powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/smolcoder/releases/latest/download/install.ps1 | iex"
+#   powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/pumila/releases/latest/download/install.ps1 | iex"
 #
 # What it does:
-#   1. Finds uv (https://docs.astral.sh/uv), the Python package manager smolcoder installs with.
+#   1. Finds uv (https://docs.astral.sh/uv), the Python package manager pumila installs with.
 #      If uv is missing, it shows Astral's official installer and runs it only if you say yes.
-#   2. uv tool install smolcoder: an isolated environment, with Python downloaded by uv if needed.
+#   2. uv tool install pumila-ai: an isolated environment, with Python downloaded by uv if needed.
 #   3. Puts uv's tool folder on your PATH (uv tool update-shell) if it isn't already.
-#   4. Offers to run `smolcoder setup`, which checks for Ollama and a model (and asks before changing anything).
+#   4. Offers to run `pumila setup`, which checks for Ollama and a model (and asks before changing anything).
 #
 # Settings (for testing, or to install something other than the latest release):
-#   $env:SMOLCODER_PACKAGE          what to install (default: smolcoder), e.g. a path to a wheel
-#   $env:SMOLCODER_NO_MODIFY_PATH=1 skip step 3
+#   $env:PUMILA_PACKAGE          what to install (default: pumila-ai), e.g. a path to a wheel
+#   $env:PUMILA_NO_MODIFY_PATH=1 skip step 3
 #
-# smolcoder's commands run best in Git Bash: install Git for Windows (https://git-scm.com/download/win) too.
+# pumila's commands run best in Git Bash: install Git for Windows (https://git-scm.com/download/win) too.
 
 & {
     $ErrorActionPreference = "Stop"
-    $package = if ($env:SMOLCODER_PACKAGE) { $env:SMOLCODER_PACKAGE } else { "smolcoder" }
+    $package = if ($env:PUMILA_PACKAGE) { $env:PUMILA_PACKAGE } elseif ($env:SMOLCODER_PACKAGE) { $env:SMOLCODER_PACKAGE } else { "pumila-ai" }
     $uvInstaller = "https://astral.sh/uv/install.ps1"
     # With no one to answer (CI, redirected input), every answer is the default.
     $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
@@ -42,11 +42,11 @@
 
     $uv = Find-Uv
     if (-not $uv) {
-        Write-Host "smolcoder installs with uv, Astral's Python package manager (https://docs.astral.sh/uv)."
+        Write-Host "pumila installs with uv, Astral's Python package manager (https://docs.astral.sh/uv)."
         Write-Host "uv isn't installed. Astral's official installer is:"
         Write-Host "    powershell -ExecutionPolicy ByPass -c `"irm $uvInstaller | iex`""
         if (-not (Ask "Run it now?" $false)) {
-            Write-Host "Nothing was changed. Install uv yourself and run this again, or use pipx: pipx install smolcoder"
+            Write-Host "Nothing was changed. Install uv yourself and run this again, or use pipx: pipx install pumila-ai"
             return
         }
         powershell -ExecutionPolicy ByPass -c "irm $uvInstaller | iex"
@@ -57,27 +57,27 @@
         }
     }
 
-    Write-Host "Installing smolcoder with $uv"
+    Write-Host "Installing pumila with $uv"
     & $uv tool install --upgrade $package
     if ($LASTEXITCODE -ne 0) { throw "uv tool install failed (exit $LASTEXITCODE)" }
 
     $binDir = (& $uv tool dir --bin).Trim()
-    $smolcoder = Join-Path $binDir "smolcoder.exe"
+    $pumila = Join-Path $binDir "pumila.exe"
     $onPath = ($env:PATH -split ";") | Where-Object { $_.TrimEnd("\") -ieq $binDir.TrimEnd("\") }
     if (-not $onPath) {
-        if ($env:SMOLCODER_NO_MODIFY_PATH -eq "1") {
-            Write-Host "Add $binDir to your PATH to run smolcoder by name."
+        if ($env:PUMILA_NO_MODIFY_PATH -eq "1") {
+            Write-Host "Add $binDir to your PATH to run pumila by name."
         } else {
             & $uv tool update-shell
-            Write-Host "Open a new terminal to run smolcoder by name."
+            Write-Host "Open a new terminal to run pumila by name."
         }
     }
 
-    & $smolcoder --version
-    if ($LASTEXITCODE -ne 0) { throw "smolcoder didn't start (exit $LASTEXITCODE)" }
-    if (Ask "Run smolcoder setup now (checks for Ollama and a model, and asks before each change)?" $true) {
-        if ($interactive) { & $smolcoder setup } else { & $smolcoder setup --check }
+    & $pumila --version
+    if ($LASTEXITCODE -ne 0) { throw "pumila didn't start (exit $LASTEXITCODE)" }
+    if (Ask "Run pumila setup now (checks for Ollama and a model, and asks before each change)?" $true) {
+        if ($interactive) { & $pumila setup } else { & $pumila setup --check }
     } else {
-        Write-Host "Next: run smolcoder setup"
+        Write-Host "Next: run pumila setup"
     }
 }

@@ -6,7 +6,7 @@
 
 - [ ] `pytest -q` passes
 - [ ] `ruff check src tests` is clean
-- [ ] For changes to prompts, tools or the agent loop: eval results before and after (`smolcoder eval`, same seed), pasted below
+- [ ] For changes to prompts, tools or the agent loop: eval results before and after (`pumila eval`, same seed), pasted below
 
 <!-- Paste the eval table here, with the models and hardware you used. -->
 

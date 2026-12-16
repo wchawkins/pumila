@@ -1,4 +1,4 @@
-"""Pure mappings between smolcoder's agent events and ACP's shapes."""
+"""Pure mappings between pumila's agent events and ACP's shapes."""
 from __future__ import annotations
 
 import urllib.parse

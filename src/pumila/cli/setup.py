@@ -1,4 +1,4 @@
-"""`smolcoder setup`: get this machine ready, asking before every change.
+"""`pumila setup`: get this machine ready, asking before every change.
 
   1. Ollama: installed and running? If not, offer Ollama's own installer (shown in full first).
   2. Memory and disk: which model fits, and is there room for it?
@@ -6,7 +6,7 @@
   4. git (checkpoints and undo), and on Windows Git Bash (the shell small models do best in).
   5. Config: if a smaller model was chosen, offer to make it the default.
 
-`smolcoder setup --check` only reports. Exit code 0 means ready to use.
+`pumila setup --check` only reports. Exit code 0 means ready to use.
 """
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ class Setup:
 
     async def run(self) -> int:
         what = "Checking" if self.check_only else "Setting up"
-        self.c.print(f"[bold]{what} smolcoder on {system.os_label()}[/]"
+        self.c.print(f"[bold]{what} pumila on {system.os_label()}[/]"
                      + ("" if self.check_only else " [dim](nothing changes without a yes)[/]"))
         if await self.ollama():
             installed = await self.models()
@@ -71,9 +71,9 @@ class Setup:
         self.tools()
         if self.problems:
             self.c.print(f"\n[yellow]Not ready yet:[/] {len(self.problems)} thing(s) above need attention."
-                         + (" Run [bold]smolcoder setup[/] to fix them." if self.check_only else ""))
+                         + (" Run [bold]pumila setup[/] to fix them." if self.check_only else ""))
             return 1
-        self.c.print("\n[green]Ready.[/] cd into a project and run [bold]smolcoder[/].")
+        self.c.print("\n[green]Ready.[/] cd into a project and run [bold]pumila[/].")
         return 0
 
     async def _version(self) -> str | None:
@@ -105,14 +105,14 @@ class Setup:
                 version = await self._wait_for_ollama(30)
         else:
             cmd = system.ollama_install_command()
-            self.c.print("[yellow]✗[/] Ollama isn't installed. smolcoder runs models through it.")
+            self.c.print("[yellow]✗[/] Ollama isn't installed. pumila runs models through it.")
             self.note(f"Ollama's own installer, from ollama.com:  {escape(cmd[-1])}")
             self.note(f"Or download it yourself: {system.OLLAMA_DOWNLOAD_PAGE}")
             if not self.check_only and self.ask("Run Ollama's installer now?", False):
                 subprocess.run(cmd, check=False)  # noqa: S603 - a fixed command, shown and approved first
                 version = await self._wait_for_ollama(60)
                 if version is None and system.ollama_binary():
-                    self.note(f"Installed. To start it, {system.ollama_start_hint()}, then run smolcoder setup again.")
+                    self.note(f"Installed. To start it, {system.ollama_start_hint()}, then run pumila setup again.")
         if version:
             self.ok(f"Ollama {escape(version)} is running")
             return True
@@ -134,7 +134,7 @@ class Setup:
         first = recommended(ram)
         for model in [first, *optional_extras(ram)]:
             have = _installed(model.name, installed)
-            tag = "tested" if model.tested else "not tested on smolcoder's evals"
+            tag = "tested" if model.tested else "not tested on pumila's evals"
             label = f"{model.name} ({model.size_gb} GB, {model.note}; {tag})"
             if have:
                 self.ok(f"{escape(label)} is installed")
@@ -205,7 +205,7 @@ class Setup:
         if shutil.which("git"):
             self.ok("git is installed (checkpoints and undo)")
         else:
-            self.problem("git isn't installed: install it from https://git-scm.com (smolcoder uses it for undo)")
+            self.problem("git isn't installed: install it from https://git-scm.com (pumila uses it for undo)")
         if system.PLATFORM == "win32":
             bash = find_git_bash()
             if bash:

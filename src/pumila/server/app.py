@@ -1,4 +1,4 @@
-"""Web server for the smolcoder browser UI: Agent (a project folder) and Chat (no files)."""
+"""Web server for the pumila browser UI: Agent (a project folder) and Chat (no files)."""
 from __future__ import annotations
 
 import asyncio
@@ -87,7 +87,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
     store.init()
     token = token or load_or_create_token(store.data_dir())
 
-    app = FastAPI(title="smolcoder", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="pumila", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.token = token
     app.add_middleware(LocalOnlyAuth, token=token, extra_hosts=extra_hosts)
     app.include_router(create_agent_router(backend, models))

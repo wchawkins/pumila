@@ -238,11 +238,12 @@ async def test_init_never_writes_through_a_symlink(session, mock, monkeypatch, t
 @pytest.mark.parametrize(("text", "says"), [
     ("init", "Did you mean /init?"), ("Help", "Did you mean /help?"), ("exit", "Did you mean /exit?"),
     ("quit", "Did you mean /quit?"),
-    ("smolcoder --version", "type !smolcoder --version"), ("-- version", "terminal command"),
-    ("~/.local/bin/smolcoder-refresh.", "type !~/.local/bin/smolcoder-refresh "),
+    ("pumila --version", "type !pumila --version"), ("-- version", "terminal command"),
+    ("~/.local/bin/pumila-refresh.", "type !~/.local/bin/pumila-refresh "),
     ("ls", "type !ls."), ("ls -la", "type !ls -la."), ("pwd", "list the files"),
-    ("How do I update smolcoder?", "uv tool upgrade smolcoder"),
-    ("what version of smolcoder is this", "This is smolcoder"),
+    ("How do I update pumila?", "uv tool upgrade pumila-ai"),
+    ("how do I update smolcoder?", "uv tool upgrade pumila-ai"), ("smolcoder --version", "type !smolcoder --version"),
+    ("what version of pumila is this", "This is pumila"),
 ])
 def test_terminal_habits_get_a_hint_instead_of_a_model_run(text, says):
     assert says in input_hint(text)
@@ -250,7 +251,7 @@ def test_terminal_habits_get_a_hint_instead_of_a_model_run(text, says):
 
 @pytest.mark.parametrize("text", [
     "clear the cache in app.py", "init the database in setup.py", "ls the src folder and tell me what's there",
-    "update the version in pyproject.toml", "bump smolcoder's version to 0.4.0", "What does this app do?",
+    "update the version in pyproject.toml", "bump pumila's version to 0.4.0", "What does this app do?",
     "fix the failing test", "list the files", "src/app.py has a bug",
 ])
 def test_tasks_still_go_to_the_agent(text):
@@ -258,7 +259,7 @@ def test_tasks_still_go_to_the_agent(text):
 
 
 async def test_the_repl_answers_a_hint_without_calling_the_model(session, mock, monkeypatch):
-    typed = iter(["init", "smolcoder --version", "!echo from-the-repl"])
+    typed = iter(["init", "pumila --version", "!echo from-the-repl"])
 
     class Prompt:
         async def prompt_async(self, _):
@@ -435,14 +436,14 @@ async def test_ctrl_c_stops_a_task(session, monkeypatch):
 
 
 def test_help_says_which_version_and_how_to_update():
-    assert "uv tool upgrade smolcoder" in HELP and "smolcoder 0." in HELP
+    assert "uv tool upgrade pumila-ai" in HELP and "pumila 0." in HELP
 
 
 async def test_status_shows_the_live_settings_and_where_they_came_from(session, mock):
     mock.LOADED["qwen3.5:9b"] = {"context_length": 16384}
     await session.command("/status")
     out = output(session)
-    assert "smolcoder 0." in out and "not a git repo" in out and "in memory at 16,384 tokens" in out
+    assert "pumila 0." in out and "not a git repo" in out and "in memory at 16,384 tokens" in out
     assert "ask [default]" in out and "off [default]" in out and "none (no AGENTS.md" in out
 
     await session.command("/think")

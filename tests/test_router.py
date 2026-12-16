@@ -129,7 +129,7 @@ def test_router_config_from_user_toml(tmp_path, monkeypatch):
     from pumila.core.config import load_config
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text('model = "auto"\n[router]\nswitch_margin = 0.05\nroles = { debug = ["gemma4:12b-it-qat"] }\n')
-    monkeypatch.setenv("SMOLCODER_CONFIG", str(cfg_file))
+    monkeypatch.setenv("PUMILA_CONFIG", str(cfg_file))
     cfg = load_config(tmp_path)
     assert cfg.model == "auto" and cfg.router["switch_margin"] == 0.05
     (tmp_path / ".smolcoder").mkdir()

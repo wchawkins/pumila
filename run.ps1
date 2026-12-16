@@ -1,5 +1,5 @@
-# Developer launcher for Windows (the twin of run.sh): create .venv, install smolcoder in editable mode,
-# start the web UI. Run from PowerShell:  .\run.ps1   (extra arguments go to `smolcoder serve`)
+# Developer launcher for Windows (the twin of run.sh): create .venv, install pumila in editable mode,
+# start the web UI. Run from PowerShell:  .\run.ps1   (extra arguments go to `pumila serve`)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -21,9 +21,9 @@ if (-not (Test-Path $stamp) -or (Get-Item pyproject.toml).LastWriteTime -gt (Get
 try {
     Invoke-RestMethod -TimeoutSec 2 http://localhost:11434/api/version | Out-Null
 } catch {
-    Write-Host "Ollama isn't responding on localhost:11434. Start Ollama, or run: .venv\Scripts\smolcoder setup"
+    Write-Host "Ollama isn't responding on localhost:11434. Start Ollama, or run: .venv\Scripts\pumila setup"
 }
 
 $port = if ($env:PORT) { $env:PORT } else { "8000" }
-& .venv\Scripts\smolcoder serve --port $port @args
+& .venv\Scripts\pumila serve --port $port @args
 exit $LASTEXITCODE

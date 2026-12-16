@@ -182,7 +182,7 @@ class Peer:
                 try:
                     await handler(params)
                 except Exception as e:  # noqa: BLE001 - a notification has no one to report to
-                    print(f"smolcoder acp: {method} failed: {type(e).__name__}: {e}", file=sys.stderr)
+                    print(f"pumila acp: {method} failed: {type(e).__name__}: {e}", file=sys.stderr)
             return
         task = asyncio.create_task(self._answer(msg["id"], method, params))
         self._tasks.add(task)
@@ -203,7 +203,7 @@ class Peer:
         except asyncio.CancelledError:
             reply = {"id": rid, "error": RpcError(INTERNAL_ERROR, "Shutting down.").to_dict()}
         except Exception as e:  # noqa: BLE001 - answer the client instead of leaving it waiting
-            print(f"smolcoder acp: {method} failed: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"pumila acp: {method} failed: {type(e).__name__}: {e}", file=sys.stderr)
             reply = {"id": rid, "error": RpcError(INTERNAL_ERROR, f"{type(e).__name__}: {e}").to_dict()}
         with contextlib.suppress(OSError):
             await self._send(reply)

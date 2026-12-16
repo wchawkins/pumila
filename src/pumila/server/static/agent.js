@@ -16,7 +16,7 @@ function setUiMode(mode) {
   for (const id of ["messages", "composer", "chat-controls", "conv-list", "open-settings", "new-chat"]) $(id).classList.toggle("hidden", agent);
   for (const id of ["agent-view", "agent-list", "open-panel", "projects-h"]) $(id).classList.toggle("hidden", !agent);
   markSession();
-  document.title = agent ? "smolcoder" : "smolcoder · Chat";
+  document.title = agent ? "pumila" : "pumila · Chat";
   if (agent) loadSessions();
 }
 
@@ -199,7 +199,7 @@ const EXAMPLES = ["Explain how this project is laid out", "Find and fix the fail
 function showWelcome() {
   const div = document.createElement("div");
   div.className = "ag-hello";
-  div.innerHTML = `<h2>What should smolcoder do in ${esc(AG.cur.name)}?</h2>
+  div.innerHTML = `<h2>What should pumila do in ${esc(AG.cur.name)}?</h2>
     <p>Describe a task in plain words. It reads the code, edits files and runs commands here, and you can undo every turn.</p>
     <div class="examples"></div>`;
   for (const ex of EXAMPLES) {
@@ -239,7 +239,7 @@ async function patchSession(fields) {
 // Measured as the trimmer measures it (GET .../context), so the bar reaches the end exactly when a
 // trim happens. Refreshed after each tool result and at the end of a run.
 
-const CTX_PARTS = [["instructions", "smolcoder's instructions"], ["project", "project file"], ["user", "your messages"],
+const CTX_PARTS = [["instructions", "pumila's instructions"], ["project", "project file"], ["user", "your messages"],
   ["replies", "the model's replies and calls"], ["tool_results", "tool output"], ["summary", "summary of earlier steps"]];
 const fmtK = (n) => n >= 10000 ? `${(n / 1000).toFixed(1)}K` : n.toLocaleString();
 
@@ -406,7 +406,7 @@ async function loadWhatsNew() {
     + `${fresh ? '<span class="new-dot" title="New since you last looked"></span>' : ""}</h3>`
     + `<ul>${items.slice(0, 3).map(li).join("")}</ul>`
     + (items.length > 3 ? `<details><summary class="hint">${items.length - 3} more</summary><ul>${items.slice(3).map(li).join("")}</ul></details>` : "")
-    + '<p class="hint"><a href="https://github.com/wchawkins/smolcoder/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog</a></p>';
+    + '<p class="hint"><a href="https://github.com/wchawkins/pumila/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog</a></p>';
   document.querySelectorAll(".whats-new").forEach((el) => { el.innerHTML = html; el.classList.remove("hidden"); });
   localStorage.setItem("seenVersion", n.version);
 }

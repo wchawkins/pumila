@@ -2,7 +2,7 @@
 
 Git workspaces: before the agent's first change in a turn, snapshot the
 whole working tree (tracked and untracked, honouring .gitignore) into a
-commit stored under refs/smolcoder/checkpoints/. A temporary index is used,
+commit stored under refs/pumila/checkpoints/. A temporary index is used,
 so the user's staging area, branch and stash are never touched. Undo
 restores every file that differs from the snapshot, which also reverts
 changes made by commands such as formatters.
@@ -24,12 +24,12 @@ from pathlib import Path
 
 from .gitsafe import safe_git_args
 
-REF_PREFIX = "refs/smolcoder/checkpoints/"
+REF_PREFIX = "refs/pumila/checkpoints/"
 # Snapshots and restores must be byte-exact: with autocrlf (Git for Windows' default) git would convert
 # line endings on the way in or out, and safecrlf could refuse the snapshot outright.
 _GIT_CONFIG = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
-_GIT_ID = {"GIT_AUTHOR_NAME": "smolcoder", "GIT_AUTHOR_EMAIL": "smolcoder@localhost",
-           "GIT_COMMITTER_NAME": "smolcoder", "GIT_COMMITTER_EMAIL": "smolcoder@localhost"}
+_GIT_ID = {"GIT_AUTHOR_NAME": "pumila", "GIT_AUTHOR_EMAIL": "pumila@localhost",
+           "GIT_COMMITTER_NAME": "pumila", "GIT_COMMITTER_EMAIL": "pumila@localhost"}
 # Caches a run leaves behind (`python -m pytest` writes __pycache__/ in a repo that doesn't ignore it).
 # Undo restores them like any file, but they're left out of what it reports.
 CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
@@ -131,7 +131,7 @@ class Checkpointer:
         if self.is_git:
             with tempfile.TemporaryDirectory() as tmp:
                 tree, _ = self._snapshot_tree(tmp)
-            commit = self._git("commit-tree", tree, "-m", f"smolcoder checkpoint {cp.id}").decode().strip()
+            commit = self._git("commit-tree", tree, "-m", f"pumila checkpoint {cp.id}").decode().strip()
             self._git("update-ref", REF_PREFIX + cp.id, commit)
             cp.git_commit = commit
         self._active = cp

@@ -1,4 +1,4 @@
-"""`smolcoder setup`: what it reports, what it asks, and that it changes nothing without a yes."""
+"""`pumila setup`: what it reports, what it asks, and that it changes nothing without a yes."""
 from __future__ import annotations
 
 import io
@@ -70,7 +70,7 @@ async def test_check_names_what_is_missing_and_changes_nothing(mock_ollama_host,
     assert await s.run() == 1
     text = out.getvalue()
     assert "qwen3.5:9b (6.6 GB" in text and "isn't installed" in text and "Optional: gemma4:12b-it-qat" in text
-    assert "Run smolcoder setup to fix them" in text
+    assert "Run pumila setup to fix them" in text
     assert not any(m["name"] == "qwen3.5:9b" for m in mock.MODELS)
 
 
@@ -99,7 +99,7 @@ async def test_a_small_machine_gets_the_small_model_and_can_make_it_the_default(
     s, out = run(mock_ollama_host, ask=answers)
     assert await s.run() == 0
     assert answers.asked[0] == "Download qwen3.5:4b (3.3 GB)?" and "Use qwen3.5:4b by default" in answers.asked[1]
-    assert "not tested on smolcoder's evals" in out.getvalue()
+    assert "not tested on pumila's evals" in out.getvalue()
     assert load_config().model == "qwen3.5:4b"
 
 
