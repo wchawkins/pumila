@@ -1,0 +1,26 @@
+# The last smolcoder release: smolcoder was renamed pumila (pumila-ai on PyPI) in 0.4.0.
+# It installs pumila-ai and keeps a `smolcoder` command, so `uv tool upgrade smolcoder` and editors set up
+# with `smolcoder acp` keep working. Released from release.yml with a tag like smolcoder-v0.4.0.
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "smolcoder"
+version = "0.4.0"
+description = "smolcoder is now pumila: this package installs pumila-ai and keeps the smolcoder command."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+classifiers = ["Development Status :: 7 - Inactive"]
+dependencies = ["pumila-ai>=0.4.0"]
+
+[project.scripts]
+smolcoder = "smolcoder:main"
+
+[project.urls]
+Repository = "https://github.com/wchawkins/pumila"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/smolcoder"]
