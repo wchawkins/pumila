@@ -249,6 +249,21 @@ One terminal session on 0.5.0, typed by a script in a pseudo-terminal: 7 request
 
 Trims, already measured (H6): 2 of them cost 60 s of the 389 s, one 38 s of a task's 85 s. The first request spent 7.8 s on the fixed prompt (H7).
 
+### From a second scripted CLI session (2026-12-16, not yet ranked)
+
+The cycle-5 code, on a small shop project already in git (3 modules, 2 test files, one failing test, no `.gitignore`): 16 requests and commands, covering reading the project, `!!` then "fix that", a rename across files, `/undo`, a feature on a branch, a change on main, a merge, amending a commit, switching branches with uncommitted work, `/btw`, `/diff session`, `/compact` and the history. Everything ended "complete", with no invalid calls, loops or repeats. What went well: after `/undo` it knew the rename was gone; it mentioned the uncommitted README when switching branches; the inventory fix and the rename were right. The H12 and H16 fixes behaved as intended. The two branches touched different files, so the merge had no conflict, and conflict resolution is still untested.
+
+| # | Issue | Class | Notes |
+|---|---|---|---|
+| H17 | **pumila's undo snapshots show in `git log --all` and stay forever.** Each turn's checkpoint is a commit under `refs/pumila/checkpoints/`; only `/undo` deletes one. | T | Asked for the history as a graph, the model ran `git log --oneline --graph --all`: 8 "pumila checkpoint" commits among the 7 real ones. Its summary of the branches was wrong. In a user's own repo they'd also show in any tool that lists all refs. Deleting the refs when the session closes, or keeping the commits without refs, would fix it. |
+| H18 | **It checked the result without reading it.** `--tax 0.1` printed 2.41, the same as the default 7%; it reported the option working. | M | The code looked for one argument `"--tax 0.1"` and dropped anything without a `:`, so the option is silently ignored. No test was added for it. Same family as H15. |
+| H19 | **It committed caches after a clean merge.** `git merge` had already made the merge commit; it then ran `git add -A && git commit` "to commit the merge", adding 6 `__pycache__/*.pyc` files. | M | The repo had no `.gitignore`. "Change the last commit's message" then amended that extra commit, not the merge. |
+| H20 | **A `$` in a double-quoted commit message.** `git commit -m "… over $100"` became "over 00" (the shell read `$1`). | M | git's output showed the mangled message; it wasn't noticed. |
+| H21 | **Caches listed in a repo without a `.gitignore`.** In git repos the file list (`_workspace_files`) honours only `.gitignore`, not `IGNORED_DIRS`, so `repo_map` listed `__pycache__/*.pyc`. | T | Any test run creates them, in evals too. A fix changes tool output, so it needs a ladder run. |
+| H22 | **Answers about its own session are incomplete.** `/btw` "which files have you changed?" left out `shop/cart.py` (the discount). | M | The history summary (H17) was also partly made up. |
+
+`/compact` took 46 s (7.7K tokens processed again, then the summary) for 7.7K → 1.1K tokens.
+
 ## Known before the ladder, not seen this time
 
 - gemma's edit oscillation, plans written without reading the code, and channel-marker leaks. These need a gemma run.
