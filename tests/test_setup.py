@@ -60,7 +60,7 @@ async def test_check_reports_a_ready_machine_without_asking(mock_ollama_host, ma
     assert await s.run() == 0
     text = out.getvalue()
     assert "Ollama mock is running" in text and "16 GB memory, 100 GB free" in text
-    assert "qwen3.5:9b (6.6 GB, best all-rounder; tested) is installed" in text and "Ready." in text
+    assert "qwen3.5:9b (7.6 GB, best all-rounder; tested) is installed" in text and "Ready." in text
 
 
 async def test_check_names_what_is_missing_and_changes_nothing(mock_ollama_host, mock, machine):
@@ -69,7 +69,7 @@ async def test_check_names_what_is_missing_and_changes_nothing(mock_ollama_host,
     s, out = run(mock_ollama_host, check_only=True)
     assert await s.run() == 1
     text = out.getvalue()
-    assert "qwen3.5:9b (6.6 GB" in text and "isn't installed" in text and "Optional: gemma4:12b-it-qat" in text
+    assert "qwen3.5:9b (7.6 GB" in text and "isn't installed" in text and "Optional: gemma4:12b-it-qat" in text
     assert "Run pumila setup to fix them" in text
     assert not any(m["name"] == "qwen3.5:9b" for m in mock.MODELS)
 
@@ -80,7 +80,7 @@ async def test_downloads_the_recommended_model_after_a_yes(mock_ollama_host, moc
     answers = Answers(**{"qwen3.5:9b": True, "gemma4": False})
     s, out = run(mock_ollama_host, ask=answers)
     assert await s.run() == 0
-    assert answers.asked == ["Download qwen3.5:9b (6.6 GB)?", "Download gemma4:12b-it-qat (7.2 GB), optional?"]
+    assert answers.asked == ["Download qwen3.5:9b (7.6 GB)?", "Download gemma4:12b-it-qat (7.2 GB), optional?"]
     assert any(m["name"] == "qwen3.5:9b" for m in mock.MODELS)
     assert not any(m["name"] == "gemma4:12b-it-qat" for m in mock.MODELS)
     assert "Downloaded qwen3.5:9b" in out.getvalue()
@@ -95,10 +95,10 @@ async def test_a_no_leaves_the_model_missing(mock_ollama_host, mock, machine):
 
 async def test_a_small_machine_gets_the_small_model_and_can_make_it_the_default(mock_ollama_host, mock, machine):
     machine["ram"] = 8.0
-    answers = Answers(**{"qwen3.5:4b (3.3 GB)": True, "by default": True})
+    answers = Answers(**{"qwen3.5:4b (4.0 GB)": True, "by default": True})
     s, out = run(mock_ollama_host, ask=answers)
     assert await s.run() == 0
-    assert answers.asked[0] == "Download qwen3.5:4b (3.3 GB)?" and "Use qwen3.5:4b by default" in answers.asked[1]
+    assert answers.asked[0] == "Download qwen3.5:4b (4.0 GB)?" and "Use qwen3.5:4b by default" in answers.asked[1]
     assert "not tested on pumila's evals" in out.getvalue()
     assert load_config().model == "qwen3.5:4b"
 
@@ -108,7 +108,7 @@ async def test_little_disk_space_is_pointed_out(mock_ollama_host, mock, machine)
     machine["disk"] = 5.0
     s, out = run(mock_ollama_host, ask=Answers(**{"qwen3.5:9b": False, "gemma4": False}))
     await s.run()
-    assert "Only 5 GB free: qwen3.5:9b needs 6.6 GB." in out.getvalue()
+    assert "Only 5 GB free: qwen3.5:9b needs 7.6 GB." in out.getvalue()
 
 
 async def test_missing_ollama_shows_its_installer_and_runs_it_only_after_a_yes(monkeypatch, machine):
@@ -158,7 +158,7 @@ def test_the_command_line_asks_and_a_no_changes_nothing(mock_ollama_host, mock, 
     asked = []
     monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or "n")
     assert main(["setup"]) == 1
-    assert asked[0] == "Download qwen3.5:9b (6.6 GB)? [Y/n] "
+    assert asked[0] == "Download qwen3.5:9b (7.6 GB)? [Y/n] "
     assert not any(m["name"] == "qwen3.5:9b" for m in mock.MODELS)
 
 
@@ -208,5 +208,5 @@ def test_the_web_ui_gets_the_same_list(mock_ollama_host):
         r = c.get("/api/models/suggested", headers={"Authorization": "Bearer t"})
     assert r.status_code == 200
     assert [m["name"] for m in r.json()] == [m.name for m in SUGGESTED]
-    assert r.json()[0] == {"name": "qwen3.5:9b", "size_gb": 6.6, "min_ram_gb": 16, "note": "best all-rounder",
+    assert r.json()[0] == {"name": "qwen3.5:9b", "size_gb": 7.6, "min_ram_gb": 16, "note": "best all-rounder",
                            "tested": True, "default": True}

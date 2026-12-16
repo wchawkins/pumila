@@ -148,14 +148,14 @@ Only a measured row is used by itself. For the others, `pumila setup` suggests t
 
 ### Suggested models
 
-On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
+On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026; where a tag lists a range, this is the larger size, the build a Mac downloads:
 
 | Model | Size | Notes |
 |---|---|---|
-| `qwen3.5:9b` | 6.6 GB | **Default.** Tools, thinking, vision, 256K context; reliable native tool calls in our tests |
+| `qwen3.5:9b` | 7.6 GB | **Default.** Tools, thinking, vision, 256K context; reliable native tool calls in our tests |
 | `gemma4:12b-it-qat` | 7.2 GB | Stronger on some coding benchmarks; about half the speed of qwen3.5:9b on a 16 GB Mac |
-| `gemma4:e4b` | 6.6 GB | Fast everyday chat |
-| `qwen3.5:4b` | 3.3 GB | Lightweight; for 8 GB machines |
+| `gemma4:e4b` | 9.5 GB | Fast everyday chat |
+| `qwen3.5:4b` | 4.0 GB | Lightweight; for 8 GB machines |
 
 Measured on a Mac with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
