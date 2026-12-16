@@ -213,7 +213,7 @@ Tiers 4–5 mark the ceiling. They improve only as a side effect.
 
 ### From session logs (2026-12-14, not yet ranked)
 
-Session logs (local only) record real use. The first review covered two CLI sessions (12 tasks), on an earlier version (one session) and 0.3.0 plus logging (the other), and 41 prompts typed into the CLI before logging existed. Numbers are from qwen3.5:9b at 16K on the 16 GB M4.
+Session logs (local only) record real use. The first review covered two CLI sessions (12 tasks), on an earlier version (one session) and 0.3.0 plus logging (the other), and 41 prompts typed into the CLI before logging existed. Numbers are from qwen3.5:9b at 16K on the 16 GB Mac.
 
 | # | Issue | Class | Notes |
 |---|---|---|---|
