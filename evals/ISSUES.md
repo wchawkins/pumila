@@ -141,6 +141,10 @@ Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on 
 - The mechanism aimed at didn't show: tool calls per reply 1.07 → 1.10, re-reads 51 → 54, manual runs 75 → 64. Which line helped is unknown.
 - `ledger-budgets` stays 0/3 at 40 steps: E1.
 
+**Regression, all three kept fixes** (`fix-cycle-3`, `c3-regression`, tiers 1–3, same seeds): 54/63 against the re-baseline's 53/63 (tier 1 19/21, tier 2 27/30, tier 3 8/12). Spread between seeds: 1–2. Tier 3 runs at the step or time limit 6 → 2, median steps 32.5 → 23.5, median time 276 s → 224 s; tiers 1–2 median time 37.3 s → 30.0 s. Moved: `add-version-flag` +1, `traceback-keyerror` +1, `regex-phone` −1 (9 undone edits, E8). Still failing: `traceback-keyerror` 1/3 and `ledger-budgets` 1/3 (E1), `implement-slugify` 1/3 (E8).
+
+**Still open:** E4 (unconfirmed), E7, H2, H5–H7, H9. E1, E3, E8 and E9 are M or partly M.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
