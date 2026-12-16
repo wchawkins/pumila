@@ -23,6 +23,7 @@ import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .checkpoint import discard_all
 from .procs import WINDOWS, ProcessGroup
 
 # Files the agent may not read or write unless the user explicitly allows them.
@@ -188,6 +189,7 @@ def stop_jobs_on_hangup(terminate: bool = False) -> None:
 
     def handler(signum, frame):
         kill_all_jobs_now()
+        discard_all()                      # atexit is skipped too: delete the undo snapshots
         signal.signal(signum, signal.SIG_DFL)
         os.kill(os.getpid(), signum)
     for sig in (signal.SIGHUP, signal.SIGTERM) if terminate else (signal.SIGHUP,):

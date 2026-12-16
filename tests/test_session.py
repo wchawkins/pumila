@@ -549,6 +549,17 @@ async def test_diff_shows_the_agents_changes(git_session, mock):
     assert "Usage: /diff" in output(s)
 
 
+@requires_bash
+async def test_closing_the_session_deletes_its_undo_snapshots(git_session, mock):
+    await agent_writes(git_session, mock, "b.txt", "new\n")
+    root = git_session.workspace.root
+    refs = lambda: subprocess.run(["git", "for-each-ref", "refs/pumila/"], cwd=root,  # noqa: E731
+                                  capture_output=True, text=True, check=True).stdout
+    assert refs()
+    await git_session.close()
+    assert refs() == ""
+
+
 async def test_diff_outside_git_says_what_it_can_see(tmp_path, mock_ollama_host, mock):
     (tmp_path / "a.txt").write_text("v1\n")
     console = Console(file=io.StringIO(), width=200, highlight=False)

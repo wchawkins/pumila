@@ -347,3 +347,22 @@ def test_a_folder_that_becomes_a_git_repo_during_the_session(tmp_path):
     assert cp.undo() == [".gitignore"]
     assert cp.undo() == ["app.py"]
     assert not (tmp_path / "app.py").exists() and not (tmp_path / ".gitignore").exists()
+
+
+def test_closing_the_session_deletes_only_its_own_snapshots(repo):
+    mine, other = Checkpointer(repo), Checkpointer(repo)     # two sessions in one repo (terminal and editor)
+    for cp in (mine, other):
+        cp.begin()
+        (repo / "a.txt").write_text("changed\n")
+        cp.end_turn()
+    mine.begin()
+    mine.end_turn()
+    assert len(git(repo, "for-each-ref", REF_PREFIX).splitlines()) == 3
+    mine.discard()
+    assert not mine.can_undo() and mine.changes() is None
+    left = git(repo, "for-each-ref", "--format=%(refname)", REF_PREFIX).split()
+    assert left == [REF_PREFIX + other._stack[0].id]          # the other session can still undo
+    mine.discard()                                            # twice is harmless
+    other.discard()
+    assert git(repo, "for-each-ref", REF_PREFIX) == ""
+    Checkpointer(repo / "missing").discard()                  # nothing to delete, nothing raised

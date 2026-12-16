@@ -201,6 +201,7 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
         s = get(sid)
         s.stop()
         s.agent.workspace.kill_jobs_now()        # dev servers it started end with the session
+        s.agent.checkpoints.discard()            # and so do its undo snapshots
         sessions.pop(sid, None)
         return {"ok": True}
 

@@ -186,13 +186,14 @@ Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on 
 
 **Closed as measured:** H6 (trims near their floor; the time is in the reads), H7 (~3 s once per model load). The larger costs are the ordinary steps and large reads, which depend on what the model chooses to read.
 
-## Cycle 5 (2026-12-16): H12 and H16, code only
+## Cycle 5 (2026-12-16): H12, H16 and H17, code only
 
 Two fixes from the scripted CLI session, in the terminal's commands only: the prompt, tools and agent loop are unchanged, so the ladder wasn't run.
 
 - **H12:** `Checkpointer.is_git` is checked again until the folder is a repo, so checkpoints after a `git init` are git snapshots. Each checkpoint keeps its own kind, so `/undo` goes back through both. `/diff` words its note by the checkpoint shown: a turn begun before git says so, and `/diff session` starts at the first git snapshot when the folder became a repo during the session, and says that.
+- **H17:** a session deletes its own snapshot refs when it closes (`Checkpointer.discard`: the CLI, ACP and web sessions, at exit, and on SIGHUP/SIGTERM). Its test found that two sessions in one repo could give a snapshot the same name (the time to the second and the stack depth), so one replaced the other and `/undo` could restore the other session's; names now carry a tag per session.
 - **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
-- Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with. H13–H15 are recorded as the model's.
+- Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with; H21 changes tool output, so it's measured with it, in cycle 6. H13–H15, H18–H20 and H22 are recorded as the model's.
 
 ## From the evals
 
@@ -255,7 +256,7 @@ The cycle-5 code, on a small shop project already in git (3 modules, 2 test file
 
 | # | Issue | Class | Notes |
 |---|---|---|---|
-| H17 | **pumila's undo snapshots show in `git log --all` and stay forever.** Each turn's checkpoint is a commit under `refs/pumila/checkpoints/`; only `/undo` deletes one. | T | Asked for the history as a graph, the model ran `git log --oneline --graph --all`: 8 "pumila checkpoint" commits among the 7 real ones. Its summary of the branches was wrong. In a user's own repo they'd also show in any tool that lists all refs. Deleting the refs when the session closes, or keeping the commits without refs, would fix it. |
+| H17 | **pumila's undo snapshots show in `git log --all` and stay forever.** Each turn's checkpoint is a commit under `refs/pumila/checkpoints/`; only `/undo` deletes one. | T | Asked for the history as a graph, the model ran `git log --oneline --graph --all`: 8 "pumila checkpoint" commits among the 7 real ones. Its summary of the branches was wrong. In a user's own repo they'd also show in any tool that lists all refs. Deleting the refs when the session closes, or keeping the commits without refs, would fix it. **Fixed in cycle 5.** |
 | H18 | **It checked the result without reading it.** `--tax 0.1` printed 2.41, the same as the default 7%; it reported the option working. | M | The code looked for one argument `"--tax 0.1"` and dropped anything without a `:`, so the option is silently ignored. No test was added for it. Same family as H15. |
 | H19 | **It committed caches after a clean merge.** `git merge` had already made the merge commit; it then ran `git add -A && git commit` "to commit the merge", adding 6 `__pycache__/*.pyc` files. | M | The repo had no `.gitignore`. "Change the last commit's message" then amended that extra commit, not the merge. |
 | H20 | **A `$` in a double-quoted commit message.** `git commit -m "… over $100"` became "over 00" (the shell read `$1`). | M | git's output showed the mangled message; it wasn't noticed. |

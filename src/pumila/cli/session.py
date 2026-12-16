@@ -373,9 +373,10 @@ class Session:
             await self.close()
 
     async def close(self) -> None:
-        """End the session: stop background jobs (dev servers the agent started)."""
+        """End the session: stop background jobs (dev servers the agent started), delete the undo snapshots."""
         for job in await self.workspace.stop_all_jobs():
             self.console.print(f"[dim]Stopped {escape(job.command[:60])} (background job {job.id}).[/]")
+        await asyncio.to_thread(self.agent.checkpoints.discard)
 
     async def _repl(self) -> int:
         assert self.prompt is not None
