@@ -18,7 +18,8 @@ def _source(agent: Any, key: str, now: Any) -> str:
     start = agent.start_config
     if getattr(start, key) != now:
         return "changed this session"
-    return _SOURCE_NAMES.get(start.sources.get(key, ""), "default")
+    source = start.sources.get(key, "")
+    return source if source.startswith("this Mac") else _SOURCE_NAMES.get(source, "default")
 
 
 async def status_rows(agent: Any) -> list[tuple[str, str]]:

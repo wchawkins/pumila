@@ -30,11 +30,37 @@ SUGGESTED: tuple[SuggestedModel, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class MachineTier:
+    """The settings for a Mac with this much memory. Only a `tested` tier (measured on the eval ladder)
+    is applied by itself (config.load_config); `pumila setup` offers an untested one with a yes."""
+    min_ram_gb: float       # total memory as the machine reports it ("16 GB" machines may report a little less)
+    label: str
+    model: str
+    num_ctx: int
+    tested: bool
+    note: str
+
+
+TIERS: tuple[MachineTier, ...] = (
+    MachineTier(0, "8 GB", "qwen3.5:4b", 8192, False, "a smaller model and context leave room for the system"),
+    MachineTier(15, "16 GB", "qwen3.5:9b", 16384, True,
+                "measured on a 16 GB M4 Mac mini; a 32K context ran it out of GPU memory"),
+    MachineTier(23, "24 GB or more", "qwen3.5:9b", 32768, False, "a 32K context means fewer trims of earlier steps"),
+)
+
+
+def tier_for(ram_gb: float | None) -> MachineTier:
+    """The tier for this much memory (None: unknown, assume 16 GB)."""
+    if ram_gb is None:
+        return next(t for t in TIERS if t.tested)
+    return [t for t in TIERS if ram_gb >= t.min_ram_gb][-1]
+
+
 def recommended(ram_gb: float | None) -> SuggestedModel:
     """The model to install first on a machine with this much memory (None: unknown, assume 16 GB)."""
-    if ram_gb is not None and ram_gb < 15:      # "16 GB" machines report a little under 16
-        return next(m for m in SUGGESTED if m.name == "qwen3.5:4b")
-    return next(m for m in SUGGESTED if m.default)
+    name = tier_for(ram_gb).model
+    return next(m for m in SUGGESTED if m.name == name)
 
 
 def optional_extras(ram_gb: float | None) -> list[SuggestedModel]:

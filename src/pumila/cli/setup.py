@@ -4,7 +4,8 @@
   2. Memory and disk: which model fits, and is there room for it?
   3. Models: offer the recommended one (and the other tested one), with sizes, then download it.
   4. git (checkpoints and undo), and on Windows Git Bash (the shell small models do best in).
-  5. Config: if a smaller model was chosen, offer to make it the default.
+  5. Config: if a smaller model was chosen, offer to make it the default; on a Mac whose memory tier
+     hasn't been measured, offer that tier's context size (a no is the default).
 
 `pumila setup --check` only reports. Exit code 0 means ready to use.
 """
@@ -23,7 +24,7 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, Trans
 from ..core import system
 from ..core.config import DEFAULT_MODEL, load_config, set_user_setting, user_config_path
 from ..core.llm import OllamaBackend, OllamaError
-from ..core.models.catalog import optional_extras, recommended
+from ..core.models.catalog import optional_extras, recommended, tier_for
 from ..core.tools.procs import find_git_bash
 
 Ask = Callable[[str, bool], bool]
@@ -68,6 +69,7 @@ class Setup:
         if await self.ollama():
             installed = await self.models()
             await self.default_model(installed)
+            self.default_context()
         self.tools()
         if self.problems:
             self.c.print(f"\n[yellow]Not ready yet:[/] {len(self.problems)} thing(s) above need attention."
@@ -200,6 +202,25 @@ class Setup:
         if self.ask(f"Use {first.name} by default (sets model in {user_config_path()})?", True):
             set_user_setting("model", first.name)
             self.ok(f"Default model: {escape(first.name)}")
+
+    def default_context(self) -> None:
+        """On a Mac whose memory tier isn't measured yet, offer its context size; a tested tier is
+        applied by load_config already. A context the user set is left alone."""
+        ram = system.unified_memory_gb()
+        if ram is None:
+            return
+        tier, cfg = tier_for(ram), load_config()
+        if tier.tested or cfg.num_ctx == tier.num_ctx or "num_ctx" in cfg.sources:
+            return
+        k = tier.num_ctx // 1024
+        article = "an" if str(k)[0] == "8" else "a"
+        self.c.print(f"  [dim]For a Mac with {tier.label}: {article} {k}K context (now {cfg.num_ctx // 1024}K); "
+                     f"{escape(tier.note)}. Not yet measured on pumila's evals.[/]")
+        if self.check_only:
+            return
+        if self.ask(f"Use {article} {k}K context (sets num_ctx in {user_config_path()})?", False):
+            set_user_setting("num_ctx", tier.num_ctx)
+            self.ok(f"Context: {k}K tokens")
 
     def tools(self) -> None:
         if shutil.which("git"):
