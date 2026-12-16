@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from smolcoder.core.tools import Workspace, default_registry, run_tool
-from smolcoder.core.tools.base import ToolContext
-from smolcoder.core.tools.sandbox import MAX_JOBS, SandboxError, kill_all_jobs_now
+from pumila.core.tools import Workspace, default_registry, run_tool
+from pumila.core.tools.base import ToolContext
+from pumila.core.tools.sandbox import MAX_JOBS, SandboxError, kill_all_jobs_now
 from tests.helpers import PY, requires_bash, stopped, ticker, ticking
 
 pytestmark = requires_bash
@@ -122,7 +122,7 @@ async def test_a_trailing_ampersand_doesnt_end_a_background_job(tmp_path):
 
 
 def test_only_a_final_lone_ampersand_is_dropped():
-    from smolcoder.core.tools.builtin import drop_trailing_ampersand
+    from pumila.core.tools.builtin import drop_trailing_ampersand
     assert drop_trailing_ampersand("python3 -m ledger serve --port 8000 > /tmp/s.log 2>&1 &") == \
         ("python3 -m ledger serve --port 8000 > /tmp/s.log 2>&1", True)
     assert drop_trailing_ampersand("npm run dev &  ") == ("npm run dev", True)

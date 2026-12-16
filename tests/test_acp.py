@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder.acp import convert
-from smolcoder.acp.server import AcpServer
-from smolcoder.core.config import Config
+from pumila.acp import convert
+from pumila.acp.server import AcpServer
+from pumila.core.config import Config
 from tests.helpers import posix_only, requires_bash, stopped, ticker, ticking
 
 
@@ -338,7 +338,7 @@ def test_private_stdio_keeps_children_and_prints_out_of_the_stream(tmp_path):
     script = tmp_path / "child.py"
     script.write_text(
         "import os, subprocess, sys\n"
-        "from smolcoder.acp import _private_stdio\n"
+        "from pumila.acp import _private_stdio\n"
         "in_fd, out_fd = _private_stdio()\n"
         "print('stray print')\n"
         "got = subprocess.run([sys.executable, '-c', 'import sys; print(\"child out\"); print(sys.stdin.read())'],"
@@ -360,7 +360,7 @@ class AcpProcess:
         config.write_text(f'mode = "{mode}"\n')
         env = {**os.environ, "OLLAMA_HOST": host, "SMOLCODER_CONFIG": str(config),
                "SMOLCODER_DATA_DIR": str(tmp_path / "data")}
-        self.proc = subprocess.Popen([sys.executable, "-m", "smolcoder.cli.main", "acp"], env=env,  # noqa: S603
+        self.proc = subprocess.Popen([sys.executable, "-m", "pumila.cli.main", "acp"], env=env,  # noqa: S603
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.lines: queue.Queue = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()

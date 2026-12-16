@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from smolcoder.core.tools import sandbox
-from smolcoder.core.tools.sandbox import SandboxError, Workspace
+from pumila.core.tools import sandbox
+from pumila.core.tools.sandbox import SandboxError, Workspace
 from tests.helpers import PY, needs_symlink, requires_bash, sh_path, stopped, ticker, windows_only
 
 
@@ -143,7 +143,7 @@ async def test_command_output_is_capped(ws):
 
 
 def test_output_without_carriage_returns():
-    from smolcoder.core.tools.sandbox import clean_output
+    from pumila.core.tools.sandbox import clean_output
     assert clean_output("a\r\nb\r\n") == "a\nb\n"
     assert clean_output("get 10%\rget 50%\rget 100%\ndone\n") == "get 100%\ndone\n"
     assert clean_output("ok\r\n\r\n") == "ok\n\n"
@@ -212,8 +212,8 @@ def test_windows_path_forms(monkeypatch):
 async def test_the_whole_command_is_in_its_job(ws, tmp_path):
     """Git Bash's bash.exe only launches the real bash. Started before it was in its job, the real bash
     and the program escaped, and a timeout killed the launcher alone (seen in CI: 1 process in the job)."""
-    from smolcoder.core.tools import _winjob
-    from smolcoder.core.tools.procs import ProcessGroup
+    from pumila.core.tools import _winjob
+    from pumila.core.tools.procs import ProcessGroup
 
     marker = tmp_path / "ticks"
     group = await ProcessGroup.start(ticker(marker), ws.root, ws.command_env())

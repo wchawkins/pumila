@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from smolcoder.core.tools.checkpoint import REF_PREFIX, Checkpointer, CheckpointError
+from pumila.core.tools.checkpoint import REF_PREFIX, Checkpointer, CheckpointError
 from tests.helpers import posix_only
 
 
@@ -189,9 +189,9 @@ def _plant_git_commands(root, marker):
 
 @posix_only        # the git config commands are sh; the protection itself is the same on every OS
 def test_the_repos_own_git_commands_never_run(repo, tmp_path):
-    from smolcoder.core.project_init import _git_files
-    from smolcoder.core.tools.builtin import _workspace_files
-    from smolcoder.core.tools.sandbox import Workspace
+    from pumila.core.project_init import _git_files
+    from pumila.core.tools.builtin import _workspace_files
+    from pumila.core.tools.sandbox import Workspace
 
     marker = tmp_path / "ran"
     _plant_git_commands(repo, marker)
@@ -223,7 +223,7 @@ def test_undo_stays_in_the_workspace_when_the_repo_points_elsewhere(repo, tmp_pa
     git(repo, "config", "core.worktree", victim.as_posix())
     assert "v.txt" in git(repo, "ls-files", "--others"), "plain git should follow core.worktree"
 
-    from smolcoder.core.project_init import _git_files
+    from pumila.core.project_init import _git_files
     cp = Checkpointer(repo)
     cp.begin()
     cp.end_turn()

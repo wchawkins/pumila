@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.router import Router, rule_category
+from pumila.core.llm import OllamaBackend
+from pumila.core.router import Router, rule_category
 from tests.test_agent import collect, make_agent, say, types
 
 CTX = 16384
@@ -126,7 +126,7 @@ async def test_agent_auto_routes_once_per_task(mock_ollama_host, mock, proj):
 
 
 def test_router_config_from_user_toml(tmp_path, monkeypatch):
-    from smolcoder.core.config import load_config
+    from pumila.core.config import load_config
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text('model = "auto"\n[router]\nswitch_margin = 0.05\nroles = { debug = ["gemma4:12b-it-qat"] }\n')
     monkeypatch.setenv("SMOLCODER_CONFIG", str(cfg_file))

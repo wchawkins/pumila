@@ -6,7 +6,7 @@ import io
 import pytest
 from rich.console import Console
 
-from smolcoder.cli.render import (
+from pumila.cli.render import (
     MarkdownBlocks,
     Renderer,
     StopRun,
@@ -14,7 +14,7 @@ from smolcoder.cli.render import (
     Working,
     working_label,
 )
-from smolcoder.core.agent.events import ApprovalRequest, Content, Done, ToolCall, ToolResult
+from pumila.core.agent.events import ApprovalRequest, Content, Done, ToolCall, ToolResult
 
 
 def render(*events, markdown=True) -> str:
@@ -118,15 +118,15 @@ ACTIVITY = [
 
 
 def test_a_malformed_call_from_the_real_validator_is_recognised():
-    from smolcoder.cli.render import activity_line
-    from smolcoder.core.tools import default_registry
+    from pumila.cli.render import activity_line
+    from pumila.core.tools import default_registry
     problem = default_registry().get("edit_file").validate({})
     assert activity_line("edit_file", {}, False, problem)[0].startswith("The model made a malformed request")
 
 
 @pytest.mark.parametrize("name,args,ok,output,expected", ACTIVITY)
 def test_activity_lines(name, args, ok, output, expected):
-    from smolcoder.cli.render import activity_line
+    from pumila.cli.render import activity_line
     assert activity_line(name, args, ok, output)[0] == expected
 
 
@@ -184,7 +184,7 @@ async def test_menu_keys(keys, expected):
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
-    from smolcoder.cli.render import approval_options, choose
+    from pumila.cli.render import approval_options, choose
     with create_pipe_input() as inp:
         inp.send_text(keys)
         assert await choose("Run this command?", approval_options(RUN_LS), tty_in=inp,
@@ -250,7 +250,7 @@ async def test_stray_enter_does_not_answer_the_next_question():
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
-    from smolcoder.cli.render import approval_options, choose
+    from pumila.cli.render import approval_options, choose
     with create_pipe_input() as inp:
         inp.send_text("y\r")                 # the old habit: y, then Enter
         assert await choose("Make this change?", approval_options(RUN_LS), tty_in=inp, tty_out=DummyOutput()) == "yes"
@@ -260,9 +260,9 @@ async def test_stray_enter_does_not_answer_the_next_question():
 
 async def test_lines_from_the_real_tools(tmp_path):
     """activity_line reads the tools' own wording: run the real tools so a change there shows up here."""
-    from smolcoder.cli.render import activity_line
-    from smolcoder.core.tools import Workspace, default_registry, run_tool
-    from smolcoder.core.tools.base import ToolContext
+    from pumila.cli.render import activity_line
+    from pumila.core.tools import Workspace, default_registry, run_tool
+    from pumila.core.tools.base import ToolContext
     (tmp_path / "app.py").write_text("def greet():\n    return 'hi'\n")
     ctx, reg = ToolContext(Workspace(tmp_path), command_timeout=10), default_registry()
 
@@ -292,7 +292,7 @@ async def test_lines_from_the_real_tools(tmp_path):
 
 
 def test_starting_in_the_background_says_it_keeps_running():
-    from smolcoder.cli.render import approval_question, working_label
+    from pumila.cli.render import approval_question, working_label
     req = ApprovalRequest("c1", "run_command", {"command": "python3 app.py", "background": True}, "Run: python3 app.py")
     assert approval_question(req) == "Start this in the background? It keeps running until you stop it or quit."
     assert working_label("run_command", {"command": "python3 app.py", "background": True}) == "Starting python3 app.py"

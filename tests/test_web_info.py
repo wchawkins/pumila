@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.server.app import create_app
-from smolcoder.server.info_api import latest_release
+from pumila.core.llm import OllamaBackend
+from pumila.server.app import create_app
+from pumila.server.info_api import latest_release
 
 TOKEN = "t" * 43
 
@@ -45,7 +45,7 @@ def test_folder_browser_refuses_what_it_cant_list(client, tmp_path):
 
 
 def test_folder_browser_refuses_windows_network_paths(client, monkeypatch):
-    monkeypatch.setattr("smolcoder.server.info_api.sys.platform", "win32")
+    monkeypatch.setattr("pumila.server.info_api.sys.platform", "win32")
     for path in (r"\\server\share", "//server/share"):
         r = client.get("/api/fs/dirs", params={"path": path})
         assert r.status_code == 400 and "Network folders" in r.text

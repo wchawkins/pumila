@@ -5,12 +5,12 @@ import copy
 
 import pytest
 
-from smolcoder.core.agent import Agent, ApprovalRequest, Decision
-from smolcoder.core.agent.loop import REPEAT_STOP, RepeatedLines, parse_text_tool_calls
-from smolcoder.core.config import Config
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.models import ModelManager
-from smolcoder.core.tools import Workspace, default_registry
+from pumila.core.agent import Agent, ApprovalRequest, Decision
+from pumila.core.agent.loop import REPEAT_STOP, RepeatedLines, parse_text_tool_calls
+from pumila.core.config import Config
+from pumila.core.llm import OllamaBackend
+from pumila.core.models import ModelManager
+from pumila.core.tools import Workspace, default_registry
 
 
 def tc(name, **args):

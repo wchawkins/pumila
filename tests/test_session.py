@@ -7,9 +7,9 @@ import pytest
 from prompt_toolkit.document import Document
 from rich.console import Console
 
-from smolcoder.cli.session import COMMANDS, HELP, Session, SlashCompleter, input_hint
-from smolcoder.core.agent.events import ApprovalRequest, Decision
-from smolcoder.core.config import Config
+from pumila.cli.session import COMMANDS, HELP, Session, SlashCompleter, input_hint
+from pumila.core.agent.events import ApprovalRequest, Decision
+from pumila.core.config import Config
 from tests.helpers import needs_symlink, posix_only, requires_bash
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder import evals
+from pumila import evals
 
 TASKS_DIR = Path(__file__).resolve().parent.parent / "evals" / "tasks"
 LIB = TASKS_DIR.parent / "lib.sh"

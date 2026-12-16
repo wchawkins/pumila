@@ -34,7 +34,7 @@ def ndjson(obj: dict) -> str:
 # What the browser is told when Ollama doesn't answer. The exception's own text stays out of responses
 # (it can carry internals such as paths); the server's log has it.
 UNREACHABLE = "Ollama isn't reachable. Is it running?"
-log = logging.getLogger("smolcoder.server")
+log = logging.getLogger("pumila.server")
 
 
 def unreachable(e: Exception) -> str:

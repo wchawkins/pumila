@@ -6,8 +6,8 @@ import socket
 
 import pytest
 
-from smolcoder.cli import main as cli_main
-from smolcoder.cli.main import _stdin_is_piped, build_parser, main
+from pumila.cli import main as cli_main
+from pumila.cli.main import _stdin_is_piped, build_parser, main
 
 
 def tc(name, **args):

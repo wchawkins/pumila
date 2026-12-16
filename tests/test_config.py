@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from smolcoder.core.config import is_cloud_model, load_config
+from pumila.core.config import is_cloud_model, load_config
 from tests.helpers import needs_symlink
 
 

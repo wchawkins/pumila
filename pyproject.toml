@@ -37,20 +37,20 @@ dependencies = [
 dev = ["pytest>=8.2", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]
-smolcoder = "smolcoder.cli.main:main"
+smolcoder = "pumila.cli.main:main"
 
 [project.urls]
 Repository = "https://github.com/wchawkins/smolcoder"
 Issues = "https://github.com/wchawkins/smolcoder/issues"
 
 [tool.hatch.version]
-path = "src/smolcoder/__init__.py"
+path = "src/pumila/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/smolcoder"]
+packages = ["src/pumila"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"CHANGELOG.md" = "smolcoder/CHANGELOG.md"     # the web UI's "What's new"
+"CHANGELOG.md" = "pumila/CHANGELOG.md"     # the web UI's "What's new"
 
 # The source archive: what's needed to build, test and run the evals. Listed explicitly, so local files
 # (eval results, data/, .venv, notes) can never slip in, whatever .gitignore says.

@@ -33,7 +33,7 @@ WHEEL_NEEDS = ("smolcoder/core/prompts/agent.md", "smolcoder/server/static/app.j
                "smolcoder/server/static/index.html", "smolcoder/server/static/favicon.svg", "smolcoder/cli/setup.py",
                "smolcoder/CHANGELOG.md")
 SDIST_NEEDS = ("pyproject.toml", "README.md", "LICENSE", "install.sh", "install.ps1", "evals/lib.sh",
-               "src/smolcoder/__init__.py", "tests/fixtures/mock_ollama.py")
+               "src/pumila/__init__.py", "tests/fixtures/mock_ollama.py")
 SDIST_NEVER = ("evals/results", "data/", ".venv", ".github", ".claude", "CLAUDE.md")
 
 
@@ -139,7 +139,7 @@ def main() -> None:
 
             # The installed copy, not this checkout.
             python = tmp / "tools" / "smolcoder" / ("Scripts/python.exe" if WINDOWS else "bin/python")
-            r = run([str(python), "-c", "import smolcoder; print(smolcoder.__file__)"], env, tmp)
+            r = run([str(python), "-c", "import pumila; print(pumila.__file__)"], env, tmp)
             assert Path(r.stdout.strip()).resolve().is_relative_to(tmp.resolve()), "imported the wrong copy"
     finally:
         ollama.kill()

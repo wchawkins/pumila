@@ -6,13 +6,13 @@ import io
 import pytest
 from rich.console import Console
 
-from smolcoder.cli import setup as setup_mod
-from smolcoder.cli.main import main
-from smolcoder.cli.setup import Setup
-from smolcoder.core import system
-from smolcoder.core.config import load_config, set_user_setting, user_config_path
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.models.catalog import SUGGESTED, optional_extras, recommended
+from pumila.cli import setup as setup_mod
+from pumila.cli.main import main
+from pumila.cli.setup import Setup
+from pumila.core import system
+from pumila.core.config import load_config, set_user_setting, user_config_path
+from pumila.core.llm import OllamaBackend
+from pumila.core.models.catalog import SUGGESTED, optional_extras, recommended
 
 
 class Answers:
@@ -202,7 +202,7 @@ def test_the_command_line(mock_ollama_host, monkeypatch, machine, capsys):
 def test_the_web_ui_gets_the_same_list(mock_ollama_host):
     from fastapi.testclient import TestClient
 
-    from smolcoder.server.app import create_app
+    from pumila.server.app import create_app
     app = create_app(OllamaBackend(mock_ollama_host), token="t", extra_hosts=("testserver",))
     with TestClient(app) as c:
         r = c.get("/api/models/suggested", headers={"Authorization": "Bearer t"})

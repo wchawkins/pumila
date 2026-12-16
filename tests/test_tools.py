@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from smolcoder.core.tools import Workspace, default_registry, run_tool
-from smolcoder.core.tools.base import ToolContext
+from pumila.core.tools import Workspace, default_registry, run_tool
+from pumila.core.tools.base import ToolContext
 from tests.helpers import windows_only
 
 REG = default_registry()
@@ -157,7 +157,7 @@ async def test_run_command(ctx):
 
 
 async def test_a_cd_to_the_wrong_folder_is_refused_before_asking(ctx, tmp_path):
-    from smolcoder.core.tools.builtin import ToolFailure
+    from pumila.core.tools.builtin import ToolFailure
     cmd = REG.get("run_command")
     root = ctx.workspace.root
     (root / "sub").mkdir()

@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder.core.llm.ollama import _normalise_host
-from smolcoder.core.prompts import render_system_prompt
-from smolcoder.core.tools import procs
-from smolcoder.core.tools.builtin import RUN_COMMAND
-from smolcoder.core.tools.sandbox import Workspace, too_broad
+from pumila.core.llm.ollama import _normalise_host
+from pumila.core.prompts import render_system_prompt
+from pumila.core.tools import procs
+from pumila.core.tools.builtin import RUN_COMMAND
+from pumila.core.tools.sandbox import Workspace, too_broad
 
-SRC = Path(__file__).resolve().parent.parent / "src" / "smolcoder"
+SRC = Path(__file__).resolve().parent.parent / "src" / "pumila"
 
 
 def _calls():

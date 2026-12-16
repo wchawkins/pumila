@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from smolcoder.core.tools.edit import EditError, apply_edit, unified_diff
+from pumila.core.tools.edit import EditError, apply_edit, unified_diff
 
 SRC = """def add(a, b):
     return a + b
