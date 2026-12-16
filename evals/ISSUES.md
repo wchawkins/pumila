@@ -186,6 +186,14 @@ Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on 
 
 **Closed as measured:** H6 (trims near their floor; the time is in the reads), H7 (~3 s once per model load). The larger costs are the ordinary steps and large reads, which depend on what the model chooses to read.
 
+## Cycle 5 (2026-12-16): H12 and H16, code only
+
+Two fixes from the scripted CLI session, in the terminal's commands only: the prompt, tools and agent loop are unchanged, so the ladder wasn't run.
+
+- **H12:** `Checkpointer.is_git` is checked again until the folder is a repo, so checkpoints after a `git init` are git snapshots. Each checkpoint keeps its own kind, so `/undo` goes back through both. `/diff` words its note by the checkpoint shown: a turn begun before git says so, and `/diff session` starts at the first git snapshot when the folder became a repo during the session, and says that.
+- **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
+- Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with. H13–H15 are recorded as the model's.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
@@ -233,11 +241,11 @@ One terminal session on 0.5.0, typed by a script in a pseudo-terminal: 7 request
 | # | Issue | Class | Notes |
 |---|---|---|---|
 | H11 | **It fixes a bug that isn't there.** Told that `todo.py done 99` crashes (it didn't: it printed "not found" and exited 1), it read the code, wrote "The code already exits with status 1", gave a made-up reason, and changed it anyway. | P / M | It never ran the command first. The change was worse: `complete()` now calls `sys.exit(1)` instead of returning False, and the test was rewritten to expect `SystemExit`. Like H5, it goes along with the user over its own evidence. |
-| H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. |
+| H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. **Fixed in cycle 5.** |
 | H13 | **Git's warnings aren't passed on.** With no git name and email set, each commit printed git's "configured automatically" warning, and the commits got an address made from the user name and the machine's hostname. | M | The model reported "Done" three times without mentioning it. In a repo that's later pushed, that address becomes public. |
 | H14 | **Test data left in the app's own data file.** The first test run wrote an "Item" entry into the real `todos.json` before the tests were isolated in a temp folder. | M | It was never cleaned up, and it showed in every later `list`. |
 | H15 | **"All tests pass" with no tests.** After the first task it had only run the CLI by hand. | P / M | A small overclaim, but the user can't tell it from a real test run. |
-| H16 | **`/stats` reads cached prompt tokens as processed.** "Read 21,661 prompt tokens in 2 s" (Ollama's `prompt_eval_count` includes the reused prefix), which looks like 10K tokens/s. | T | The session log's `extends_last` and Ollama's prefix-cache lines tell the two apart. |
+| H16 | **`/stats` reads cached prompt tokens as processed.** "Read 21,661 prompt tokens in 2 s" (Ollama's `prompt_eval_count` includes the reused prefix), which looks like 10K tokens/s. | T | The session log's `extends_last` and Ollama's prefix-cache lines tell the two apart. **Fixed in cycle 5.** |
 
 Trims, already measured (H6): 2 of them cost 60 s of the 389 s, one 38 s of a task's 85 s. The first request spent 7.8 s on the fixed prompt (H7).
 

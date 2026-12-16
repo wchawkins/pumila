@@ -4,6 +4,11 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In a folder that became a git repo during the session (the agent ran `git init`), `/diff` said "Not a git repo" and showed only the files the agent wrote, and `/status` said "not a git repo". Changes after that now use git snapshots, so `/diff` also shows what commands changed, and `/undo` still goes back through the changes from before.
+- `/stats` showed the prompt as "Read 21,661 prompt tokens in 2 s", which looked like 10,000 tokens a second. Ollama's count includes the part of the prompt it reused from the step before; `/stats` now gives the tokens sent and the processing time separately.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

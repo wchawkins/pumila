@@ -53,6 +53,8 @@ class Changes:
     files: list[tuple[str, int | None, int | None]]
     patch: str
     patch_files: int = 0
+    git: bool = False               # from a git snapshot: every change is shown, not only the agent's writes
+    since_git_init: bool = False    # a session diff that starts where the folder became a git repo
 
 
 def _fit(files: list[tuple[str, int | None, int | None]], budget: int) -> list[str]:
@@ -80,10 +82,18 @@ class _Checkpoint:
 class Checkpointer:
     def __init__(self, root: Path):
         self.root = root
-        self.is_git = (root / ".git").exists() and shutil.which("git") is not None
+        self._is_git = False
         self._stack: list[_Checkpoint] = []
         self._active: _Checkpoint | None = None
         self._autocrlf_on: bool | None = None
+
+    @property
+    def is_git(self) -> bool:
+        """Whether the workspace is a git repo. Checked again until it is: the agent may run `git init`
+        during a session. Checkpoints taken before that keep their saved copies of files."""
+        if not self._is_git:
+            self._is_git = (self.root / ".git").exists() and shutil.which("git") is not None
+        return self._is_git
 
     # ---- git plumbing ----
 
@@ -173,6 +183,12 @@ class Checkpointer:
         if not self._stack:
             return None
         base = self._stack[0] if session else self._stack[-1]
+        first_git = next((cp for cp in self._stack if cp.git_commit), None)
+        if session and not base.git_commit and first_git:
+            # The folder became a git repo during the session: the journal doesn't cover what came after.
+            changes = self._changes_git(first_git.git_commit, patch_lines)
+            changes.since_git_init = True
+            return changes
         if base.git_commit:
             return self._changes_git(base.git_commit, patch_lines)
         return self._changes_journal(self._stack if session else self._stack[-1:], patch_lines)
@@ -192,7 +208,7 @@ class Checkpointer:
         patch = self._git("diff-tree", "-p", *args, "--", *(f":(literal){p}" for p in shown)) if shown else b""
         files = [(p.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace"), a, r)
                  for p, a, r in files]
-        return Changes(files, patch.decode("utf-8", errors="replace"), len(shown))
+        return Changes(files, patch.decode("utf-8", errors="replace"), len(shown), git=True)
 
     def _changes_journal(self, checkpoints: list[_Checkpoint], patch_lines: int) -> Changes:
         before: dict[str, bytes | None] = {}
