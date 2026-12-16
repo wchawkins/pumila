@@ -1,9 +1,9 @@
 # pumila
 
-**An on-prem code agent built for small local models and machines with limited GPU memory.**
+**An on-prem code agent built for small local models on Apple Silicon Macs: the Mac mini and the smaller Mac Studio.**
 
 pumila runs entirely on your own hardware through [Ollama](https://ollama.com). No cloud API, no telemetry.
-It's designed around what small models (roughly 4–14B parameters) and modest machines (a 16 GB laptop or mini PC) can do reliably:
+It's designed around what small models (roughly 4–14B parameters) can do reliably in a Mac's shared memory, and it's measured on a 16 GB M4 Mac mini. It also runs on Linux and Windows:
 
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
@@ -145,9 +145,19 @@ Keep the model file at or under ~10 GB so the OS and your apps keep enough memor
 
 Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
+**By memory.** On an Apple Silicon Mac the GPU shares the system memory, so memory decides the model and the context size (`TIERS` in `core/models/catalog.py`):
+
+| Memory | Model | Context | Measured |
+|---|---|---|---|
+| 8 GB | `qwen3.5:4b` | 8K | No |
+| 16 GB | `qwen3.5:9b` | 16K | Yes, on the eval ladder (a 32K context ran out of GPU memory) |
+| 24 GB or more | `qwen3.5:9b` | 32K | No |
+
+Only a measured row is used by itself. For the others, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win.
+
 ## Configuration
 
-Settings come from (later wins): defaults → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
+Settings come from (later wins): defaults → this Mac's measured memory row (see [By memory](https://github.com/wchawkins/pumila#which-models-fit-in-16-gb)) → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
 
 ```toml
 model = "qwen3.5:9b"      # or "auto"

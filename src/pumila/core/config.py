@@ -1,4 +1,7 @@
-"""Configuration: built-in defaults < user config < project config < command-line flags.
+"""Configuration: built-in defaults < this Mac < user config < project config < command-line flags.
+
+"This Mac": on Apple Silicon, the settings for its memory (models/catalog.py: TIERS), but only for a
+tier measured on the eval ladder. `Config()` itself never depends on the machine (evals build it directly).
 
 User config:    ~/.config/pumila/config.toml (macOS: ~/Library/Application Support/pumila/config.toml)
 Project config: <workspace>/.pumila/config.toml
@@ -100,8 +103,8 @@ def user_config_path() -> Path:
     return Path(override) if override else app_dir(user_config_dir) / "config.toml"
 
 
-def set_user_setting(key: str, value: str) -> Path:
-    """Set a top-level string setting in the user config, keeping the rest of the file as it is.
+def set_user_setting(key: str, value: str | int) -> Path:
+    """Set a top-level string or number setting in the user config, keeping the rest of the file as it is.
 
     Replaces the key's line if it's set at the top level, else adds it at the top: TOML keys after a
     [table] header belong to that table.
@@ -174,8 +177,23 @@ def _coerce(cfg: Config, data: dict[str, Any], source: str, allowed: set[str] | 
     return replace(cfg, notes=notes, sources={**cfg.sources, **dict.fromkeys(updates, source)}, **updates)
 
 
+def _for_this_mac(cfg: Config) -> Config:
+    """The tested settings for this Mac's memory, where they differ from the built-in defaults."""
+    from . import system
+    from .models.catalog import tier_for
+
+    ram = system.unified_memory_gb()
+    if ram is None:
+        return cfg
+    tier = tier_for(ram)
+    if not tier.tested:
+        return cfg
+    data = {k: v for k, v in (("model", tier.model), ("num_ctx", tier.num_ctx)) if getattr(cfg, k) != v}
+    return _coerce(cfg, data, f"this Mac ({ram:.0f} GB)", None) if data else cfg
+
+
 def load_config(workspace: Path | None = None, overrides: dict[str, Any] | None = None) -> Config:
-    cfg = Config()
+    cfg = _for_this_mac(Config())
     data, problem = _read_toml(user_config_path())
     cfg = _coerce(cfg, data, "user config", None, problem)
     if workspace is not None:

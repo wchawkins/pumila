@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import functools
 import os
 import platform
 import re
@@ -38,6 +39,18 @@ def total_ram_gb() -> float | None:
         return int(m.group(1)) * 1024 / GB if m else None
     except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
         return None
+
+
+def apple_silicon() -> bool:
+    """A Mac with Apple's own chip: its GPU shares the system memory, so memory decides what fits."""
+    return PLATFORM == "darwin" and platform.machine() == "arm64"
+
+
+@functools.cache
+def unified_memory_gb() -> float | None:
+    """Total memory on Apple Silicon, read once per process (load_config uses it for every session).
+    None elsewhere: on other machines system memory isn't what the GPU has."""
+    return total_ram_gb() if apple_silicon() else None
 
 
 def models_dir() -> Path:

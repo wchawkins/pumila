@@ -4,6 +4,10 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings by memory on Apple Silicon Macs: a table of the model and context size for 8 GB, 16 GB and 24 GB or more. Only the 16 GB row has been measured, and it matches the defaults, so nothing changes by itself yet. On a Mac with another amount of memory, `pumila setup` suggests that row's context size and sets it only after a yes. `/status` names "this Mac" when a measured row set a value.
+
 ## [0.4.0] - 2026-12-15
 
 ### Changed
