@@ -26,7 +26,7 @@ These are the protections pumila promises. A way around any of them is a vulnera
 - **Approvals.**
   - In `ask` mode, writes and commands don't run without the user's approval; in `auto-edit`, commands don't.
   - In `read-only` mode, they're impossible.
-  - A project's `.smolcoder/config.toml` can't loosen the mode, allow secrets or change the router.
+  - A project's `.pumila/config.toml` (or `.smolcoder/config.toml`, its name before 0.4.0) can't loosen the mode, allow secrets or change the router.
 - **Command environment.** Variables that look like credentials are removed before agent commands run. Stopping a run kills the command's whole process group.
 - **Editor adapter (`pumila acp`).** Nothing a tool runs can read the editor's messages or write into the protocol stream.
 - **Web UI.**

@@ -13,6 +13,8 @@ It's designed around what small models (roughly 4–14B parameters) and modest m
 
 > **Status: pre-alpha.** The agent works in the terminal, in editors (Zed, JetBrains IDEs, VS Code) and in a web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/pumila#roadmap).
 
+> **Formerly smolcoder.** pumila was called smolcoder until 0.4.0. Coming from it? Install `pumila-ai` and use the `pumila` command; your chats, your config and a project's `SMOLCODER.md` and `.smolcoder/config.toml` are still read.
+
 ## Install
 
 **macOS and Linux:**
@@ -81,9 +83,9 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 
 **Dev servers:** when you want to see what the agent built, it can start a server in the background (after you approve it, in the default mode). pumila shows the address, keeps the server running while you work, lists it in `/jobs`, and stops it when you quit. At most three run at once. A one-shot `pumila run` stops them when it finishes.
 
-**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
+**Project instructions:** put notes for the agent in `AGENTS.md` (or `SMOLCODER.md`, from before the rename) at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
 
-**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted. For the same reason it can lower `num_ctx` but not raise it above yours, and it can't choose an Ollama cloud model.
+**Project config:** `.pumila/config.toml` (or, without one, `.smolcoder/config.toml` from before the rename) can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted. For the same reason it can lower `num_ctx` but not raise it above yours, and it can't choose an Ollama cloud model.
 
 ## Use it in your editor
 
@@ -145,7 +147,7 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 30 tokens/s a
 
 ## Configuration
 
-Settings come from (later wins): defaults → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows) → the project's `.smolcoder/config.toml` → command-line flags.
+Settings come from (later wins): defaults → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
 
 ```toml
 model = "qwen3.5:9b"      # or "auto"

@@ -7,7 +7,7 @@ Modes, from safest to least safe:
   full-auto   nothing asks (use only in a throwaway checkout or container)
 
 Only the user can choose the mode (CLI flag or user config). A project's
-own .smolcoder/config.toml can never loosen it, because a cloned repo is
+own .pumila/config.toml can never loosen it, because a cloned repo is
 untrusted input.
 """
 from __future__ import annotations

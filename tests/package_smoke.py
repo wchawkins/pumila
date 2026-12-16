@@ -45,8 +45,8 @@ def one(paths) -> Path:
 
 
 def check_contents(dist: Path) -> Path:
-    wheel = one(dist.glob("pumila-*.whl"))
-    sdist = one(dist.glob("pumila-*.tar.gz"))
+    wheel = one(dist.glob("pumila_ai-*.whl"))
+    sdist = one(dist.glob("pumila_ai-*.tar.gz"))
     names = set(zipfile.ZipFile(wheel).namelist())
     missing = [n for n in WHEEL_NEEDS if n not in names]
     assert not missing, f"the wheel is missing {missing}"
