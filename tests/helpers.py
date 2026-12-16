@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder.core.tools.procs import shell
+from pumila.core.tools.procs import shell
 
 WINDOWS = sys.platform == "win32"
 # The Python running the tests, quoted for the command shell (forward slashes: Git Bash reads C:/x).

@@ -1,18 +1,18 @@
 # Evals
 
-Realistic coding tasks, from one-line fixes to small apps, that score how well smolcoder and each model do as an agent. They drive prompt and tool changes and the router's default roles. Changes are measured, not guessed.
+Realistic coding tasks, from one-line fixes to small apps, that score how well pumila and each model do as an agent. They drive prompt and tool changes and the router's default roles. Changes are measured, not guessed.
 
-The tasks form a difficulty ladder of five tiers. The easy tiers show whether smolcoder is dependable; the hard ones show where a small local model's ceiling is.
+The tasks form a difficulty ladder of five tiers. The easy tiers show whether pumila is dependable; the hard ones show where a small local model's ceiling is.
 
 ## Running
 
 ```bash
-smolcoder eval -m qwen3.5:9b,gemma4:12b-it-qat          # every task, both models
-smolcoder eval -m all --only fix-pagination,json-config  # every installed model with tool calling, two tasks
-smolcoder eval --tiers 1-3 --trials 3                    # the easier tiers, three seeds
-smolcoder eval --trials 3 --tier-trials 4=1,5=1          # three seeds, but one for tiers 4 and 5
-smolcoder eval --report evals/results/<run>/results.jsonl
-smolcoder eval --report evals/results/<after>/results.jsonl --compare evals/results/<before>/results.jsonl
+pumila eval -m qwen3.5:9b,gemma4:12b-it-qat          # every task, both models
+pumila eval -m all --only fix-pagination,json-config  # every installed model with tool calling, two tasks
+pumila eval --tiers 1-3 --trials 3                    # the easier tiers, three seeds
+pumila eval --trials 3 --tier-trials 4=1,5=1          # three seeds, but one for tiers 4 and 5
+pumila eval --report evals/results/<run>/results.jsonl
+pumila eval --report evals/results/<after>/results.jsonl --compare evals/results/<before>/results.jsonl
 ```
 
 - **Runtime:** on a 16 GB M4 Mac Mini, tiers 1–2 take about 13 minutes per trial with `qwen3.5:9b` and 25 with `gemma4:12b-it-qat`. Tiers 3–5 take from 15 minutes to over an hour, depending on how many tasks run to their time limit. The GPU is busy the whole time.
@@ -58,7 +58,7 @@ Two more sections follow the tables:
 1. **Freeze what's measured.** Prompts and tasks are read while a run goes on, so a long run that uses the working checkout measures whatever is edited during it. Run long evals from a git worktree of the commit being measured, with the results written back into this checkout:
    ```bash
    git worktree add /tmp/sc-<name> <commit>
-   PYTHONPATH=/tmp/sc-<name>/src .venv/bin/smolcoder eval --tasks /tmp/sc-<name>/evals/tasks \
+   PYTHONPATH=/tmp/sc-<name>/src .venv/bin/pumila eval --tasks /tmp/sc-<name>/evals/tasks \
        --out evals/results/<name> ...
    ```
    `run.json` records the code and tasks folders and their commits, so check them there.

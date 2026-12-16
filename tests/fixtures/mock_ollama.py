@@ -1,6 +1,6 @@
 """A small fake Ollama server for tests (CI has no GPU and no real models).
 
-Implements the endpoints smolcoder uses. Chat replies are scripted: tests
+Implements the endpoints pumila uses. Chat replies are scripted: tests
 put response "turns" in `SCRIPT`; each turn is a list of message dicts that
 are streamed as chunks. With an empty script it replies "Hello **world**".
 """

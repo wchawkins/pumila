@@ -1,7 +1,7 @@
 """Context trimming: what counts as out of date, what goes first, and how far it trims."""
 from __future__ import annotations
 
-from smolcoder.core.agent.context import (
+from pumila.core.agent.context import (
     APPLIED,
     ELIDED,
     SUPERSEDED,

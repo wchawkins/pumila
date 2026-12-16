@@ -1,4 +1,4 @@
-"""`smolcoder setup`: what it reports, what it asks, and that it changes nothing without a yes."""
+"""`pumila setup`: what it reports, what it asks, and that it changes nothing without a yes."""
 from __future__ import annotations
 
 import io
@@ -6,13 +6,13 @@ import io
 import pytest
 from rich.console import Console
 
-from smolcoder.cli import setup as setup_mod
-from smolcoder.cli.main import main
-from smolcoder.cli.setup import Setup
-from smolcoder.core import system
-from smolcoder.core.config import load_config, set_user_setting, user_config_path
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.models.catalog import SUGGESTED, optional_extras, recommended
+from pumila.cli import setup as setup_mod
+from pumila.cli.main import main
+from pumila.cli.setup import Setup
+from pumila.core import system
+from pumila.core.config import load_config, set_user_setting, user_config_path
+from pumila.core.llm import OllamaBackend
+from pumila.core.models.catalog import SUGGESTED, optional_extras, recommended
 
 
 class Answers:
@@ -70,7 +70,7 @@ async def test_check_names_what_is_missing_and_changes_nothing(mock_ollama_host,
     assert await s.run() == 1
     text = out.getvalue()
     assert "qwen3.5:9b (6.6 GB" in text and "isn't installed" in text and "Optional: gemma4:12b-it-qat" in text
-    assert "Run smolcoder setup to fix them" in text
+    assert "Run pumila setup to fix them" in text
     assert not any(m["name"] == "qwen3.5:9b" for m in mock.MODELS)
 
 
@@ -99,7 +99,7 @@ async def test_a_small_machine_gets_the_small_model_and_can_make_it_the_default(
     s, out = run(mock_ollama_host, ask=answers)
     assert await s.run() == 0
     assert answers.asked[0] == "Download qwen3.5:4b (3.3 GB)?" and "Use qwen3.5:4b by default" in answers.asked[1]
-    assert "not tested on smolcoder's evals" in out.getvalue()
+    assert "not tested on pumila's evals" in out.getvalue()
     assert load_config().model == "qwen3.5:4b"
 
 
@@ -202,7 +202,7 @@ def test_the_command_line(mock_ollama_host, monkeypatch, machine, capsys):
 def test_the_web_ui_gets_the_same_list(mock_ollama_host):
     from fastapi.testclient import TestClient
 
-    from smolcoder.server.app import create_app
+    from pumila.server.app import create_app
     app = create_app(OllamaBackend(mock_ollama_host), token="t", extra_hosts=("testserver",))
     with TestClient(app) as c:
         r = c.get("/api/models/suggested", headers={"Authorization": "Bearer t"})

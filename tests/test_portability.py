@@ -1,4 +1,4 @@
-"""Checks that keep smolcoder working beyond macOS and Linux."""
+"""Checks that keep pumila working beyond macOS and Linux."""
 from __future__ import annotations
 
 import ast
@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder.core.llm.ollama import _normalise_host
-from smolcoder.core.prompts import render_system_prompt
-from smolcoder.core.tools import procs
-from smolcoder.core.tools.builtin import RUN_COMMAND
-from smolcoder.core.tools.sandbox import Workspace, too_broad
+from pumila.core.llm.ollama import _normalise_host
+from pumila.core.prompts import render_system_prompt
+from pumila.core.tools import procs
+from pumila.core.tools.builtin import RUN_COMMAND
+from pumila.core.tools.sandbox import Workspace, too_broad
 
-SRC = Path(__file__).resolve().parent.parent / "src" / "smolcoder"
+SRC = Path(__file__).resolve().parent.parent / "src" / "pumila"
 
 
 def _calls():
@@ -97,7 +97,7 @@ def test_the_prompt_on_windows_names_the_shell(tmp_path, monkeypatch, kind, says
 def test_powershell_gets_the_command_encoded():
     argv = procs.Shell("powershell", "pwsh", "PowerShell").argv('Write-Output "a & b"; python x.py')
     script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16-le")
-    assert 'Write-Output "a & b"; python x.py\n' in script and "exit $smolcoderCode" in script
+    assert 'Write-Output "a & b"; python x.py\n' in script and "exit $pumilaCode" in script
     assert "-NoProfile" in argv and "-NonInteractive" in argv
 
 

@@ -12,4 +12,4 @@ labels: enhancement
 
 **Does it fit small machines?**
 
-<!-- smolcoder is built for small models and one model in memory. How does this idea work within that? -->
+<!-- pumila is built for small models and one model in memory. How does this idea work within that? -->

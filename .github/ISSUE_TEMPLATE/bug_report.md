@@ -15,7 +15,7 @@ labels: bug
 
 **Environment**
 
-- smolcoder version (`smolcoder --version`):
+- pumila version (`pumila --version`):
 - Ollama version (`ollama --version`):
 - Model(s):
 - OS, and memory (e.g. macOS 27, 16 GB):

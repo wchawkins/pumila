@@ -6,8 +6,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.server.app import UNREACHABLE, create_app
+from pumila.core.llm import OllamaBackend
+from pumila.server.app import UNREACHABLE, create_app
 
 TOKEN = "t" * 43
 

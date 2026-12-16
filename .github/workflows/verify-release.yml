@@ -59,14 +59,14 @@ jobs:
           uv venv -q "$RUNNER_TEMP/probe"
           for _ in $(seq 1 40); do
             if uv pip install -q --dry-run --no-deps --no-cache --python "$RUNNER_TEMP/probe" \
-                "smolcoder==${VERSION#v}" 2>/dev/null; then
-              echo "PyPI lists smolcoder ${VERSION#v}."
+                "pumila-ai==${VERSION#v}" 2>/dev/null; then
+              echo "PyPI lists pumila ${VERSION#v}."
               exit 0
             fi
-            echo "PyPI doesn't list smolcoder ${VERSION#v} yet; waiting."
+            echo "PyPI doesn't list pumila ${VERSION#v} yet; waiting."
             sleep 15
           done
-          echo "::error::PyPI still doesn't list smolcoder ${VERSION#v} after 10 minutes."
+          echo "::error::PyPI still doesn't list pumila ${VERSION#v} after 10 minutes."
           exit 1
       - name: Install and run
         shell: bash

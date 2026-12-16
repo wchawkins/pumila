@@ -8,10 +8,10 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-from smolcoder.core import store
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.server.app import create_app
-from smolcoder.server.auth import COOKIE, load_or_create_token
+from pumila.core import store
+from pumila.core.llm import OllamaBackend
+from pumila.server.app import create_app
+from pumila.server.auth import COOKIE, load_or_create_token
 
 TOKEN = "s" * 43
 

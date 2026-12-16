@@ -1,62 +1,64 @@
-# smolcoder
+# pumila
 
 **An on-prem code agent built for small local models and machines with limited GPU memory.**
 
-smolcoder runs entirely on your own hardware through [Ollama](https://ollama.com). No cloud API, no telemetry.
+pumila runs entirely on your own hardware through [Ollama](https://ollama.com). No cloud API, no telemetry.
 It's designed around what small models (roughly 4–14B parameters) and modest machines (a 16 GB laptop or mini PC) can do reliably:
 
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
 - **Safe by default:** the agent can't leave the project folder; edits and commands ask first; every turn can be undone.
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
-- **Prompts and tools measured with evals**, not guesswork. See [Evals](https://github.com/wchawkins/smolcoder#evals).
+- **Prompts and tools measured with evals**, not guesswork. See [Evals](https://github.com/wchawkins/pumila#evals).
 
-> **Status: pre-alpha.** The agent works in the terminal, in editors (Zed, JetBrains IDEs, VS Code) and in a web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/smolcoder#roadmap).
+> **Status: pre-alpha.** The agent works in the terminal, in editors (Zed, JetBrains IDEs, VS Code) and in a web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/pumila#roadmap).
+
+> **Formerly smolcoder.** pumila was called smolcoder until 0.4.0. Coming from it? Install `pumila-ai` and use the `pumila` command; your chats, your config and a project's `SMOLCODER.md` and `.smolcoder/config.toml` are still read.
 
 ## Install
 
 **macOS and Linux:**
 
 ```bash
-curl -LsSf https://github.com/wchawkins/smolcoder/releases/latest/download/install.sh | sh
+curl -LsSf https://github.com/wchawkins/pumila/releases/latest/download/install.sh | sh
 ```
 
 **Windows** (PowerShell):
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/smolcoder/releases/latest/download/install.ps1 | iex"
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/pumila/releases/latest/download/install.ps1 | iex"
 ```
 
-The installer is short, so you can read it first ([install.sh](https://github.com/wchawkins/smolcoder/blob/main/install.sh), [install.ps1](https://github.com/wchawkins/smolcoder/blob/main/install.ps1)). It installs smolcoder with [uv](https://docs.astral.sh/uv) into its own environment, and uv fetches a suitable Python if you don't have one. If uv is missing, the installer shows Astral's official uv installer and runs it only if you say yes.
+The installer is short, so you can read it first ([install.sh](https://github.com/wchawkins/pumila/blob/main/install.sh), [install.ps1](https://github.com/wchawkins/pumila/blob/main/install.ps1)). It installs pumila with [uv](https://docs.astral.sh/uv) into its own environment, and uv fetches a suitable Python if you don't have one. If uv is missing, the installer shows Astral's official uv installer and runs it only if you say yes.
 
-**By hand:** `uv tool install smolcoder`, or `pipx install smolcoder`. Python 3.11+ is required.
+**By hand:** `uv tool install pumila-ai`, or `pipx install pumila-ai`. Python 3.11+ is required.
 
-**Upgrade** with `uv tool upgrade smolcoder` (or `pipx upgrade smolcoder`).
+**Upgrade** with `uv tool upgrade pumila-ai` (or `pipx upgrade pumila-ai`).
 
 On Windows, also install [Git for Windows](https://git-scm.com/download/win). The agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
 
 ## Set up Ollama and a model
 
 ```bash
-smolcoder setup
+pumila setup
 ```
 
-This checks that [Ollama](https://ollama.com) is installed and running. It reads your memory and free disk space, suggests the model that fits, and downloads it once you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree. Nothing changes without a yes. `smolcoder setup --check` only reports.
+This checks that [Ollama](https://ollama.com) is installed and running. It reads your memory and free disk space, suggests the model that fits, and downloads it once you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree. Nothing changes without a yes. `pumila setup --check` only reports.
 
 ## Using the agent (CLI)
 
 ```bash
 cd your-project
-smolcoder                                   # interactive session
-smolcoder run "add a --version flag and a test for it"
-smolcoder run --mode read-only "explain how auth works here"
-pytest 2>&1 | smolcoder run "fix the failing test"   # piped text is added to the task
+pumila                                   # interactive session
+pumila run "add a --version flag and a test for it"
+pumila run --mode read-only "explain how auth works here"
+pytest 2>&1 | pumila run "fix the failing test"   # piped text is added to the task
 ```
 
 In a session, describe a task. The agent reads and searches the code, proposes edits and commands, and asks before running them:
 `y` yes · `n` no · `a` always (every call of that tool, for the rest of the session) · `s` stop · or type feedback to decline with a reason. Ctrl+C stops a run. Changes that didn't need approval, in `auto-edit` or `full-auto`, are shown as diffs after they're made.
 
-`smolcoder run` exits with 0 when the task completed, 1 on an error, 2 at the step limit, 3 if actions were declined because no one could approve them (no terminal, for example in CI), and 130 when stopped. With piped input it still asks for approvals on your terminal, as long as its output isn't redirected to a file.
+`pumila run` exits with 0 when the task completed, 1 on an error, 2 at the step limit, 3 if actions were declined because no one could approve them (no terminal, for example in CI), and 130 when stopped. With piped input it still asks for approvals on your terminal, as long as its output isn't redirected to a file.
 
 Type `/` to see the commands as you go; after a command, its options (modes, installed models) are suggested too.
 
@@ -77,52 +79,52 @@ Type `/` to see the commands as you go; after a command, its options (modes, ins
 | `/init` | draft an `AGENTS.md` for the project: commands and layout from your files, a short overview from the model; you see it before it's written |
 | `/clear` · `/help` · `/exit` | |
 
-**Undo:** in a git repo, smolcoder snapshots the working tree before the agent's first change in each turn (under `refs/smolcoder/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
+**Undo:** in a git repo, pumila snapshots the working tree before the agent's first change in each turn (under `refs/pumila/`, without touching your index or branch), so `/undo` also reverts what commands changed. Outside git it restores the files the agent wrote.
 
-**Dev servers:** when you want to see what the agent built, it can start a server in the background (after you approve it, in the default mode). smolcoder shows the address, keeps the server running while you work, lists it in `/jobs`, and stops it when you quit. At most three run at once. A one-shot `smolcoder run` stops them when it finishes.
+**Dev servers:** when you want to see what the agent built, it can start a server in the background (after you approve it, in the default mode). pumila shows the address, keeps the server running while you work, lists it in `/jobs`, and stops it when you quit. At most three run at once. A one-shot `pumila run` stops them when it finishes.
 
-**Project instructions:** put notes for the agent in `SMOLCODER.md` or `AGENTS.md` at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
+**Project instructions:** put notes for the agent in `AGENTS.md` (or `SMOLCODER.md`, from before the rename) at the project root (how to run tests, conventions), or let `/init` draft one. It's sent with every request, so keep it short: `/context` shows what it costs.
 
-**Project config:** `.smolcoder/config.toml` can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted. For the same reason it can lower `num_ctx` but not raise it above yours, and it can't choose an Ollama cloud model.
+**Project config:** `.pumila/config.toml` (or, without one, `.smolcoder/config.toml` from before the rename) can set `test_command`, `model`, `num_ctx`, `temperature` and `think`. It can't change the approval mode or allow secrets: that's only possible from your own config or the command line, because a cloned repo isn't trusted. For the same reason it can lower `num_ctx` but not raise it above yours, and it can't choose an Ollama cloud model.
 
 ## Use it in your editor
 
-`smolcoder acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context`, `/jobs`, `/status` and `/btw` work as in the terminal. Your user config applies as usual.
+`pumila acp` runs the agent for editors that speak the [Agent Client Protocol](https://agentclientprotocol.com): Zed, JetBrains IDEs, and VS Code with a community extension. The editor starts it, chooses the project folder, and shows the agent's replies, its tool calls, and the diffs to approve. Approvals (mode), model and thinking are in the editor's own menus; `/undo`, `/clear`, `/compact`, `/context`, `/jobs`, `/status` and `/btw` work as in the terminal. Your user config applies as usual.
 
-Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which smolcoder` prints (`where smolcoder` on Windows).
+Editors started from the Dock may not see your shell's `PATH`, so give the full path that `which pumila` prints (`where pumila` on Windows).
 
-Add smolcoder as a custom agent. The entry is the same in each editor; only the file and the key it goes under differ:
+Add pumila as a custom agent. The entry is the same in each editor; only the file and the key it goes under differ:
 
 ```json
-"smolcoder": { "command": "/Users/you/.local/bin/smolcoder", "args": ["acp"], "env": {} }
+"pumila": { "command": "/Users/you/.local/bin/pumila", "args": ["acp"], "env": {} }
 ```
 
 | Editor | Where | Put the entry under |
 |---|---|---|
 | **Zed** | `settings.json` (Agent settings → External Agents → Add Custom Agent) | `agent_servers`, and add `"type": "custom"` to it |
 | **JetBrains IDEs** (AI Assistant) | `~/.jetbrains/acp.json` (AI Chat menu → Add Custom Agent) | `agent_servers` |
-| **VS Code** | your user `settings.json`, with the community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension installed; then pick smolcoder under Agents in its panel | `acp.agents` |
+| **VS Code** | your user `settings.json`, with the community [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) extension installed; then pick pumila under Agents in its panel | `acp.agents` |
 
-VS Code has no built-in support yet. ACP Client isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A smolcoder extension for VS Code is planned.
+VS Code has no built-in support yet. ACP Client isn't ours, and it sends usage data unless VS Code's `telemetry.telemetryLevel` is `off`. Its other preset agents download and run npm packages when you pick them. A pumila extension for VS Code is planned.
 
 For now:
-- Commands run in smolcoder's own sandbox, not in the editor's terminal.
+- Commands run in pumila's own sandbox, not in the editor's terminal.
 - Files are read from and written to disk, so save your changes before asking.
 - MCP servers, images and reopening past sessions aren't supported yet.
 
 ## Web UI
 
-`smolcoder serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
+`pumila serve` prints a link ending in `?token=…`. Open it once and the browser stays signed in (the token lives in your data folder; delete `server_token` there to reset it).
 
 The page has three columns:
 
-- **Left: Open a project folder.** A folder browser lists the folders on your computer (names only) and marks git repositories. Click a folder to go inside it, as deep as you like; the Open button names the folder it will open, so you can give smolcoder one project inside your Desktop rather than the whole Desktop. A typed path works too. Below it, the folders you have open.
+- **Left: Open a project folder.** A folder browser lists the folders on your computer (names only) and marks git repositories. Click a folder to go inside it, as deep as you like; the Open button names the folder it will open, so you can give pumila one project inside your Desktop rather than the whole Desktop. A typed path works too. Below it, the folders you have open.
 - **Middle: the Agent conversation.** Describe a task and watch the agent work. Edits show as diffs with Allow / Always allow / Deny (plus optional feedback); Stop (or Esc) and Undo are one click. The task box takes the commands the terminal has: `/undo`, `/clear`, `/compact`, `/context`, `/btw`, `/mode`, `/model`, `/think` and `/help`.
 - **Right: a panel, open by default.** Models: what's in memory (with Unload), Load for each installed model (one model in memory at a time), tags for what each can do, and downloads with a progress bar. With a folder open: a live meter of what fills the context window, the commands and tips. Then what's new in the latest release.
 
 **Chat (no files)** is a plain chat with a model picker, for questions without a project:
 
-- Saved conversations, stored locally in SQLite in your data folder (macOS: `~/Library/Application Support/smolcoder/`, Linux: `~/.local/share/smolcoder/`, Windows: `%LOCALAPPDATA%\smolcoder\`).
+- Saved conversations, stored locally in SQLite in your data folder (macOS: `~/Library/Application Support/pumila/`, Linux: `~/.local/share/pumila/`, Windows: `%LOCALAPPDATA%\pumila\`).
 - Per-chat system prompt, temperature and context length (16K by default).
 - A "Think" toggle for reasoning models, shown in a collapsible block.
 
@@ -132,7 +134,7 @@ The server listens only on `127.0.0.1`, requires the token on every request, ref
 
 ## Which models fit in 16 GB?
 
-Keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `smolcoder setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
+Keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
 
 | Model | Size | Notes |
 |---|---|---|
@@ -145,7 +147,7 @@ Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 30 tokens/s a
 
 ## Configuration
 
-Settings come from (later wins): defaults → your config (`~/Library/Application Support/smolcoder/config.toml` on macOS, `~/.config/smolcoder/config.toml` on Linux, `%LOCALAPPDATA%\smolcoder\config.toml` on Windows) → the project's `.smolcoder/config.toml` → command-line flags.
+Settings come from (later wins): defaults → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
 
 ```toml
 model = "qwen3.5:9b"      # or "auto"
@@ -160,19 +162,19 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 # model = "qwen3.5:0.8b"  # optional tiny classifier (briefly shares memory with the main model)
 ```
 
-**Auto model choice.** With `model = "auto"` (or `--model auto`, `/model auto`, or *Auto* in the web picker), smolcoder picks a model once at the start of each task, never between steps, because only one model fits in memory and swapping costs about 5 s. It tries cheap rules first: an `@model` mention, attached images, and keywords (debug, code edit, explain, plan, quick question). Only if the rules are unsure, and the answer could change the choice, does it ask the model that's already loaded to classify the task, which takes about 1 s. It keeps the loaded model unless another ranks higher by more than `switch_margin`, and it always says why it chose. Categories: `code_edit`, `debug`, `explain`, `plan`, `quick`. A project config can set `model = "auto"`, but only your own config can set `[router]`.
+**Auto model choice.** With `model = "auto"` (or `--model auto`, `/model auto`, or *Auto* in the web picker), pumila picks a model once at the start of each task, never between steps, because only one model fits in memory and swapping costs about 5 s. It tries cheap rules first: an `@model` mention, attached images, and keywords (debug, code edit, explain, plan, quick question). Only if the rules are unsure, and the answer could change the choice, does it ask the model that's already loaded to classify the task, which takes about 1 s. It keeps the loaded model unless another ranks higher by more than `switch_margin`, and it always says why it chose. Categories: `code_edit`, `debug`, `explain`, `plan`, `quick`. A project config can set `model = "auto"`, but only your own config can set `[router]`.
 
 > The built-in rankings put `qwen3.5:9b` first for every category, so until you set `roles` (or the eval suite seeds better defaults), Auto keeps whatever model is loaded, or picks `qwen3.5:9b` when nothing suitable is loaded.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
-| `SMOLCODER_DATA_DIR` | per-user data folder | Where chats, CLI history and the web UI's token are kept |
+| `PUMILA_DATA_DIR` | per-user data folder | Where chats, CLI history and the web UI's token are kept |
 | `PORT` (for `run.sh`) | `8000` | Web UI port |
 
 ## Evals
 
-`smolcoder eval` runs the agent on a ladder of 26 realistic tasks in five tiers, from one-file fixes to apps built from scratch. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/smolcoder/blob/main/evals/README.md) for the tasks and [evals/ISSUES.md](https://github.com/wchawkins/smolcoder/blob/main/evals/ISSUES.md) for what still fails.
+`pumila eval` runs the agent on a ladder of 26 realistic tasks in five tiers, from one-file fixes to apps built from scratch. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/pumila/blob/main/evals/README.md) for the tasks and [evals/ISSUES.md](https://github.com/wchawkins/pumila/blob/main/evals/ISSUES.md) for what still fails.
 
 Results on a Mac Mini M4 with 16 GB, thinking off, 16K context (December 2026):
 
@@ -186,7 +188,7 @@ Results on a Mac Mini M4 with 16 GB, thinking off, 16K context (December 2026):
 
 qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything.
 
-- **Tiers 1–2 are where smolcoder should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
+- **Tiers 1–2 are where pumila should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
 - **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers, and it generates over twice as fast (about 32 tokens/s against 13). gemma4 runs out of time first: five of its eight failures are timeouts.
 - **Tiers 4–5 mark the ceiling** of a small local model; they aren't tuned for.
 
@@ -197,7 +199,7 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
 3. ~~Agent mode in the web UI, protected by a startup token~~
 4. ~~Model router: Auto or manual choice~~
 5. ~~Eval suite and tuned system prompts~~
-6. ~~Windows support, `smolcoder setup`, packaging and installers~~
+6. ~~Windows support, `pumila setup`, packaging and installers~~
 7. IDE integration: ~~ACP adapter (Zed, JetBrains, and VS Code through the community ACP Client extension)~~, then our own VS Code extension
 8. Speed: faster runs on the same hardware, with no new features. Each change is measured on the eval ladder before it's kept.
    - ~~**Measure prompt reuse.**~~ Done: Ollama reuses the prompt when a step only adds to it, but any change to earlier history means processing it all again, at about 240 tokens/s on an M4. Context trims and summaries caused about 40% of prompt time in a tier 1–3 eval run.
@@ -208,14 +210,14 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
    - **Less commentary before tool calls.** Shorter text between actions, as long as accuracy holds.
    - **Relative paths in commands.** Stop the model prefixing commands with `cd <absolute path>`, which costs time and sometimes points at the wrong folder.
    - **A right-sized reply reserve.** Hold back less of the context for the model's reply, for fewer trims and summaries.
-   - **Runtime settings in `smolcoder setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
+   - **Runtime settings in `pumila setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
 
 ## Contributing
 
-To work on smolcoder itself, clone the repository and run `./run.sh` (macOS and Linux) or `.\run.ps1` (Windows). It creates `.venv`, installs smolcoder in editable mode and opens the web UI.
+To work on pumila itself, clone the repository and run `./run.sh` (macOS and Linux) or `.\run.ps1` (Windows). It creates `.venv`, installs pumila in editable mode and opens the web UI.
 
-Contributions are welcome. See [CONTRIBUTING.md](https://github.com/wchawkins/smolcoder/blob/main/CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](https://github.com/wchawkins/smolcoder/blob/main/SECURITY.md). Everyone taking part follows the [code of conduct](https://github.com/wchawkins/smolcoder/blob/main/CODE_OF_CONDUCT.md).
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/wchawkins/pumila/blob/main/CONTRIBUTING.md). The most useful one is a new eval task: a small, realistic problem your local model gets wrong. Please report security problems privately, as described in [SECURITY.md](https://github.com/wchawkins/pumila/blob/main/SECURITY.md). Everyone taking part follows the [code of conduct](https://github.com/wchawkins/pumila/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
-[Apache-2.0](https://github.com/wchawkins/smolcoder/blob/main/LICENSE)
+[Apache-2.0](https://github.com/wchawkins/pumila/blob/main/LICENSE)

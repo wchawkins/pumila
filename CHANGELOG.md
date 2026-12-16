@@ -1,8 +1,15 @@
 # Changelog
 
-All notable changes to smolcoder. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
+All notable changes to pumila, called smolcoder before 0.4.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); before 1.0, a minor version may change behaviour.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-15
+
+### Changed
+
+- **smolcoder is now pumila.** Install `pumila-ai` (`uv tool install pumila-ai`, or the installers), and run `pumila`; the repository is now github.com/wchawkins/pumila (the old address forwards). An editor that starts `smolcoder acp` needs `pumila acp` instead. Nothing you have is lost: your chats and settings are still read from smolcoder's folders while there's no pumila folder, a project's `SMOLCODER.md` and `.smolcoder/config.toml` still work (a `.pumila/config.toml` takes the place of the second), and the `SMOLCODER_*` environment variables are still read, with `PUMILA_*` ones winning. Undo snapshots made before the rename stay in `refs/smolcoder/` and aren't used.
+- The agent reads several files at once and checks its work with the tests rather than by running the program by hand, again and again. On the hardest eval tasks that took runs from a median of 32.5 steps to 23.5 at the same pass rate.
 
 ### Added
 
@@ -158,6 +165,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[0.3.0]: https://github.com/wchawkins/smolcoder/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/wchawkins/smolcoder/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/wchawkins/smolcoder/releases/tag/v0.1.0
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/wchawkins/pumila/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/wchawkins/pumila/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/wchawkins/pumila/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/wchawkins/pumila/releases/tag/v0.1.0

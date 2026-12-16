@@ -4,10 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**smolcoder** is an on-prem code agent for small local models (Ollama) on low-memory machines.
+**pumila** is an on-prem code agent for small local models (Ollama) on low-memory machines.
+- **Name:** pumila was smolcoder until 0.4.0. The PyPI package is `pumila-ai` (`pumila` is taken); the command and import package are `pumila`. What users have under the old name is still read when the new one is absent (`core/config.py`: `env`, `app_dir`, `project_config_path`; `SMOLCODER.md`; the terminal's hints catch `smolcoder`). Old eval results and CHANGELOG entries keep the old name.
 The eval numbers below come from an M4 Mac Mini with 16 GB.
-- **Engine:** a Python library in `src/smolcoder/core`.
-- **Interfaces:** a CLI (`smolcoder`), a browser UI served by `smolcoder serve`, and an ACP adapter for editors (`smolcoder acp`: Zed, JetBrains, and VS Code through the community ACP Client extension; all three checked by hand). Our own VS Code extension comes later.
+- **Engine:** a Python library in `src/pumila/core`.
+- **Interfaces:** a CLI (`pumila`), a browser UI served by `pumila serve`, and an ACP adapter for editors (`pumila acp`: Zed, JetBrains, and VS Code through the community ACP Client extension; all three checked by hand). Our own VS Code extension comes later.
 - **License:** Apache-2.0.
 - **Status:** pre-alpha, released on PyPI from 0.1.0. Phases 1–6 of the README's roadmap are done, and the ACP adapter of phase 7; our own VS Code extension is next there. Phase 8 (speed) has begun: prompt reuse is measured, and trims are fewer and deeper (0.3.0). Eval results go to `evals/results/` (gitignored).
 - **How improvements are made** (the maintainer's process): measure, then list, then fix, without feature sprawl.
@@ -20,7 +21,7 @@ The eval numbers below come from an M4 Mac Mini with 16 GB.
      - `agent.md` must not grow.
      Then stop until the maintainer asks for another cycle.
   4. Small local models won't match cloud agents. The aim is for tiers 1–2 to be dependable and tier 3 as good as it can get. Tiers 4–5 mark the ceiling.
-- **GitHub:** `wchawkins/smolcoder`.
+- **GitHub:** `wchawkins/pumila`.
   - Work goes to `main` through pull requests from feature branches. The maintainer merges them with merge commits.
   - **Push, open PRs or change the GitHub repo only when the user asks.**
   - **CI** (`.github/workflows/ci.yml`) runs ruff and pytest on Ubuntu (Python 3.11–3.13), Windows and macOS (3.13), and builds and installs the package (`tests/package_smoke.py`). `codeql.yml` scans the code. Actions are pinned to commit SHAs, and Dependabot updates them weekly.
@@ -36,32 +37,32 @@ The phased roadmap is in the README's Roadmap section.
 ## Commands
 
 ```bash
-./run.sh                                   # create .venv, pip install -e ".[dev]" when pyproject.toml changes, then `smolcoder serve`
-.venv/bin/smolcoder serve --no-browser     # web UI on 127.0.0.1:8000 (refuses non-local hosts)
-.venv/bin/smolcoder setup --check          # report Ollama, memory, disk, models, git; changes nothing
+./run.sh                                   # create .venv, pip install -e ".[dev]" when pyproject.toml changes, then `pumila serve`
+.venv/bin/pumila serve --no-browser     # web UI on 127.0.0.1:8000 (refuses non-local hosts)
+.venv/bin/pumila setup --check          # report Ollama, memory, disk, models, git; changes nothing
 python -m build && python tests/package_smoke.py dist   # build, then install the wheel with install.sh into temp dirs (needs uv on PATH)
 .venv/bin/pytest -q                        # all tests (uses a fake Ollama; no GPU needed)
 .venv/bin/pytest tests/test_server.py::test_activate_keeps_one_model_in_memory -q   # a single test
 .venv/bin/ruff check src tests             # lint
-.venv/bin/smolcoder run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
-.venv/bin/smolcoder eval -m qwen3.5:9b,gemma4:12b-it-qat   # eval suite on real models (~20 min per model; GPU busy)
-.venv/bin/smolcoder eval -m qwen3.5:9b --only fix-pagination   # one task
-.venv/bin/smolcoder eval --report evals/results/<run>/results.jsonl   # re-print a report (no GPU)
-.venv/bin/smolcoder eval --report <after>/results.jsonl --compare <before>/results.jsonl   # same seeds, per tier
-.venv/bin/smolcoder eval --tiers 1-3 --trials 3 --tier-trials 4=1,5=1   # by difficulty tier
+.venv/bin/pumila run -C <dir> --mode full-auto "task"   # live agent run (use a throwaway repo)
+.venv/bin/pumila eval -m qwen3.5:9b,gemma4:12b-it-qat   # eval suite on real models (~20 min per model; GPU busy)
+.venv/bin/pumila eval -m qwen3.5:9b --only fix-pagination   # one task
+.venv/bin/pumila eval --report evals/results/<run>/results.jsonl   # re-print a report (no GPU)
+.venv/bin/pumila eval --report <after>/results.jsonl --compare <before>/results.jsonl   # same seeds, per tier
+.venv/bin/pumila eval --tiers 1-3 --trials 3 --tier-trials 4=1,5=1   # by difficulty tier
 .venv/bin/pytest tests/test_eval_tasks.py -k fix-pagination -q      # check one eval task's check.sh (no GPU)
 ```
 
 - **Use `.venv`, not the Anaconda base `python3`.**
-- **Releasing:** set `__version__` in `src/smolcoder/__init__.py`, turn the CHANGELOG's `[Unreleased]` into `[x.y.z] - date`, merge, then push the tag `vx.y.z`. `release.yml` tests, then builds in a job with only the hash-pinned `build` tool (`.github/requirements/build.txt`), checks the files in another job, refuses a tag that doesn't match the version, waits for approval in the `pypi` environment, publishes with Trusted Publishing and attaches `install.sh`/`install.ps1` to the GitHub Release (the README's install commands download them from the latest release). It then calls `verify-release.yml`, which waits until PyPI's simple index lists the version (it lags a minute or more) and installs it on all three OSes. A release made with `GITHUB_TOKEN` can't start other workflows, so the call has to come from `release.yml`. An installer fixed between releases can replace the latest release's copy: `gh release upload v<x.y.z> install.sh --clobber`. The installers' `SMOLCODER_PACKAGE` installs something else, such as a local wheel.
+- **Releasing:** set `__version__` in `src/pumila/__init__.py`, turn the CHANGELOG's `[Unreleased]` into `[x.y.z] - date`, merge, then push the tag `vx.y.z`. `release.yml` tests, then builds in a job with only the hash-pinned `build` tool (`.github/requirements/build.txt`), checks the files in another job, refuses a tag that doesn't match the version, waits for approval in the `pypi` environment, publishes with Trusted Publishing and attaches `install.sh`/`install.ps1` to the GitHub Release (the README's install commands download them from the latest release). It then calls `verify-release.yml`, which waits until PyPI's simple index lists the version (it lags a minute or more) and installs it on all three OSes. A release made with `GITHUB_TOKEN` can't start other workflows, so the call has to come from `release.yml`. An installer fixed between releases can replace the latest release's copy: `gh release upload v<x.y.z> install.sh --clobber`. The installers' `PUMILA_PACKAGE` installs something else, such as a local wheel.
 - **Synced folders (iCloud, OneDrive, Dropbox):** keep clones out of them. They hide files (Python 3.13+ then skips the editable install's `.pth`; that's why `run.sh` makes `.venv.nosync/` on macOS), make duplicate files (`file 2.py`), and swap files under open handles. Write output files whole, via a temp file and rename (`evals._write_atomic`).
 - **Tests:**
   - `tests/fixtures/mock_ollama.py` is a fake Ollama.
-  - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `SMOLCODER_DATA_DIR`.
+  - The fixtures in `tests/conftest.py` run it in a background thread and give every test its own `PUMILA_DATA_DIR`.
   - Set scripted chat turns in `mock_ollama.SCRIPT`, and inspect `REQUESTS` and `LOADED` in assertions.
   - Mark tests that need a real Ollama with `@pytest.mark.live`.
   - **Portable tests** (`tests/helpers.py`): CI also runs on Windows (Git Bash). Quote paths in shell strings with `sh_path()` and run Python as `PY`; check that a background child is alive with `ticker()`/`ticking()`/`stopped()` (a file it keeps growing), not PIDs. Marks: `requires_bash`, `posix_only`, `windows_only`, `needs_symlink`. Tests that write a `.sh` file use `newline="\n"`.
-- **Manual checks against the real Ollama** (`ollama list` shows the installed models) write to the user's real chat history in the per-user data dir. Delete any test conversations you create, or set `SMOLCODER_DATA_DIR` to a temp folder.
+- **Manual checks against the real Ollama** (`ollama list` shows the installed models) write to the user's real chat history in the per-user data dir. Delete any test conversations you create, or set `PUMILA_DATA_DIR` to a temp folder.
 - **Live runs occupy the user's only GPU.** A full eval run takes about 40 minutes for both models. Tell the user before starting one, and run it in the background.
 
 ## Architecture
@@ -78,13 +79,13 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - Unloading uses `/api/generate` with `keep_alive: 0`, then waits for `/api/ps` to clear.
   - Preload with the same `num_ctx` the request will use, or Ollama reloads the model.
   - A model already loaded at another context (`/api/ps` `context_length`; another app may have it at 262K) is unloaded and loaded again, by `activate()` and by `ensure_only(model, num_ctx)`: Ollama's MLX runner doesn't reload it for a different `num_ctx`, and a plain load returns instantly at the old context. Pass the request's `num_ctx` to `ensure_only()`.
-- `core/store.py` is SQLite in `platformdirs.user_data_dir("smolcoder")`, or `SMOLCODER_DATA_DIR`.
+- `core/store.py` is SQLite in `platformdirs.user_data_dir("smolcoder")`, or `PUMILA_DATA_DIR`.
   - It opens a new connection per call and uses `ON DELETE CASCADE`.
   - **There are no migrations**: the schema is `CREATE TABLE IF NOT EXISTS`. A new column needs an `ALTER TABLE` path.
   - `update_conversation()` only writes columns in the `CONV_FIELDS` allowlist.
 - `server/app.py` uses `create_app(backend, token, extra_hosts)` as a factory, so tests inject a backend that points at the mock and pass `extra_hosts=("testserver",)` and a Bearer token.
 - `server/agent_api.py`: in-memory `WebSession`s. A run is an asyncio task that pushes event dicts into a queue, and `POST /api/agent/sessions/{id}/run` streams them. Approvals are futures keyed by `call_id`, resolved by `POST .../approve`. Closing the stream or `POST .../stop` cancels the run. **Starlette's TestClient buffers streams**, so mid-stream tests (approvals) run a real uvicorn in a thread (`tests/test_agent_api.py`).
-- `acp/` (`smolcoder acp`) is the editor interface: the Agent Client Protocol v1, newline-delimited JSON-RPC on stdio. It depends on `core` only.
+- `acp/` (`pumila acp`) is the editor interface: the Agent Client Protocol v1, newline-delimited JSON-RPC on stdio. It depends on `core` only.
   - `jsonrpc.py` is our own small `Peer` (no SDK dependency). Each incoming request runs in its own task, so `session/cancel` arrives mid-prompt. A handler can return `Reply(result, then=…)` to send notifications after its result (the slash commands after `session/new`).
   - `acp.serve()` keeps private copies of fds 0 and 1, then points fd 0 at the null device and fd 1 at stderr (and the Win32 std handles too). Nothing a tool runs can read the editor's messages or print into the stream; `tests/test_acp.py` checks this in a child process.
   - `server.py`: `AcpSession` wraps one `Agent` and renders its events as `session/update`. The **approver**, not the `ApprovalRequest` event, sends `session/request_permission`, so it's sent once. Edit and write approvals carry the whole-file diff from `builtin.proposed_change`. Done reasons map to stop reasons in `convert.py`; a cancelled run answers `cancelled`.
@@ -97,10 +98,10 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - `Agent.run(task)` is an async generator of events from `agent/events.py`: `thinking`, `content`, `tool_call`, `approval_request`, `tool_result`, `notice`, `route`, `error`, `done`. **This is the contract** the CLI, the web UI and future IDE adapters all render. Changing an event changes every interface.
 - Approvals happen inside the loop: it yields `ApprovalRequest`, then awaits the injected `approver` callback, which returns a `Decision`. Each interface implements its own approver (`cli/render.py: TerminalApprover`). With no approver, writes and commands aren't run.
 - **CLI terminal details (`cli/main.py`):**
-  - The REPL answers some inputs itself instead of starting the agent (`session.input_hint`): a command name without its slash (`init`), terminal commands (`smolcoder --version`, a script's path, bare `ls`), and questions about smolcoder's version or updating, which the model can't answer. Only short, unmistakable inputs are caught; `smolcoder run` never checks. Seen in real sessions (H8).
+  - The REPL answers some inputs itself instead of starting the agent (`session.input_hint`): a command name without its slash (`init`), terminal commands (`pumila --version`, a script's path, bare `ls`), and questions about pumila's version or updating, which the model can't answer. Only short, unmistakable inputs are caught; `pumila run` never checks. Seen in real sessions (H8).
   - `run` reads stdin only when it's a pipe or a file (`_stdin_is_piped`). A socket or an open-but-silent stdin (as some tools and agents provide) would block forever.
   - With piped stdin, approvals go to stdout's terminal, opened by its device name (`_tty_prompt`): on macOS asyncio's kqueue can't watch `/dev/tty` itself, and prompt_toolkit then raises EOFError. Tests stub `_tty_prompt`, or a run in a real terminal would wait for an answer. On Windows it's a plain `PromptSession()`: prompt_toolkit reads the console (`CONIN$`) itself.
-  - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `smolcoder` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
+  - Testing the CLI by hand without a GPU: run `tests/fixtures/mock_ollama.py` under uvicorn with a scripted `SCRIPT`, point `OLLAMA_HOST` at it, and drive `pumila` in a pty (set `PROMPT_TOOLKIT_NO_CPR=1`).
 - `cli/render.py: activity_line` turns each tool result into one plain line, reading facts from the tools' own result wording (`tools/builtin.py`, `tools/edit.py`, the decline and no-approver texts in `agent/loop.py`). `tests/test_render.py::test_lines_from_the_real_tools` runs the real tools through it: change both together.
 - `!command` and `!!command` (`Session.shell`, terminal only) run the user's own command in the workspace sandbox without approval, with an hour's limit (`SHELL_TIMEOUT`: the user is there to press Ctrl+C, which goes through `Session._ctrl_c_cancels`, shared with `run_task`). stdin is the null device, so programs that wait for typing don't work, and each runs in a fresh shell (`!cd` doesn't stick). `!!` output is trimmed to `SHARE_CHARS`/`SHARE_LINES`, at most `SHARE_MAX` at once, and handed over with `Agent.tell`, which puts notes in front of the next task (the undo note goes the same way), so history stays a plain extension and the prompt cache holds. It stays in history for good: trims cut only tool outputs. The paths a `!` changed (`builtin.fingerprint`, caches left out) are recorded against `checkpoints.depth`; `/undo` warns once when it would put back any of them (`Checkpointer.would_restore`: in git every file git doesn't ignore, otherwise only the files the agent wrote).
 - `/btw question` (CLI, ACP, and web `POST …/btw`, streamed like a run; `Agent.side_question`) answers from the conversation without changing it: it sends `messages` (or a rendered system prompt when there are none) plus one user message (queued notes, the CLI's `!!` outputs, `prompts/btw.md`, the question), with the same model, tools, options and thinking as the next task, so Ollama's prefix cache serves it and still serves the next real request. History, notes, stats and `_token_ratio` are untouched; tool calls in the answer are never run (a notice says to ask it as a task). In ACP and the web it runs as the session's task, so cancel and Stop end it.
@@ -129,15 +130,15 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - **Background jobs** (`run_command` with `background: true`, `Workspace.start_background`): for dev servers and watchers.
   - It waits up to 5 s for startup, less once a URL appears. A command that exits in that time comes back as an ordinary result (port in use, import error).
   - Output is drained continuously into head and tail buffers, so a chatty server never blocks on a full pipe. New output is appended to the model's next `run_command` results (`job_news`), so a server traceback reaches it.
-  - **Shell and process control live in `tools/procs.py`:** `/bin/sh` on macOS and Linux; on Windows, Git Bash when installed (found via git, never `System32\\bash.exe`, which is WSL), else PowerShell (`-EncodedCommand`, real exit codes). The bash command travels in `$SMOLCODER_COMMAND`, not on the command line. `ProcessGroup` is a POSIX process group, or on Windows a kill-on-close Job Object (`_winjob.py`, ctypes): it holds every process a command starts, even orphans, and closing smolcoder ends them. The shell starts suspended and is resumed only once it's in its job (`_winjob.resume`): Git Bash's `bash.exe` is a launcher, and the real bash it starts escaped the job when it won that race (CI: the timeout test failed in ~3 of 4 full runs). Never `os.kill(pid, 0)` on Windows: signal 0 is CTRL_C_EVENT.
+  - **Shell and process control live in `tools/procs.py`:** `/bin/sh` on macOS and Linux; on Windows, Git Bash when installed (found via git, never `System32\\bash.exe`, which is WSL), else PowerShell (`-EncodedCommand`, real exit codes). The bash command travels in `$PUMILA_COMMAND`, not on the command line. `ProcessGroup` is a POSIX process group, or on Windows a kill-on-close Job Object (`_winjob.py`, ctypes): it holds every process a command starts, even orphans, and closing pumila ends them. The shell starts suspended and is resumed only once it's in its job (`_winjob.resume`): Git Bash's `bash.exe` is a launcher, and the real bash it starts escaped the job when it won that race (CI: the timeout test failed in ~3 of 4 full runs). Never `os.kill(pid, 0)` on Windows: signal 0 is CTRL_C_EVENT.
   - **The model is told the shell only on Windows** (`Shell.prompt_note()` in `$os`, and the `run_command` description). On macOS and Linux the prompt and tool schemas are byte-identical to the eval baseline's; `tests/test_portability.py` pins that.
   - Each job runs in its own process group. Stopping sends SIGTERM then SIGKILL to the group, which also catches Flask's reloader child. At most `MAX_JOBS` (3) run at once.
-  - **Every owner of a Workspace stops its jobs:** the CLI REPL and `run` (`Session.close`), web `DELETE /sessions/{id}`, ACP `session/close` and stdin EOF, each eval run's `finally`, plus `atexit` and a SIGHUP handler (`stop_jobs_on_hangup`; `smolcoder acp` adds SIGTERM, which editors use to end agents), because jobs are in their own sessions and would outlive a closed terminal.
+  - **Every owner of a Workspace stops its jobs:** the CLI REPL and `run` (`Session.close`), web `DELETE /sessions/{id}`, ACP `session/close` and stdin EOF, each eval run's `finally`, plus `atexit` and a SIGHUP handler (`stop_jobs_on_hangup`; `pumila acp` adds SIGTERM, which editors use to end agents), because jobs are in their own sessions and would outlive a closed terminal.
 - Undo goes through `Agent.undo()` (CLI, web, ACP), not `checkpoints.undo()` directly: it also queues a note for the model, prepended to the next task, naming the restored files (caches like `__pycache__/` are restored but left out of the report: `checkpoint.is_cache`). Without it the model sees its undone edits in history and redoes them (seen in a JetBrains test).
-- `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/smolcoder/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`). Its git calls override `core.autocrlf`/`core.safecrlf`, so snapshots and undo are byte-exact. If a file can't be restored (on Windows, one a running program holds open), undo restores the rest, names it, and keeps the checkpoint so `/undo` can be run again.
+- `tools/checkpoint.py`: in a git repo it snapshots the worktree into `refs/pumila/checkpoints/*` using a temporary `GIT_INDEX_FILE`, so the user's index and branch are never touched. Outside git it keeps a per-file journal. One checkpoint per turn (`begin` … `end_turn`). Its git calls override `core.autocrlf`/`core.safecrlf`, so snapshots and undo are byte-exact. If a file can't be restored (on Windows, one a running program holds open), undo restores the rest, names it, and keeps the checkpoint so `/undo` can be run again.
 - `tools/permissions.py` modes: read-only, ask, auto-edit, full-auto. In read-only mode, only read tools are even offered to the model.
-- `core/config.py` layers defaults, user config, project config (`.smolcoder/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted. It may lower `num_ctx` but not raise it above the user's, can't pick a cloud model (`is_cloud_model`), and must be a file inside the project. Every value from any source is checked against `CHECKS` (type and range); a bad one, or a file that won't parse, becomes a note, never a crash. `Config.sources` records which source set each value; `/status` (`core/status.py`, CLI and ACP) shows it against `Agent.start_config`, so a setting changed by `/mode`, `/model` or `/think` reads "changed this session".
-- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Before keeping a prompt change, measure it with `smolcoder eval` using the same seed as the baseline.
+- `core/config.py` layers defaults, user config, project config (`.pumila/config.toml`) and CLI flags. **A project config may only set `PROJECT_KEYS`.** It can never change `mode` or `allow_secrets`, because a cloned repo is untrusted. It may lower `num_ctx` but not raise it above the user's, can't pick a cloud model (`is_cloud_model`), and must be a file inside the project. Every value from any source is checked against `CHECKS` (type and range); a bad one, or a file that won't parse, becomes a note, never a crash. `Config.sources` records which source set each value; `/status` (`core/status.py`, CLI and ACP) shows it against `Agent.start_config`, so a setting changed by `/mode`, `/model` or `/think` reads "changed this session".
+- `core/prompts/agent.md` is the system prompt, a `string.Template` with `$placeholders`. `family/<family>.md` adds notes for each model family. `SMOLCODER.md` or `AGENTS.md` in the workspace are appended as project instructions. Keep prompts short: small models follow short, concrete rules better. Before keeping a prompt change, measure it with `pumila eval` using the same seed as the baseline.
 - `core/router.py` (`model = "auto"`): `Agent.run` routes once at the start of each task and yields a `Route` event; `self.model` holds the last pick.
   - Rules first (`@model`, images → vision, keywords). The classifier runs only when the rules are unsure **and** the per-category winners differ. It uses only the already-loaded model (or `router.model`), with Ollama `format`, and **must pass the agent's `num_ctx`**, or Ollama reloads the model.
   - It keeps the loaded model unless another one's score beats it by more than `switch_margin`.
@@ -150,7 +151,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `/context` renders `Agent.context_report()`, estimated by category (3.5 characters a token).
 - `core/project_init.py` (`/init`): the facts in `AGENTS.md` (commands, layout, languages) come from scanning files, through `git ls-files` when it's a repo so ignored folders are skipped. The model writes only a 2–4 sentence overview (`prompts/init.md`), and the user confirms before anything is written. A 9B model asked to describe a whole project pads it with generic advice, and the file is sent with every request.
 
-**Evals (`src/smolcoder/evals.py`, `evals/`):**
+**Evals (`src/pumila/evals.py`, `evals/`):**
 - Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category, `tier` 1–5, optional `base`), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
 - **Tiers.**
   - 1–2: the original 17 small tasks.
@@ -203,15 +204,15 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
 - No framework, no build step, no third-party JS.
 - The web task box takes slash commands (`WEB_COMMANDS` in `agent.js`): only a known first word is a command, as in the CLI and ACP. Keep their wording in step with `cli/session.py: COMMANDS`.
 - Layout: the sidebar holds "Open a project folder" (the folder browser) and the session list; the middle is the conversation; the right panel (`#rail`, open by default; » hides it to `#rail-strip`) holds Models (in memory with Unload, `POST /api/models/unload` → `ModelManager.unload_all()`; Load per model goes through the session's or chat's own model switch, so one model stays in memory; `GET /api/models` adds each model's `capabilities` from `show()`), then the session cards (`.session-only`, shown with `body.has-session`). There is no Models dialog any more.
-- Agent is the main page and the default; Chat (no files) is the plain chat that grew into smolcoder, kept for questions without a project.
+- Agent is the main page and the default; Chat (no files) is the plain chat that grew into pumila, kept for questions without a project.
 - Colours live only in `style.css`'s palette (light, and dark twice: `data-theme="dark"` and the system setting unless `data-theme="light"`). Every text colour passes WCAG AA on the page and panel backgrounds; check a new one before using it. `theme.js` sets the chosen theme in `<head>` so it never flashes. The logo is drawn inline with the palette's variables; `favicon.svg` is its fixed-colour copy.
 - `renderMarkdown()` escapes all HTML first and allows only `http(s)` links. Keep it escape-first.
 - Destructive actions use two-click confirmation, not `confirm()`.
-- `DEFAULT_MODEL` is `qwen3.5:9b`. The suggested models live in `core/models/catalog.py` (served at `GET /api/models/suggested`; the web UI and `smolcoder setup` both read it). Keep them at or under ~10 GB, mark `tested` only for models measured on the ladder, and recheck sizes on ollama.com/library before a release.
+- `DEFAULT_MODEL` is `qwen3.5:9b`. The suggested models live in `core/models/catalog.py` (served at `GET /api/models/suggested`; the web UI and `pumila setup` both read it). Keep them at or under ~10 GB, mark `tested` only for models measured on the ladder, and recheck sizes on ollama.com/library before a release.
 
 ## Security rules
 
-- `smolcoder serve` refuses to bind anywhere but localhost.
+- `pumila serve` refuses to bind anywhere but localhost.
 - `server/auth.py: LocalOnlyAuth` is a pure ASGI middleware. `BaseHTTPMiddleware` would interfere with streaming and disconnect detection.
   - Every request needs the token: the HttpOnly `SameSite=Strict` cookie set by visiting `/?token=…`, or `Authorization: Bearer`.
   - The `Host` header must be loopback, which blocks DNS rebinding.
@@ -219,7 +220,7 @@ Agent runs stream a different shape: one `Event.to_dict()` per line, each with a
   - The token is stored in `<data dir>/server_token` with mode 0600.
   - **Every new route gets this protection automatically. Don't add routes outside the app.**
 - Agent tools must stay inside the workspace root: resolve symlinks, and refuse `..` and absolute paths outside it. `.git/` is read-only at any depth, and `.git/config` and `.git-credentials` count as secrets. Hard-linked files aren't written (`_hard_linked`).
-- smolcoder's own git calls must not run the repo's commands or leave the workspace: `tools/gitsafe.py` sets `--work-tree` to the workspace and switches off hooks (`core.hooksPath` to an empty folder of ours), `core.fsmonitor` and the filter drivers the repo's config names. Use it for any new git call in a user's folder.
+- pumila's own git calls must not run the repo's commands or leave the workspace: `tools/gitsafe.py` sets `--work-tree` to the workspace and switches off hooks (`core.hooksPath` to an empty folder of ours), `core.fsmonitor` and the filter drivers the repo's config names. Use it for any new git call in a user's folder.
 - `LocalOnlyAuth` adds `SECURITY_HEADERS` (a CSP with `script-src 'self'`, no framing) to every response, so the static files can't use inline scripts or `on…=` handlers.
 - Writes and commands require approval by default.
 - Commits use the repo-local identity (GitHub noreply address). Never commit `data/`, `*.db` or `.env` files; `.gitignore` covers them.

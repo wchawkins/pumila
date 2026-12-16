@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.router import Router, rule_category
+from pumila.core.llm import OllamaBackend
+from pumila.core.router import Router, rule_category
 from tests.test_agent import collect, make_agent, say, types
 
 CTX = 16384
@@ -126,12 +126,12 @@ async def test_agent_auto_routes_once_per_task(mock_ollama_host, mock, proj):
 
 
 def test_router_config_from_user_toml(tmp_path, monkeypatch):
-    from smolcoder.core.config import load_config
+    from pumila.core.config import load_config
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text('model = "auto"\n[router]\nswitch_margin = 0.05\nroles = { debug = ["gemma4:12b-it-qat"] }\n')
-    monkeypatch.setenv("SMOLCODER_CONFIG", str(cfg_file))
+    monkeypatch.setenv("PUMILA_CONFIG", str(cfg_file))
     cfg = load_config(tmp_path)
     assert cfg.model == "auto" and cfg.router["switch_margin"] == 0.05
-    (tmp_path / ".smolcoder").mkdir()
-    (tmp_path / ".smolcoder" / "config.toml").write_text('[router]\nmodel = "x"\n')
+    (tmp_path / ".pumila").mkdir()
+    (tmp_path / ".pumila" / "config.toml").write_text('[router]\nmodel = "x"\n')
     assert any("router" in n for n in load_config(tmp_path).notes)   # a project can't change the router

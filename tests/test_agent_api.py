@@ -10,8 +10,8 @@ import httpx
 import pytest
 import uvicorn
 
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.server.app import create_app
+from pumila.core.llm import OllamaBackend
+from pumila.server.app import create_app
 
 TOKEN = "a" * 43
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 import subprocess
 
-from smolcoder.core.project_init import overview_request, render_agents_md, scan
-from smolcoder.core.prompts import project_instructions
+from pumila.core.project_init import overview_request, render_agents_md, scan
+from pumila.core.prompts import project_instructions
 from tests.helpers import needs_symlink
 
 

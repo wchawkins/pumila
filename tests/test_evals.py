@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder import evals
-from smolcoder.cli.main import main
-from smolcoder.core.config import Config
-from smolcoder.core.llm import OllamaBackend
-from smolcoder.core.models import ModelManager
+from pumila import evals
+from pumila.cli.main import main
+from pumila.core.config import Config
+from pumila.core.llm import OllamaBackend
+from pumila.core.models import ModelManager
 
 LIB = Path(__file__).resolve().parent.parent / "evals" / "lib.sh"
 BUGGY = "def add(a, b):\n    return a - b\n"
@@ -277,7 +277,7 @@ async def test_fewer_trials_for_some_tiers(mock_ollama_host, mock, tmp_path):
     results = await evals.run_suite(tasks, opts, out, LIB, lambda s: None, lambda r: None)
     assert [(r.task, r.seed, r.tier) for r in results] == [("easy", 1, 1), ("hard", 1, 4), ("easy", 2, 1)]
     run = json.loads((out / "run.json").read_text())
-    assert run["code"].endswith("smolcoder") and run["tasks_dir"] == str(root.resolve()) and run["lib"] == str(LIB)
+    assert run["code"].endswith("pumila") and run["tasks_dir"] == str(root.resolve()) and run["lib"] == str(LIB)
     md = evals.report_markdown(results)
     assert "| Tier 1 | Tier 4 |" in md and "| qwen3.5:9b | 1 | 1/1 | 1/1 | 0 |" in md   # by seed
 

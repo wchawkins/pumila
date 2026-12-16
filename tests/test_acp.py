@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from smolcoder.acp import convert
-from smolcoder.acp.server import AcpServer
-from smolcoder.core.config import Config
+from pumila.acp import convert
+from pumila.acp.server import AcpServer
+from pumila.core.config import Config
 from tests.helpers import posix_only, requires_bash, stopped, ticker, ticking
 
 
@@ -135,7 +135,7 @@ async def settle():
 async def test_initialize_and_new_session(client, proj):
     init = await client.result("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
     assert init["protocolVersion"] == 1 and init["authMethods"] == []
-    assert init["agentInfo"]["name"] == "smolcoder"
+    assert init["agentInfo"]["name"] == "pumila"
     assert init["agentCapabilities"]["loadSession"] is False
     assert init["agentCapabilities"]["promptCapabilities"]["embeddedContext"] is True
 
@@ -304,7 +304,7 @@ async def test_slash_commands_and_unknown_slashes(client, mock, proj):
     await client.prompt(sid, "/jobs")
     assert "Nothing is running" in client.said()
     await client.prompt(sid, "/status")
-    assert "**Version:** smolcoder" in client.said() and "**Mode:**" in client.said() and not mock.REQUESTS
+    assert "**Version:** pumila" in client.said() and "**Mode:**" in client.said() and not mock.REQUESTS
     await client.prompt(sid, f"{proj}/app.py looks wrong")           # a path, not a command
     assert mock.REQUESTS
 
@@ -338,7 +338,7 @@ def test_private_stdio_keeps_children_and_prints_out_of_the_stream(tmp_path):
     script = tmp_path / "child.py"
     script.write_text(
         "import os, subprocess, sys\n"
-        "from smolcoder.acp import _private_stdio\n"
+        "from pumila.acp import _private_stdio\n"
         "in_fd, out_fd = _private_stdio()\n"
         "print('stray print')\n"
         "got = subprocess.run([sys.executable, '-c', 'import sys; print(\"child out\"); print(sys.stdin.read())'],"
@@ -353,14 +353,14 @@ def test_private_stdio_keeps_children_and_prints_out_of_the_stream(tmp_path):
 
 
 class AcpProcess:
-    """A real `smolcoder acp` process, driven from the editor's side."""
+    """A real `pumila acp` process, driven from the editor's side."""
 
     def __init__(self, host: str, tmp_path: Path, mode: str = "full-auto"):
         config = tmp_path / "config.toml"
         config.write_text(f'mode = "{mode}"\n')
-        env = {**os.environ, "OLLAMA_HOST": host, "SMOLCODER_CONFIG": str(config),
-               "SMOLCODER_DATA_DIR": str(tmp_path / "data")}
-        self.proc = subprocess.Popen([sys.executable, "-m", "smolcoder.cli.main", "acp"], env=env,  # noqa: S603
+        env = {**os.environ, "OLLAMA_HOST": host, "PUMILA_CONFIG": str(config),
+               "PUMILA_DATA_DIR": str(tmp_path / "data")}
+        self.proc = subprocess.Popen([sys.executable, "-m", "pumila.cli.main", "acp"], env=env,  # noqa: S603
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.lines: queue.Queue = queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(line) for line in self.proc.stdout], daemon=True).start()
