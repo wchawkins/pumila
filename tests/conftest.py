@@ -40,8 +40,11 @@ def _isolated(tmp_path, monkeypatch):
     for old in ("SMOLCODER_DATA_DIR", "SMOLCODER_CONFIG"):    # read as fallbacks; never the developer's own
         monkeypatch.delenv(old, raising=False)
     # No machine tier unless a test sets one: CI's Macs have less memory than the 16 GB measured here.
+    # Nor `footprint` calls on a real Ollama runner during tests.
+    from pumila import evals
     from pumila.core import system
     monkeypatch.setattr(system, "unified_memory_gb", lambda: None)
+    monkeypatch.setattr(evals, "memory_probe", lambda: None)
     mock_ollama.reset()
 
 

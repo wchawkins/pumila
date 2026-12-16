@@ -20,7 +20,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 - **Settings:** every model gets the same ones. Mode is `full-auto`, `num_ctx` is 16384, thinking is off (`--think` turns it on) and temperature is 0.2.
 - **Trials:** each trial uses a fixed seed (`--seed`, plus the trial number), so a rerun with the same prompts is comparable. `--trials 2` runs every task twice with different seeds. Use it before trusting a small gap.
 - **Output** goes to `evals/results/<time>/`, which git ignores:
-  - `run.json`: the options, and where the code, prompts and tasks came from (folder and git commit).
+  - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), and the machine (OS, memory, chip).
   - `results.jsonl`: one line per run.
   - `summary.md`: the report.
   - `transcripts/`: every event the agent produced.
@@ -45,7 +45,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 | Invalid calls | Unknown tools, or arguments that failed the JSON Schema. |
 | Timeouts | Runs stopped by the task's time limit. |
 
-Each `results.jsonl` line also records the seed, prefill tokens (`prompt_eval_count`), tool calls recovered from text (`text_calls`), and `missed`: files the reference solution changes that the run didn't touch.
+Each `results.jsonl` line also records the seed, prefill tokens (`prompt_eval_count`), tool calls recovered from text (`text_calls`), and `missed`: files the reference solution changes that the run didn't touch. On macOS it records `peak_memory_gb`: the most memory Ollama's model runner held during the run, GPU memory included (macOS `footprint`, sampled every 2 s). The report shows the largest per model. `ollama_memory_gb` is the size Ollama itself reported after the run, which leaves out a long prompt's working memory: on a 16 GB Mac, one tier 3 task peaked at 11.0 GB while Ollama reported 8.1 GB.
 
 Two more sections follow the tables:
 - **By seed**, when a run has several: passes per tier for each seed. The spread between seeds is run-to-run noise, so a change smaller than it is not evidence.
