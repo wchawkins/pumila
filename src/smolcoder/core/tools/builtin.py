@@ -443,19 +443,32 @@ async def _run_command(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
     return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code}\n{out}{news}")
 
 
+# A trailing `&` with background: true makes the shell background the server and exit at once, and the
+# job's group, server included, is stopped with it (E10: qwen did this in 4 of 6 `ledger-budgets` runs).
+_TRAILING_AMPERSAND = re.compile(r"(?<![&>|])&\s*$")
+
+
+def drop_trailing_ampersand(command: str) -> tuple[str, bool]:
+    """The command without a final `&` (not `&&`, nor a redirection like `>&`), and whether one was dropped."""
+    stripped = _TRAILING_AMPERSAND.sub("", command).rstrip()
+    return (stripped, True) if stripped != command.rstrip() and stripped else (command, False)
+
+
 async def _start_background(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
     wait = min(float(args.get("timeout_seconds") or BACKGROUND_WAIT), 60.0)
-    job, res = await ctx.workspace.start_background(args["command"], wait=wait)
+    command, dropped = drop_trailing_ampersand(args["command"])
+    note = "\n[The trailing & was left out: background: true already keeps it running.]" if dropped else ""
+    job, res = await ctx.workspace.start_background(command, wait=wait)
     if res is not None:
         out = truncate_middle(res.output.strip(), max_chars=6000, max_lines=120) or "(no output)"
         return ToolOutput(res.exit_code == 0, f"exit code {res.exit_code} (it ended within {wait:.0f}s, "
-                                              f"so it isn't running in the background)\n{out}")
+                                              f"so it isn't running in the background)\n{out}{note}")
     assert job is not None
     url = job.url()
     out = truncate_middle(job.output().strip(), max_chars=3000, max_lines=40) or "(no output yet)"
     return ToolOutput(True, f"running in the background as job {job.id}" + (f" at {url}" if url else "")
                             + ". It keeps running after this call; later output is added to the results of "
-                            f"your next commands.\n{out}")
+                            f"your next commands.\n{out}{note}")
 
 
 RUN_COMMAND = Tool(
@@ -479,9 +492,12 @@ _LEADING_CD = re.compile(r"""\s*cd\s+(?:/d\s+)?("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:
 
 async def _command_preview(args: dict[str, Any], ctx: ToolContext) -> str:
     _check_leading_cd(args.get("command", ""), ctx.workspace.root)
+    command = args.get("command", "")
+    if args.get("background"):
+        command = drop_trailing_ampersand(command)[0]
     keeps = "\n(keeps running in the background until you stop it with /jobs, or quit)" \
         if args.get("background") else ""
-    return f"$ {args.get('command')}{keeps}"
+    return f"$ {command}{keeps}"
 
 
 def _check_leading_cd(command: str, root: Path) -> None:

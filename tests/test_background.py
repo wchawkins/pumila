@@ -111,6 +111,25 @@ async def test_run_command_in_the_background(tmp_path):
     await ctx.workspace.stop_all_jobs()
 
 
+async def test_a_trailing_ampersand_doesnt_end_a_background_job(tmp_path):
+    # With the `&`, the shell backgrounds the server and exits, and the job's group goes with it (E10).
+    ctx = ToolContext(Workspace(tmp_path), command_timeout=10)
+    out = await run_tool(default_registry().get("run_command"), {"command": f"{SERVER} &", "background": True}, ctx)
+    assert out.ok and out.text.startswith("running in the background as job 1 at http://127.0.0.1:8765.")
+    assert out.text.endswith("[The trailing & was left out: background: true already keeps it running.]")
+    assert ctx.workspace.jobs[1].running
+    await ctx.workspace.stop_all_jobs()
+
+
+def test_only_a_final_lone_ampersand_is_dropped():
+    from smolcoder.core.tools.builtin import drop_trailing_ampersand
+    assert drop_trailing_ampersand("python3 -m ledger serve --port 8000 > /tmp/s.log 2>&1 &") == \
+        ("python3 -m ledger serve --port 8000 > /tmp/s.log 2>&1", True)
+    assert drop_trailing_ampersand("npm run dev &  ") == ("npm run dev", True)
+    for kept in ("npm run dev", "a && b", "a & b", "echo hi >&", "&"):
+        assert drop_trailing_ampersand(kept) == (kept, False)
+
+
 async def test_a_timed_out_command_suggests_background(tmp_path):
     ctx = ToolContext(Workspace(tmp_path), command_timeout=10)
     out = await run_tool(default_registry().get("run_command"), {"command": "sleep 5", "timeout_seconds": 1}, ctx)

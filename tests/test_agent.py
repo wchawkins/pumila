@@ -500,3 +500,24 @@ async def test_a_side_question_needs_room(mock_ollama_host, mock, proj):
     agent.messages[:] = [{"role": "system", "content": "s"}, {"role": "user", "content": "x " * 40_000}]
     events = [ev async for ev in agent.side_question("anything?")]
     assert types(events) == ["error"] and "/compact" in events[0].message and not mock.REQUESTS
+
+
+async def test_an_empty_reply_is_asked_to_carry_on_once(mock_ollama_host, mock, proj):
+    # Seen with thinking on (E11): the next reads were planned in the thinking, and the reply itself was
+    # empty, which ended the task as done with nothing changed.
+    agent = make_agent(mock_ollama_host, proj)
+    mock.SCRIPT[:] = [[{"thinking": "I should read app.py first."}], tc("read_file", path="app.py"),
+                      say("It greets.")]
+    events = await collect(agent, "what does app.py do?")
+    assert [e.text for e in events if e.type == "notice"] == ["The model's reply was empty; asked it to carry on."]
+    assert events[-1].reason == "complete" and events[-1].steps == 3
+    assert "no tool call and no answer" in mock.REQUESTS[-2]["messages"][-1]["content"]
+    assert agent.stats["invalid_calls"] == 0 and agent.stats["loops"] == 0
+
+
+async def test_a_second_empty_reply_ends_the_task(mock_ollama_host, mock, proj):
+    agent = make_agent(mock_ollama_host, proj)
+    mock.SCRIPT[:] = [say(""), say("  ")]
+    events = await collect(agent, "hi")
+    assert types(events).count("notice") == 1
+    assert events[-1].reason == "complete" and events[-1].steps == 2

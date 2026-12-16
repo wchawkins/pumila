@@ -21,6 +21,8 @@ All notable changes to smolcoder. The format follows [Keep a Changelog](https://
 
 ### Fixed
 
+- A reply from the model with no tool call and no text ended the task as done. With thinking on, the model sometimes plans its next steps in its thinking and then sends nothing; it's now asked once to carry on.
+- A server the agent started with `background: true` and a trailing `&` stopped at once: the shell put it in the background and exited, and the server was stopped with it. The `&` is now left out, and the model is told so. In the evals this cost several steps of failed `curl`s in most runs of one tier-3 task.
 - In a git repo, `/undo` could miss a file the agent changed: one rewritten at the same size within the same second as git's index was last written. smolcoder's snapshot then recorded the old content, so undo left the file as it was. The snapshot now keeps git's own check for such files.
 - `/stats` and the web UI's line at the end of a task showed the whole session's steps and tokens as the last task's (a one-step task could report 9 steps). The task's own numbers are shown now.
 - The release's install check waited for PyPI by asking it directly, then installed with uv, which could still see an older copy of PyPI's index (0.3.0's Ubuntu check failed this way). It now waits by asking through uv.

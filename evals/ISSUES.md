@@ -91,13 +91,67 @@ Across all three measurements the review fired 68 times, made 1 real fix and bro
 
 **Still open:** E3, E4 (unconfirmed), E7, E10, H2. E1, E8 and E9 are M.
 
+## Model search (2026-12-14/15)
+
+Before cycle 3: does a different model, format or setting beat qwen3.5:9b on this Mac? Code and tasks: `main` at `f438c9e`, run from a frozen worktree. Thinking off unless noted.
+
+**Re-baseline** (`base-f438c9e-qwen`, tiers 1–3, seeds 1–3): 53/63 (tier 1 19/21, tier 2 26/30, tier 3 8/12), against 55/63 for cycle 1's run. Within the noise; the work since then was interface, not agent. Seed 1 alone: 19/21.
+
+**Screens** (tiers 1–3, seed 1 only, against the re-baseline's seed 1):
+
+| Model | Passed | Tier 1 | Tier 2 | Tier 3 | tok/s | Median run |
+|---|---|---|---|---|---|---|
+| qwen3.5:9b (NVFP4, the default) | 19/21 | 6/7 | 9/10 | 4/4 | 31 | 41 s |
+| qwen3.5:9b-q4_K_M | 16/21 | 7/7 | 8/10 | 1/4 | 18 | 61 s |
+| mimo-v2.6:9b (NVFP4) | 14/21 | 5/7 | 8/10 | 1/4 | 16 | 37 s |
+| nemotron-3.5-bolt:e4b (NVFP4; tiers 1–2) | 3/17 | 1/7 | 2/10 | — | 56 | 5 s |
+
+- **q4_K_M** is ~40% slower for no gain. Tier 3 varies by seed (the re-baseline's seeds gave 4/4, 2/4, 2/4), so its 1/4 is weak evidence either way.
+- **MiMo** lost most where it claims strength: 16 failed edits in one `ledger-budgets` run, two runs ended by the repeat guard, and one by Ollama failing to parse its tool call ("XML syntax error").
+- **Nemotron** writes tool calls as plain text (`read_file:path:config/app.json`), which Ollama's parser doesn't pick up, so most runs end after one step. It's a format mismatch, not a verdict on the model.
+
+**Thinking on, tier 3** (`think-t3-qwen`, seeds 1–3): 7/12 against 8/12 with it off. `ledger-missing-money` 2/3 → 3/3, `ledger-budgets` 1/3 → 0/3, `ledger-delete-endpoint` 2/3 → 1/3. Time per run unchanged (~290 s), no timeouts. One new failure is E11.
+
+**Verdict:** keep qwen3.5:9b, NVFP4, thinking off. Model-side options for 16 GB are exhausted for now; the gains have to come from the agent.
+
+**Candidates for cycle 3** (not yet chosen): E3 (re-reads and manual trial runs on tier 3), E11 (empty replies), E10, H6/H7 (prompt processing, from session logs), H2. E1, E8 and E9 stay M.
+
+## Cycle 3 (2026-12-15)
+
+Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on E1 (the report's format) and on servers started with `background: true` plus a trailing `&` (E10: 4 of 6 runs, 15 starts, 9 failed `curl`s). Of 109 re-reads in 24 tier-3 runs, 65 followed a trim and 39 an edit with the earlier read still in history. **Approved: E3, E11 and E10.**
+
+| Fix | Issue | Branch | Outcome |
+|---|---|---|---|
+| 1 | E10 | `fix-background-ampersand` | **Kept.** With `background: true`, a final lone `&` is left out and the result says so. Unit-tested (the job dies without the fix). The tier-3 check (`c3-e10-t3`, 7/12) never hit it, so it's evidence of no harm only. |
+| 2 | E11 | `fix-empty-reply` | **Kept.** A reply with no tool call and no text is asked once to carry on; a second ends the task. Not an invalid step. Unit-tested; the ladder runs with thinking off, so it can't show there. |
+| 3 | E3 | `fix-step-budget` | **Kept** (attempt 1). `agent.md` swaps words, still 443: read "several at once"; verify with the tests, "not repeated manual runs"; "Keep messages brief; don't repeat file contents." |
+
+**E3 attempt 1, same seeds as the re-baseline** (`c3-e3a1-t3`, `c3-e3a1-t12`):
+
+| | Re-baseline | Attempt 1 |
+|---|---|---|
+| Tier 1 | 19/21 | 20/21 |
+| Tier 2 | 26/30 | 27/30 |
+| Tier 3 | 8/12 | 8/12 |
+| Tier 3: runs at the step or time limit | 6 | 5 |
+| Tier 3: median steps / time | 32.5 / 276 s | 17.5 / 181 s |
+| Tiers 1–2: median time | 37.3 s | 35.2 s |
+
+- The saving is on tasks that already passed: `ledger-extract-csv` ~18 → ~14 steps, `ledger-missing-money` ~18 → ~16, one `ledger-delete-endpoint` run in 16 (before 36–40).
+- The mechanism aimed at didn't show: tool calls per reply 1.07 → 1.10, re-reads 51 → 54, manual runs 75 → 64. Which line helped is unknown.
+- `ledger-budgets` stays 0/3 at 40 steps: E1.
+
+**Regression, all three kept fixes** (`fix-cycle-3`, `c3-regression`, tiers 1–3, same seeds): 54/63 against the re-baseline's 53/63 (tier 1 19/21, tier 2 27/30, tier 3 8/12). Spread between seeds: 1–2. Tier 3 runs at the step or time limit 6 → 2, median steps 32.5 → 23.5, median time 276 s → 224 s; tiers 1–2 median time 37.3 s → 30.0 s. Moved: `add-version-flag` +1, `traceback-keyerror` +1, `regex-phone` −1 (9 undone edits, E8). Still failing: `traceback-keyerror` 1/3 and `ledger-budgets` 1/3 (E1), `implement-slugify` 1/3 (E8).
+
+**Still open:** E4 (unconfirmed), E7, H2, H5–H7, H9. E1, E3, E8 and E9 are M or partly M.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
 |---|---|---|---|---|
 | E1 | **Misses exact requirements, then reports success.** It changes a required output format, drops an existing conversion, or calls the spec's example "just illustrative". | M | `traceback-keyerror` 0/3, `ledger-budgets` 0/3, `add-version-flag` 1 failure, `pagekit-date-crash` (dropped the post's time). 8 failed runs, the largest group. Cycle 2: 2 attempts at a diff review, dropped; qwen names a dropped `int()` and argues it away. | — |
 | E2 | **Background processes outlive the command.** `python3 -m ledger serve &` keeps running after the run ends and holds port 8000, despite the prompt's "never start servers" rule. **Fixed in cycle 1** (fix 1). | T | `ledger-budgets`: 3 of 3 runs started a server; it was still running hours later, twice. | S |
-| E3 | **Step budget spent on manual trial runs.** Up to 25 commands in a 40-step run, poking the CLI by hand instead of finishing the spec. | P / M | `ledger-budgets` hit the step limit 3/3, though its real misses are E1 (cycle 2). | M |
+| E3 | **Step budget spent on manual trial runs.** Up to 25 commands in a 40-step run, poking the CLI by hand instead of finishing the spec. | P / M | `ledger-budgets` hit the step limit 3/3, though its real misses are E1 (cycle 2). **2026-12-15:** across the re-baseline and the thinking run, `ledger-budgets` and `ledger-delete-endpoint` ended without a final answer in 11 of 12 runs (10 step limits, 1 timeout; 2 of those still passed). Their 12 runs made 145 `read_file` calls, **88 of them re-reads** of a file already read (some after an edit or a trim), plus 135 `run_command`s, of which 48 ran tests and 17 were `curl`. | M |
 | E4 | **Loses track after the context is condensed.** It redoes a fix it already made and undid. | T / M | Tiers 3–5 trim or summarise 2–3 times a run. `ledger-delete-endpoint` seed 1 redid the same routing change after a summary. Not seen in cycle 1's 5 summarised runs. | L |
 | E5 | **Repeats edits that change nothing.** "old_text and new_text are identical" 3 times, with other calls in between, so the repeat guard doesn't fire. **Fixed in cycle 1** (fix 4). | T | `pagekit-reading-time` (ran out of steps). | S |
 | E6 | **`cd` into a wrong absolute path.** Commands already run in the project root, but qwen prefixes most of them with `cd <root>` and sometimes gets the path wrong. **Fixed in cycle 1** (fix 3). | T / P | 10 of 327 commands; it derailed `pagekit-reading-time` ("Not a git repository"). 203 more `cd`s were right but unneeded. | S |
@@ -105,6 +159,7 @@ Across all three measurements the review fired 68 times, made 1 real fix and bro
 | E8 | **Reasoning loops on encoding and escaping**, with many `python3 -c` probes. | M | `implement-slugify` timeout (20 commands, Unicode), `regex-phone` 1 failure (an undone edit). | — |
 | E9 | **Half-fixes:** removes the symptom but loses data. | M | `pagekit-date-crash`. | — |
 | E10 | **`background: true` with a trailing `&`.** The shell backgrounds the server and exits, so the job ends at once and the server is killed with its group; 2–3 steps go into finding out why `curl` can't connect. | T | `ledger-budgets` (cycle 1): both runs that started the server. | S |
+| E11 | **A reply with no tool call and no text ends the run as complete.** With thinking on, the model planned its next reads in its thinking, then sent nothing else; the loop took that as a final answer. | T | `ledger-delete-endpoint` seed 3, thinking on: 2 steps, nothing changed. Across all recorded qwen runs, seen only with thinking on; other empty final replies came after the work was done. | S |
 
 Tiers 4–5 mark the ceiling. They improve only as a side effect.
 
