@@ -12,7 +12,8 @@ from pumila.core import system
 from pumila.core.config import Config, load_config, user_config_path
 from pumila.core.llm import OllamaBackend
 from pumila.core.models import catalog
-from pumila.core.models.catalog import TIERS, MachineTier, tier_for
+from pumila.core.models.catalog import SUGGESTED, TIERS, MachineTier, tier_for
+from pumila.core.system import unified_memory_gb as real_unified_memory_gb  # before conftest replaces it
 
 
 @pytest.fixture
@@ -36,6 +37,7 @@ def test_tiers_follow_memory():
     assert tier_for(16).num_ctx == 16384 and tier_for(15.9).tested
     assert tier_for(24).num_ctx == 32768 and tier_for(128).num_ctx == 32768
     assert tier_for(None) == tier_for(16)
+    assert all(any(m.name == t.model for m in SUGGESTED) for t in TIERS)     # setup recommends each tier's model
 
 
 def test_the_measured_tier_is_the_built_in_defaults():
@@ -70,15 +72,14 @@ def test_your_config_and_the_project_still_decide(mac, measured_24, tmp_path):
 
 
 def test_only_apple_silicon_counts(monkeypatch):
-    monkeypatch.undo()                       # the real function, not conftest's stand-in
     monkeypatch.setattr(system, "total_ram_gb", lambda: 64.0)
     for platform_name, machine, expected in [("linux", "x86_64", None), ("win32", "AMD64", None),
                                              ("darwin", "x86_64", None), ("darwin", "arm64", 64.0)]:
         monkeypatch.setattr(system, "PLATFORM", platform_name)
         monkeypatch.setattr(system.platform, "machine", lambda m=machine: m)
-        system.unified_memory_gb.cache_clear()
-        assert system.unified_memory_gb() == expected
-    system.unified_memory_gb.cache_clear()
+        real_unified_memory_gb.cache_clear()
+        assert real_unified_memory_gb() == expected
+    real_unified_memory_gb.cache_clear()
 
 
 async def test_status_names_this_mac(mac, measured_24, tmp_path, mock_ollama_host):
@@ -92,6 +93,14 @@ async def test_status_names_this_mac(mac, measured_24, tmp_path, mock_ollama_hos
 def run_setup(host, ask, check_only=False):
     out = io.StringIO()
     return Setup(Console(file=out, width=200, highlight=False), check_only, ask, OllamaBackend(host)), out
+
+
+def test_an_8_gb_mac_is_offered_a_smaller_context(mac, mock_ollama_host):
+    mac["ram"] = 8.0
+    asked = []
+    s, _ = run_setup(mock_ollama_host, lambda q, d: asked.append(q) or False)
+    s.default_context()
+    assert "Use an 8K context" in asked[0]
 
 
 def test_setup_offers_an_unmeasured_context_and_a_no_changes_nothing(mac, mock_ollama_host):
@@ -127,7 +136,7 @@ def test_setup_leaves_a_context_you_set_and_check_only_reports(mac, mock_ollama_
     mac["ram"] = 32.0
     s, out = run_setup(mock_ollama_host, never, check_only=True)
     s.default_context()
-    assert "32K context" in out.getvalue()
+    assert "a 32K context" in out.getvalue()
     user_config_path().write_text("num_ctx = 20000\n", encoding="utf-8")
     s, out = run_setup(mock_ollama_host, never)
     s.default_context()

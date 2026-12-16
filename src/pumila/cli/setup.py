@@ -213,11 +213,12 @@ class Setup:
         if tier.tested or cfg.num_ctx == tier.num_ctx or "num_ctx" in cfg.sources:
             return
         k = tier.num_ctx // 1024
-        self.c.print(f"  [dim]For a Mac with {tier.label}: a {k}K context (now {cfg.num_ctx // 1024}K); "
+        article = "an" if str(k)[0] == "8" else "a"
+        self.c.print(f"  [dim]For a Mac with {tier.label}: {article} {k}K context (now {cfg.num_ctx // 1024}K); "
                      f"{escape(tier.note)}. Not yet measured on pumila's evals.[/]")
         if self.check_only:
             return
-        if self.ask(f"Use a {k}K context (sets num_ctx in {user_config_path()})?", False):
+        if self.ask(f"Use {article} {k}K context (sets num_ctx in {user_config_path()})?", False):
             set_user_setting("num_ctx", tier.num_ctx)
             self.ok(f"Context: {k}K tokens")
 

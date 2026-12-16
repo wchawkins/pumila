@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**pumila** is an on-prem code agent for small local models (Ollama) on low-memory machines.
+**pumila** is an on-prem code agent for small local models (Ollama), built for Apple Silicon Macs: the Mac mini and the smaller Mac Studio. It also runs on Linux and Windows.
 - **Name:** pumila was smolcoder until 0.4.0. The PyPI package is `pumila-ai` (`pumila` is taken); the command and import package are `pumila`. What users have under the old name is still read when the new one is absent (`core/config.py`: `env`, `app_dir`, `project_config_path`; `SMOLCODER.md`; the terminal's hints catch `smolcoder`). Old eval results and CHANGELOG entries keep the old name.
 The eval numbers below come from an M4 Mac Mini with 16 GB.
 - **Engine:** a Python library in `src/pumila/core`.
