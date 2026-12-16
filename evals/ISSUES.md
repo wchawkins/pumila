@@ -143,7 +143,48 @@ Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on 
 
 **Regression, all three kept fixes** (`fix-cycle-3`, `c3-regression`, tiers 1–3, same seeds): 54/63 against the re-baseline's 53/63 (tier 1 19/21, tier 2 27/30, tier 3 8/12). Spread between seeds: 1–2. Tier 3 runs at the step or time limit 6 → 2, median steps 32.5 → 23.5, median time 276 s → 224 s; tiers 1–2 median time 37.3 s → 30.0 s. Moved: `add-version-flag` +1, `traceback-keyerror` +1, `regex-phone` −1 (9 undone edits, E8). Still failing: `traceback-keyerror` 1/3 and `ledger-budgets` 1/3 (E1), `implement-slugify` 1/3 (E8).
 
-**Still open:** E4 (unconfirmed), E7, H2, H5–H7, H9. E1, E3, E8 and E9 are M or partly M.
+**Still open:** E4 (unconfirmed), E7, H2, H5–H7, H9. E1, E3, E8 and E9 are M or partly M. (H6 and H7 were measured and closed in cycle 4.)
+
+## Cycle 4 (2026-12-15): H6 and H7, measured, no change
+
+**Approved: H6 and H7** (prompt processing). Both were measured before any fix. Neither justifies a change, so the cycle ends with no code change.
+
+**Where prompt time goes** (`c3-regression`, tiers 1–3, 63 runs, 89 min). Prompt processing took 33.5 min: tier 1 26% of its time, tier 2 29%, tier 3 45%. Ollama's `prefix_cache.go` lines for the run (630 requests, ~422K tokens processed, ~29 min at 240 tok/s) split as follows:
+
+| Requests | Count | Tokens processed | Share | ~Time |
+|---|---|---|---|---|
+| Ordinary steps (new tool output, ≤1K tokens) | 515 | 181K | 43% | 12.6 min |
+| Trims and summaries (the prefix lost mid-run) | 18 | 110K | 26% | 7.7 min |
+| Large new output (a big read or command result) | 35 | 75K | 18% | 5.2 min |
+| A run's first request | 62 | 56K | 13% | 3.9 min |
+
+**H6: trims are near their floor.** The 63 recorded transcripts were replayed through `trim_tool_outputs` with other settings. At a token ratio of 1.15 the replay gives 20 trims and no summaries, close to the 18 in the log. Tokens reprocessed by trims:
+
+| Setting | Trims | Reprocessed | ~Time |
+|---|---|---|---|
+| `TRIM_TARGET` 0.5 (current) | 20 | 76.6K | 5.3 min |
+| 0.4 | 19 | 69.1K | 4.8 min |
+| 0.3 | 19 | 66.7K | 4.6 min |
+| 0.65 | 24 | 113.0K | 7.8 min |
+| Newest outputs cut first (keeps a longer prefix), 0.5 | 21 | 83.5K | 5.8 min |
+
+- Deeper trims would save about 40 s in 89 minutes and cut more of what the model has read: E4 and H5 already show trims costing it its evidence.
+- Cutting the newest outputs first keeps more of the prefix, but costs more: the old reads it keeps fill the context again sooner.
+- H6's "a quarter of the time" came from one short session with two trims. Across the ladder trims are 9% of the time, and most of the cost is the model's own reads (the first and third rows of the table above).
+
+**H7: a warm-up saves ~3 s, once per model load.** This was checked live (qwen3.5:9b, 16K, read-only). A request with the system prompt and tools and one output token was sent before the first task:
+
+| First task | Time to first output | Prefix reused |
+|---|---|---|
+| Right after the model loaded, no warm-up | 7.1 s | 0 of 1348 tokens |
+| Right after the model loaded, warmed | 3.8 s | 680 |
+| A later session, no warm-up | 3.9 s | 680 |
+
+- qwen3.5 is a hybrid model, and Ollama's MLX runner resumes it only from saved checkpoints, not from any matching token. The warm-up matched 1324 tokens but could resume only from 680, the shared tool definitions. The system prompt names the workspace, so it changes every session.
+- Every session after the first gets the same 680 tokens free from the previous one. A warm-up therefore helps only the first task after a model load, by ~3 s.
+- Warming to the full prefix would mean steering Ollama's checkpoints through each model's chat template: fragile and model-specific. Not done.
+
+**Closed as measured:** H6 (trims near their floor; the time is in the reads), H7 (~3 s once per model load). The larger costs are the ordinary steps and large reads, which depend on what the model chooses to read.
 
 ## From the evals
 
@@ -179,8 +220,8 @@ Session logs (local only) record real use. The first review covered two CLI sess
 | H3 | **Virtualenvs with other names aren't skipped.** Only `venv`, `.venv` and `env` were. | T | One project's virtualenv held 4546 of the 4563 files `list_dir` counted (the project had 17); a search returned site-packages hits, and the summary listed the virtualenv as a part of the project. **Fixed** on `hands-on-fixes`: a folder with a `pyvenv.cfg` is skipped whatever its name. |
 | H4 | **Tool numbers the model can't explain.** `list_dir`'s "(N files)" leaves out `.git` and caches without saying so. | T / M | Asked whether the count was right, it ran `find` (7718), answered "Yes, that's correct … 7,718 (not 4,563)" and called the difference "a display artifact". Saying in the header what was left out would give it the real reason. |
 | H5 | **After a trim it loses its evidence and concedes it was wrong.** | T / M | Asked where it had seen the app's name (line 1 of the README, read 3 tasks earlier and since trimmed), it searched again, hit the H3 noise, then opened with "You're right - I should have been more careful" when it had been right. Related to E4. |
-| H6 | **Trims cost a quarter of the time in real use.** | T | 8 tasks, 21 steps, ~220 s of agent time: prompt processing 142 s (65%), generation 72 s (33%). Its 2 trims made Ollama process the conversation again: 35 s and 23 s, 26% of all agent time. File reads drive both: 250 lines of Python cost 20 s of processing. |
-| H7 | **The first request processes the fixed prompt while the user has long been waiting.** | T | The model was loaded at start, but the first request still spent 7.3 s on the 1.7K-token instructions and tool definitions; the user had been typing for 22 s. Processing that prefix during the preload would save ~7 s per session. Must be measured: Ollama reuses a prefix only if the next request extends it exactly. |
+| H6 | **Trims cost a quarter of the time in real use.** | T | 8 tasks, 21 steps, ~220 s of agent time: prompt processing 142 s (65%), generation 72 s (33%). Its 2 trims made Ollama process the conversation again: 35 s and 23 s, 26% of all agent time. File reads drive both: 250 lines of Python cost 20 s of processing. **Measured in cycle 4:** 9% of ladder time; a deeper trim would save ~40 s in 89 min. Closed, no change. |
+| H7 | **The first request processes the fixed prompt while the user has long been waiting.** | T | The model was loaded at start, but the first request still spent 7.3 s on the 1.7K-token instructions and tool definitions; the user had been typing for 22 s. Processing that prefix during the preload would save ~7 s per session. Must be measured: Ollama reuses a prefix only if the next request extends it exactly. **Measured in cycle 4:** saves ~3 s, only on the first task after a model load (Ollama resumes qwen3.5 only from checkpoints). Closed, no change. |
 | H8 | **Terminal habits typed as tasks.** Shell commands (`ls` twice, `smolcoder --version`, a script path), a command without its slash (`init`), and questions about smolcoder itself ("How do I update smolcoder?"), which the model can't answer and treats as questions about the project. | T | Each one starts a model run. A CLI-side hint ("Did you mean /init?") and a version and update line in `/help` would cover most, without growing `agent.md`. **Fixed** in the CLI: `input_hint` answers these without a model run. |
 | H9 | **An unclear request becomes a long search.** | P / M | `-- version` (meant for smolcoder): 8 exploring steps (~42 s), including a 207-line HTML read for a version string, ending in `python app.py --version`, which would have started the project's Flask server in the foreground. The user stopped it at the approval. |
 | H10 | **`/stats` and the web UI's done line show session totals as the last task's.** `Done.stats` add up over the session; `/stats` even replaces the task's step count with the session's. | T | A one-step task reported 9 steps; the last task of an 8-task session reported 21. Evals aren't affected (each run has a new agent). **Fixed:** `Done.stats` now carries the task's own numbers. |
