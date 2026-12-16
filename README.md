@@ -17,16 +17,10 @@ It's designed around what small models (roughly 4–14B parameters) can do relia
 
 ## Install
 
-**macOS and Linux:**
+**macOS** (Apple Silicon):
 
 ```bash
 curl -LsSf https://github.com/wchawkins/pumila/releases/latest/download/install.sh | sh
-```
-
-**Windows** (PowerShell):
-
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/pumila/releases/latest/download/install.ps1 | iex"
 ```
 
 The installer is short, so you can read it first ([install.sh](https://github.com/wchawkins/pumila/blob/main/install.sh), [install.ps1](https://github.com/wchawkins/pumila/blob/main/install.ps1)). It installs pumila with [uv](https://docs.astral.sh/uv) into its own environment, and uv fetches a suitable Python if you don't have one. If uv is missing, the installer shows Astral's official uv installer and runs it only if you say yes.
@@ -34,6 +28,12 @@ The installer is short, so you can read it first ([install.sh](https://github.co
 **By hand:** `uv tool install pumila-ai`, or `pipx install pumila-ai`. Python 3.11+ is required.
 
 **Upgrade** with `uv tool upgrade pumila-ai` (or `pipx upgrade pumila-ai`).
+
+**Also runs on Linux and Windows.** It's tested there in CI, but measured only on a Mac. Linux uses the same `install.sh` command. On Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/wchawkins/pumila/releases/latest/download/install.ps1 | iex"
+```
 
 On Windows, also install [Git for Windows](https://git-scm.com/download/win). The agent's commands run in its Git Bash, which small models handle far better than PowerShell (the fallback).
 
@@ -43,7 +43,9 @@ On Windows, also install [Git for Windows](https://git-scm.com/download/win). Th
 pumila setup
 ```
 
-This checks that [Ollama](https://ollama.com) is installed and running. It reads your memory and free disk space, suggests the model that fits, and downloads it once you say yes. If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree. Nothing changes without a yes. `pumila setup --check` only reports.
+This checks that [Ollama](https://ollama.com) is installed and running. It reads your memory and free disk space, suggests the model that fits, and downloads it once you say yes. On an Apple Silicon Mac it also suggests the context size for your memory (see [Which model for your Mac?](https://github.com/wchawkins/pumila#which-model-for-your-mac)). If Ollama is missing, it shows Ollama's own installer command from ollama.com and runs it only if you agree. Nothing changes without a yes. `pumila setup --check` only reports.
+
+**On a Mac, use the plain `qwen3.5:9b` tag.** On our M4 it installed a 7.6 GB build that runs on Ollama's MLX engine at about 31 tokens/s. The `qwen3.5:9b-q4_K_M` build (6.6 GB) ran at about 18 tokens/s and passed fewer eval tasks (16 of 21 against 19 of 21, on one seed).
 
 ## Using the agent (CLI)
 
@@ -132,9 +134,21 @@ Light and dark themes follow your system, or pick one at the bottom of the sideb
 
 The server listens only on `127.0.0.1`, requires the token on every request, refuses unknown `Host` headers (DNS rebinding) and cross-origin writes (CSRF), so other websites you visit can't drive the agent.
 
-## Which models fit in 16 GB?
+## Which model for your Mac?
 
-Keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
+On an Apple Silicon Mac the GPU shares the system memory, so memory decides the model and the context size (`TIERS` in `core/models/catalog.py`):
+
+| Memory | Model | Context | Measured |
+|---|---|---|---|
+| 8 GB | `qwen3.5:4b` | 8K | No |
+| 16 GB | `qwen3.5:9b` | 16K | Yes, on the eval ladder (a 32K context ran out of GPU memory) |
+| 24 GB or more | `qwen3.5:9b` | 32K | No |
+
+Only a measured row is used by itself. For the others, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win.
+
+### Suggested models
+
+On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026:
 
 | Model | Size | Notes |
 |---|---|---|
@@ -145,19 +159,9 @@ Keep the model file at or under ~10 GB so the OS and your apps keep enough memor
 
 Measured on a Mac Mini M4 with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
-**By memory.** On an Apple Silicon Mac the GPU shares the system memory, so memory decides the model and the context size (`TIERS` in `core/models/catalog.py`):
-
-| Memory | Model | Context | Measured |
-|---|---|---|---|
-| 8 GB | `qwen3.5:4b` | 8K | No |
-| 16 GB | `qwen3.5:9b` | 16K | Yes, on the eval ladder (a 32K context ran out of GPU memory) |
-| 24 GB or more | `qwen3.5:9b` | 32K | No |
-
-Only a measured row is used by itself. For the others, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win.
-
 ## Configuration
 
-Settings come from (later wins): defaults → this Mac's measured memory row (see [By memory](https://github.com/wchawkins/pumila#which-models-fit-in-16-gb)) → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
+Settings come from (later wins): defaults → this Mac's measured memory row (see [Which model for your Mac?](https://github.com/wchawkins/pumila#which-model-for-your-mac)) → your config (`~/Library/Application Support/pumila/config.toml` on macOS, `~/.config/pumila/config.toml` on Linux, `%LOCALAPPDATA%\pumila\config.toml` on Windows; smolcoder's folder while you still have it and no pumila folder) → the project's `.pumila/config.toml` → command-line flags.
 
 ```toml
 model = "qwen3.5:9b"      # or "auto"
@@ -221,6 +225,7 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
    - **Relative paths in commands.** Stop the model prefixing commands with `cd <absolute path>`, which costs time and sometimes points at the wrong folder.
    - **A right-sized reply reserve.** Hold back less of the context for the model's reply, for fewer trims and summaries.
    - **Runtime settings in `pumila setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
+9. Larger Macs: measure a 32K context and bigger models on a 64 GB M5 Pro Mac mini, and mark each memory row in [Which model for your Mac?](https://github.com/wchawkins/pumila#which-model-for-your-mac) measured once it is.
 
 ## Contributing
 
