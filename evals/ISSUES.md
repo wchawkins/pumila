@@ -186,6 +186,15 @@ Before choosing, the tier-3 transcripts were re-read. `ledger-budgets` fails on 
 
 **Closed as measured:** H6 (trims near their floor; the time is in the reads), H7 (~3 s once per model load). The larger costs are the ordinary steps and large reads, which depend on what the model chooses to read.
 
+## Cycle 5 (2026-12-16): H12, H16 and H17, code only
+
+Two fixes from the scripted CLI session, in the terminal's commands only: the prompt, tools and agent loop are unchanged, so the ladder wasn't run.
+
+- **H12:** `Checkpointer.is_git` is checked again until the folder is a repo, so checkpoints after a `git init` are git snapshots. Each checkpoint keeps its own kind, so `/undo` goes back through both. `/diff` words its note by the checkpoint shown: a turn begun before git says so, and `/diff session` starts at the first git snapshot when the folder became a repo during the session, and says that.
+- **H17:** a session deletes its own snapshot refs when it closes (`Checkpointer.discard`: the CLI, ACP and web sessions, at exit, and on SIGHUP/SIGTERM). Its test found that two sessions in one repo could give a snapshot the same name (the time to the second and the stack depth), so one replaced the other and `/undo` could restore the other session's; names now carry a tag per session.
+- **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
+- Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with; H21 changes tool output, so it's measured with it, in cycle 6. H13–H15, H18–H20 and H22 are recorded as the model's.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
@@ -233,13 +242,28 @@ One terminal session on 0.5.0, typed by a script in a pseudo-terminal: 7 request
 | # | Issue | Class | Notes |
 |---|---|---|---|
 | H11 | **It fixes a bug that isn't there.** Told that `todo.py done 99` crashes (it didn't: it printed "not found" and exited 1), it read the code, wrote "The code already exits with status 1", gave a made-up reason, and changed it anyway. | P / M | It never ran the command first. The change was worse: `complete()` now calls `sys.exit(1)` instead of returning False, and the test was rewritten to expect `SystemExit`. Like H5, it goes along with the user over its own evidence. |
-| H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. |
+| H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. **Fixed in cycle 5.** |
 | H13 | **Git's warnings aren't passed on.** With no git name and email set, each commit printed git's "configured automatically" warning, and the commits got an address made from the user name and the machine's hostname. | M | The model reported "Done" three times without mentioning it. In a repo that's later pushed, that address becomes public. |
 | H14 | **Test data left in the app's own data file.** The first test run wrote an "Item" entry into the real `todos.json` before the tests were isolated in a temp folder. | M | It was never cleaned up, and it showed in every later `list`. |
 | H15 | **"All tests pass" with no tests.** After the first task it had only run the CLI by hand. | P / M | A small overclaim, but the user can't tell it from a real test run. |
-| H16 | **`/stats` reads cached prompt tokens as processed.** "Read 21,661 prompt tokens in 2 s" (Ollama's `prompt_eval_count` includes the reused prefix), which looks like 10K tokens/s. | T | The session log's `extends_last` and Ollama's prefix-cache lines tell the two apart. |
+| H16 | **`/stats` reads cached prompt tokens as processed.** "Read 21,661 prompt tokens in 2 s" (Ollama's `prompt_eval_count` includes the reused prefix), which looks like 10K tokens/s. | T | The session log's `extends_last` and Ollama's prefix-cache lines tell the two apart. **Fixed in cycle 5.** |
 
 Trims, already measured (H6): 2 of them cost 60 s of the 389 s, one 38 s of a task's 85 s. The first request spent 7.8 s on the fixed prompt (H7).
+
+### From a second scripted CLI session (2026-12-16, not yet ranked)
+
+The cycle-5 code, on a small shop project already in git (3 modules, 2 test files, one failing test, no `.gitignore`): 16 requests and commands, covering reading the project, `!!` then "fix that", a rename across files, `/undo`, a feature on a branch, a change on main, a merge, amending a commit, switching branches with uncommitted work, `/btw`, `/diff session`, `/compact` and the history. Everything ended "complete", with no invalid calls, loops or repeats. What went well: after `/undo` it knew the rename was gone; it mentioned the uncommitted README when switching branches; the inventory fix and the rename were right. The H12 and H16 fixes behaved as intended. The two branches touched different files, so the merge had no conflict, and conflict resolution is still untested.
+
+| # | Issue | Class | Notes |
+|---|---|---|---|
+| H17 | **pumila's undo snapshots show in `git log --all` and stay forever.** Each turn's checkpoint is a commit under `refs/pumila/checkpoints/`; only `/undo` deletes one. | T | Asked for the history as a graph, the model ran `git log --oneline --graph --all`: 8 "pumila checkpoint" commits among the 7 real ones. Its summary of the branches was wrong. In a user's own repo they'd also show in any tool that lists all refs. Deleting the refs when the session closes, or keeping the commits without refs, would fix it. **Fixed in cycle 5.** |
+| H18 | **It checked the result without reading it.** `--tax 0.1` printed 2.41, the same as the default 7%; it reported the option working. | M | The code looked for one argument `"--tax 0.1"` and dropped anything without a `:`, so the option is silently ignored. No test was added for it. Same family as H15. |
+| H19 | **It committed caches after a clean merge.** `git merge` had already made the merge commit; it then ran `git add -A && git commit` "to commit the merge", adding 6 `__pycache__/*.pyc` files. | M | The repo had no `.gitignore`. "Change the last commit's message" then amended that extra commit, not the merge. |
+| H20 | **A `$` in a double-quoted commit message.** `git commit -m "… over $100"` became "over 00" (the shell read `$1`). | M | git's output showed the mangled message; it wasn't noticed. |
+| H21 | **Caches listed in a repo without a `.gitignore`.** In git repos the file list (`_workspace_files`) honours only `.gitignore`, not `IGNORED_DIRS`, so `repo_map` listed `__pycache__/*.pyc`. | T | Any test run creates them, in evals too. A fix changes tool output, so it needs a ladder run. |
+| H22 | **Answers about its own session are incomplete.** `/btw` "which files have you changed?" left out `shop/cart.py` (the discount). | M | The history summary (H17) was also partly made up. |
+
+`/compact` took 46 s (7.7K tokens processed again, then the summary) for 7.7K → 1.1K tokens.
 
 ## Known before the ladder, not seen this time
 

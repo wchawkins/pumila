@@ -4,6 +4,13 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- pumila's undo snapshots stayed in a git repo after the session ended, under `refs/pumila/checkpoints/`, and showed in `git log --all` (a model asked for the history read them as real commits). A session now deletes its own when it closes. To clear those left by earlier versions, smolcoder's included: `git for-each-ref --format='delete %(refname)' refs/pumila/ refs/smolcoder/ | git update-ref --stdin`.
+- Two sessions in the same repo (say the terminal and an editor) could give an undo snapshot the same name when they took one in the same second, so one replaced the other and `/undo` could restore the wrong session's.
+- In a folder that became a git repo during the session (the agent ran `git init`), `/diff` said "Not a git repo" and showed only the files the agent wrote, and `/status` said "not a git repo". Changes after that now use git snapshots, so `/diff` also shows what commands changed, and `/undo` still goes back through the changes from before.
+- `/stats` showed the prompt as "Read 21,661 prompt tokens in 2 s", which looked like 10,000 tokens a second. Ollama's count includes the part of the prompt it reused from the step before; `/stats` now gives the tokens sent and the processing time separately.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

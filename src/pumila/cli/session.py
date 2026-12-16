@@ -373,9 +373,10 @@ class Session:
             await self.close()
 
     async def close(self) -> None:
-        """End the session: stop background jobs (dev servers the agent started)."""
+        """End the session: stop background jobs (dev servers the agent started), delete the undo snapshots."""
         for job in await self.workspace.stop_all_jobs():
             self.console.print(f"[dim]Stopped {escape(job.command[:60])} (background job {job.id}).[/]")
+        await asyncio.to_thread(self.agent.checkpoints.discard)
 
     async def _repl(self) -> int:
         assert self.prompt is not None
@@ -564,8 +565,14 @@ class Session:
         if yours:
             ran = ", ".join(f"!{x[:40]}" for x, _ in mine[:3])
             c.print(f"[yellow]› Includes what you changed yourself ({escape(ran)}): {escape(', '.join(yours[:5]))}[/]")
-        if cps.is_git:
+        if changes.since_git_init:
+            c.print("[dim]› This folder became a git repo during the session: shown from the agent's first "
+                    "change after that.[/]")
+        if changes.git:
             c.print("[dim]› Every change since then is shown, including any you made outside pumila.[/]")
+        elif cps.is_git:
+            c.print("[dim]› That turn began before this folder was a git repo: only the files the agent wrote "
+                    "are shown.[/]")
         else:
             c.print("[dim]› Not a git repo: only the files the agent wrote are shown, not what commands changed.[/]")
 
@@ -755,7 +762,14 @@ def render_stats(c: Console, st: dict | None) -> None:
         speed = f" at {out / out_s:.0f} tokens/s" if out_s else ""
         c.print(f"  Wrote {out:,} tokens{speed}")
     if read:
-        c.print(f"  Read {read:,} prompt tokens" + (f" in {read_s:.0f} s" if read_s else ""))
+        # Ollama's count includes the part of the prompt it reused from the step before, unprocessed: the
+        # time is for the new part only, so the two don't make a speed.
+        steps = st.get("steps", 0)
+        c.print(f"  Prompt: {read:,} tokens sent" + (f" over {steps} steps" if steps > 1 else "")
+                + (f", {read_s:.0f} s of processing" if read_s else ""))
+        if steps > 1:
+            c.print("  [dim]Each step sends the whole conversation again; Ollama reuses the part it has "
+                    "already processed.[/]")
     hiccups = [f"{st[k]} {label}" for k, label in (("invalid_calls", "malformed tool calls"),
                ("text_calls", "tool calls written as text"), ("loops", "repeating replies cut off"),
                ("repeats", "repeated calls flagged")) if st.get(k)]

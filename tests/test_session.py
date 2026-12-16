@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import subprocess
 
 import pytest
 from prompt_toolkit.document import Document
@@ -465,7 +466,8 @@ async def test_status_works_without_ollama(tmp_path):
     assert "not reachable" in output(s) and "not in memory yet" in output(s)
 
 
-async def test_stats_show_the_last_tasks_numbers(session, mock):
+async def test_stats_show_the_last_tasks_numbers(session, mock, monkeypatch):
+    monkeypatch.setattr(mock, "PROMPT_TOKENS", 500)
     await session.command("/stats")
     assert "No task yet" in output(session)
     mock.SCRIPT[:] = [tc("read_file", path="a.txt"), [{"content": "It says v1."}]]
@@ -473,6 +475,8 @@ async def test_stats_show_the_last_tasks_numbers(session, mock):
     await session.command("/stats")
     out = output(session)
     assert "Last task: finished" in out and "2 model steps" in out and "Wrote 6 tokens" in out
+    assert "Prompt: 1,000 tokens sent over 2 steps" in out and "reuses the part" in out   # no speed (H16)
+    assert "prompt tokens in" not in out
 
     mock.SCRIPT[:] = [[{"content": "Still v1."}]]           # the next task's own numbers, not the session's
     await session.run_task("And now?")
@@ -545,6 +549,17 @@ async def test_diff_shows_the_agents_changes(git_session, mock):
     assert "Usage: /diff" in output(s)
 
 
+@requires_bash
+async def test_closing_the_session_deletes_its_undo_snapshots(git_session, mock):
+    await agent_writes(git_session, mock, "b.txt", "new\n")
+    root = git_session.workspace.root
+    refs = lambda: subprocess.run(["git", "for-each-ref", "refs/pumila/"], cwd=root,  # noqa: E731
+                                  capture_output=True, text=True, check=True).stdout
+    assert refs()
+    await git_session.close()
+    assert refs() == ""
+
+
 async def test_diff_outside_git_says_what_it_can_see(tmp_path, mock_ollama_host, mock):
     (tmp_path / "a.txt").write_text("v1\n")
     console = Console(file=io.StringIO(), width=200, highlight=False)
@@ -553,6 +568,13 @@ async def test_diff_outside_git_says_what_it_can_see(tmp_path, mock_ollama_host,
     await session.command("/diff")
     out = output(session)
     assert "+1 -1  a.txt" in out and "-v1" in out and "+v2" in out and "Not a git repo" in out
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)   # the agent (or the user) runs git init
+    await session.command("/diff")
+    assert "began before this folder was a git repo" in output(session)
+    await agent_writes(session, mock, "a.txt", "v3\n")
+    await session.command("/diff session")
+    out = output(session)
+    assert "became a git repo during the session" in out and "Every change since then is shown" in out
 
 
 @requires_bash

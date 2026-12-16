@@ -317,3 +317,52 @@ def test_a_snapshot_sees_a_same_size_change_made_in_the_same_second_as_the_index
     os.utime(a, ns=(t0, t0))
     assert [f for f, _, _ in cp.changes().files] == ["a.txt"]
     assert cp.undo() == ["a.txt"] and a.read_text() == "original a\n"
+
+
+def test_a_folder_that_becomes_a_git_repo_during_the_session(tmp_path):
+    cp = Checkpointer(tmp_path)
+    assert not cp.is_git
+    cp.begin()                                    # turn 1, before git: the agent writes a file
+    cp.record("app.py")
+    (tmp_path / "app.py").write_text("v1\n")
+    cp.end_turn()
+    cp.begin()                                    # turn 2: the agent runs `git init`, then writes
+    git(tmp_path, "init", "-q", "-b", "main")
+    cp.record(".gitignore")
+    (tmp_path / ".gitignore").write_text("*.log\n")
+    cp.end_turn()
+    assert cp.is_git                              # /status no longer says "not a git repo"
+    assert not cp.changes().git                   # that turn's checkpoint was taken before git
+
+    cp.begin()                                    # turn 3: a git snapshot, so a command's change shows too
+    (tmp_path / "app.py").write_text("v2\n")
+    (tmp_path / "made_by_a_command.txt").write_text("x\n")
+    cp.end_turn()
+    turn = cp.changes()
+    assert turn.git and [f for f, _, _ in turn.files] == ["app.py", "made_by_a_command.txt"]
+    session = cp.changes(session=True)
+    assert session.git and session.since_git_init and "-v1" in session.patch
+
+    assert cp.undo() == ["app.py", "made_by_a_command.txt"]
+    assert cp.undo() == [".gitignore"]
+    assert cp.undo() == ["app.py"]
+    assert not (tmp_path / "app.py").exists() and not (tmp_path / ".gitignore").exists()
+
+
+def test_closing_the_session_deletes_only_its_own_snapshots(repo):
+    mine, other = Checkpointer(repo), Checkpointer(repo)     # two sessions in one repo (terminal and editor)
+    for cp in (mine, other):
+        cp.begin()
+        (repo / "a.txt").write_text("changed\n")
+        cp.end_turn()
+    mine.begin()
+    mine.end_turn()
+    assert len(git(repo, "for-each-ref", REF_PREFIX).splitlines()) == 3
+    mine.discard()
+    assert not mine.can_undo() and mine.changes() is None
+    left = git(repo, "for-each-ref", "--format=%(refname)", REF_PREFIX).split()
+    assert left == [REF_PREFIX + other._stack[0].id]          # the other session can still undo
+    mine.discard()                                            # twice is harmless
+    other.discard()
+    assert git(repo, "for-each-ref", REF_PREFIX) == ""
+    Checkpointer(repo / "missing").discard()                  # nothing to delete, nothing raised

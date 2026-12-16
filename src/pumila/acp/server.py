@@ -376,6 +376,7 @@ class AcpSession:
         if self.task is not None:
             await asyncio.wait({self.task}, timeout=5)
         await self.agent.workspace.stop_all_jobs()
+        await asyncio.to_thread(self.agent.checkpoints.discard)
 
 
 def context_text(rep: Any) -> str:

@@ -7,18 +7,25 @@ so the user's staging area, branch and stash are never touched. Undo
 restores every file that differs from the snapshot, which also reverts
 changes made by commands such as formatters.
 
+The snapshots serve /undo, which only reaches this session's: when the session closes they're deleted
+(`discard`, also at exit), so they don't pile up in the repo or show in `git log --all`.
+
 Other workspaces: the original content of each file is saved before a
 write tool changes it. Undo restores those files only; it can't revert
 changes made by shell commands.
 """
 from __future__ import annotations
 
+import atexit
+import contextlib
 import difflib
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
 import time
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +60,8 @@ class Changes:
     files: list[tuple[str, int | None, int | None]]
     patch: str
     patch_files: int = 0
+    git: bool = False               # from a git snapshot: every change is shown, not only the agent's writes
+    since_git_init: bool = False    # a session diff that starts where the folder became a git repo
 
 
 def _fit(files: list[tuple[str, int | None, int | None]], budget: int) -> list[str]:
@@ -80,10 +89,21 @@ class _Checkpoint:
 class Checkpointer:
     def __init__(self, root: Path):
         self.root = root
-        self.is_git = (root / ".git").exists() and shutil.which("git") is not None
+        self._is_git = False
+        # In each snapshot's name, so two sessions in one repo never share one (the time is to the second).
+        self._tag = secrets.token_hex(3)
         self._stack: list[_Checkpoint] = []
         self._active: _Checkpoint | None = None
         self._autocrlf_on: bool | None = None
+        _LIVE.add(self)
+
+    @property
+    def is_git(self) -> bool:
+        """Whether the workspace is a git repo. Checked again until it is: the agent may run `git init`
+        during a session. Checkpoints taken before that keep their saved copies of files."""
+        if not self._is_git:
+            self._is_git = (self.root / ".git").exists() and shutil.which("git") is not None
+        return self._is_git
 
     # ---- git plumbing ----
 
@@ -127,7 +147,7 @@ class Checkpointer:
         """Start a checkpoint (once per agent turn, before the first change)."""
         if self._active:
             return self._active.id
-        cp = _Checkpoint(id=time.strftime("%Y%m%d-%H%M%S") + f"-{len(self._stack)}")
+        cp = _Checkpoint(id=time.strftime("%Y%m%d-%H%M%S") + f"-{self._tag}-{len(self._stack)}")
         if self.is_git:
             with tempfile.TemporaryDirectory() as tmp:
                 tree, _ = self._snapshot_tree(tmp)
@@ -148,6 +168,16 @@ class Checkpointer:
 
     def end_turn(self) -> None:
         self._active = None
+
+    def discard(self) -> None:
+        """End of the session: delete this session's snapshots (only its own: another session may be
+        working in the same repo). Undo has nothing left to go back to. Never raises."""
+        refs = [REF_PREFIX + cp.id for cp in self._stack if cp.git_commit]
+        self._stack.clear()
+        self._active = None
+        if refs:
+            with contextlib.suppress(CheckpointError, OSError, subprocess.SubprocessError):
+                self._git("update-ref", "--stdin", input="".join(f"delete {r}\n" for r in refs).encode())
 
     def can_undo(self) -> bool:
         return bool(self._stack)
@@ -173,6 +203,12 @@ class Checkpointer:
         if not self._stack:
             return None
         base = self._stack[0] if session else self._stack[-1]
+        first_git = next((cp for cp in self._stack if cp.git_commit), None)
+        if session and not base.git_commit and first_git:
+            # The folder became a git repo during the session: the journal doesn't cover what came after.
+            changes = self._changes_git(first_git.git_commit, patch_lines)
+            changes.since_git_init = True
+            return changes
         if base.git_commit:
             return self._changes_git(base.git_commit, patch_lines)
         return self._changes_journal(self._stack if session else self._stack[-1:], patch_lines)
@@ -192,7 +228,7 @@ class Checkpointer:
         patch = self._git("diff-tree", "-p", *args, "--", *(f":(literal){p}" for p in shown)) if shown else b""
         files = [(p.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace"), a, r)
                  for p, a, r in files]
-        return Changes(files, patch.decode("utf-8", errors="replace"), len(shown))
+        return Changes(files, patch.decode("utf-8", errors="replace"), len(shown), git=True)
 
     def _changes_journal(self, checkpoints: list[_Checkpoint], patch_lines: int) -> Changes:
         before: dict[str, bytes | None] = {}
@@ -296,6 +332,18 @@ class Checkpointer:
     def _checkout(self, paths: list[str], env: dict[str, str]) -> None:
         self._git("checkout-index", "-f", "-z", "--stdin", env=env,
                   input="\0".join(paths).encode(errors="surrogateescape"))
+
+
+# Every Checkpointer, so their snapshots are deleted when the process ends without closing its sessions.
+_LIVE: weakref.WeakSet[Checkpointer] = weakref.WeakSet()
+
+
+def discard_all() -> None:
+    for cp in list(_LIVE):
+        cp.discard()
+
+
+atexit.register(discard_all)
 
 
 class _PartlyRestored(Exception):
