@@ -45,7 +45,7 @@ class MachineTier:
 TIERS: tuple[MachineTier, ...] = (
     MachineTier(0, "8 GB", "qwen3.5:4b", 8192, False, "a smaller model and context leave room for the system"),
     MachineTier(15, "16 GB", "qwen3.5:9b", 16384, True,
-                "measured on a 16 GB M4 Mac mini; a 32K context ran it out of GPU memory"),
+                "measured on a 16 GB Mac; a 32K context ran it out of GPU memory"),
     MachineTier(23, "24 GB or more", "qwen3.5:9b", 32768, False, "a 32K context means fewer trims of earlier steps"),
 )
 
