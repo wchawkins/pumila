@@ -226,6 +226,21 @@ Session logs (local only) record real use. The first review covered two CLI sess
 | H9 | **An unclear request becomes a long search.** | P / M | `-- version` (meant for smolcoder): 8 exploring steps (~42 s), including a 207-line HTML read for a version string, ending in `python app.py --version`, which would have started the project's Flask server in the foreground. The user stopped it at the approval. |
 | H10 | **`/stats` and the web UI's done line show session totals as the last task's.** `Done.stats` add up over the session; `/stats` even replaces the task's step count with the session's. | T | A one-step task reported 9 steps; the last task of an 8-task session reported 21. Evals aren't affected (each run has a new agent). **Fixed:** `Done.stats` now carries the task's own numbers. |
 
+### From a scripted CLI session (2026-12-16, not yet ranked)
+
+One terminal session on 0.5.0, typed by a script in a pseudo-terminal: 7 requests in a new, empty folder, in full-auto mode (a to-do app, its tests, `git init` and a first commit, a feature on a branch, the log, a merge, a bug fix), then `/diff`, `/stats` and `/exit`. qwen3.5:9b at 16K on the 16 GB Mac. All 7 finished, in 389 s of agent time and 55 model requests. No invalid calls, loops or repeats; the git work was right (branch, 3 commits with sensible messages, fast-forward merge); one failed edit match was fixed on the next step.
+
+| # | Issue | Class | Notes |
+|---|---|---|---|
+| H11 | **It fixes a bug that isn't there.** Told that `todo.py done 99` crashes (it didn't: it printed "not found" and exited 1), it read the code, wrote "The code already exits with status 1", gave a made-up reason, and changed it anyway. | P / M | It never ran the command first. The change was worse: `complete()` now calls `sys.exit(1)` instead of returning False, and the test was rewritten to expect `SystemExit`. Like H5, it goes along with the user over its own evidence. |
+| H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. |
+| H13 | **Git's warnings aren't passed on.** With no git name and email set, each commit printed git's "configured automatically" warning, and the commits got an address made from the user name and the machine's hostname. | M | The model reported "Done" three times without mentioning it. In a repo that's later pushed, that address becomes public. |
+| H14 | **Test data left in the app's own data file.** The first test run wrote an "Item" entry into the real `todos.json` before the tests were isolated in a temp folder. | M | It was never cleaned up, and it showed in every later `list`. |
+| H15 | **"All tests pass" with no tests.** After the first task it had only run the CLI by hand. | P / M | A small overclaim, but the user can't tell it from a real test run. |
+| H16 | **`/stats` reads cached prompt tokens as processed.** "Read 21,661 prompt tokens in 2 s" (Ollama's `prompt_eval_count` includes the reused prefix), which looks like 10K tokens/s. | T | The session log's `extends_last` and Ollama's prefix-cache lines tell the two apart. |
+
+Trims, already measured (H6): 2 of them cost 60 s of the 389 s, one 38 s of a task's 85 s. The first request spent 7.8 s on the fixed prompt (H7).
+
 ## Known before the ladder, not seen this time
 
 - gemma's edit oscillation, plans written without reading the code, and channel-marker leaks. These need a gemma run.
