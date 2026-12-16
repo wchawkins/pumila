@@ -37,6 +37,8 @@ def _isolated(tmp_path, monkeypatch):
     """Every test gets its own data directory and a fresh fake Ollama state."""
     monkeypatch.setenv("PUMILA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("PUMILA_CONFIG", str(tmp_path / "no-user-config.toml"))
+    for old in ("SMOLCODER_DATA_DIR", "SMOLCODER_CONFIG"):    # read as fallbacks; never the developer's own
+        monkeypatch.delenv(old, raising=False)
     mock_ollama.reset()
 
 

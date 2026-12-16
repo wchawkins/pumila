@@ -2,22 +2,23 @@
 
 The database lives in the per-user data directory
 (macOS: ~/Library/Application Support/pumila, Linux: ~/.local/share/pumila).
-Set PUMILA_DATA_DIR to use a different folder, for example in tests.
+Set PUMILA_DATA_DIR to use a different folder, for example in tests. Before the rename it was
+smolcoder's folder, which is still used while pumila's doesn't exist (config.app_dir).
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 import time
 from pathlib import Path
 
 from platformdirs import user_data_dir
 
-from .config import Config
+from .config import Config, app_dir, env
 
 
 def data_dir() -> Path:
-    return Path(os.environ.get("PUMILA_DATA_DIR") or user_data_dir("smolcoder", appauthor=False))
+    override = env("DATA_DIR")
+    return Path(override) if override else app_dir(user_data_dir)
 
 
 def db_path() -> Path:

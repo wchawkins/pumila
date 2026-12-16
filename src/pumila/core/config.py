@@ -1,7 +1,11 @@
 """Configuration: built-in defaults < user config < project config < command-line flags.
 
 User config:    ~/.config/pumila/config.toml (macOS: ~/Library/Application Support/pumila/config.toml)
-Project config: <workspace>/.smolcoder/config.toml
+Project config: <workspace>/.pumila/config.toml
+
+Before 0.4.0 pumila was called smolcoder. What users already have under that name is still read,
+when the new name isn't there: the SMOLCODER_* variables, the smolcoder config and data folders, and a
+project's .smolcoder/config.toml.
 
 A project config comes from the repository, which may not be trustworthy, so
 it may only set the keys in PROJECT_KEYS. It can never change the permission
@@ -21,6 +25,30 @@ from pathlib import Path
 from typing import Any
 
 from platformdirs import user_config_dir
+
+OLD_NAME = "smolcoder"           # the name before 0.4.0
+
+
+def env(name: str) -> str | None:
+    """PUMILA_<name>, or SMOLCODER_<name> as set before the rename."""
+    return os.environ.get(f"PUMILA_{name}") or os.environ.get(f"{OLD_NAME.upper()}_{name}") or None
+
+
+def app_dir(base: Any) -> Path:
+    """A per-user folder from platformdirs (`base` is user_config_dir or user_data_dir): pumila's, or
+    smolcoder's while that one exists and pumila's doesn't. It isn't moved: an editor may still be
+    running the old smolcoder, and both would then write to different folders."""
+    new, old = Path(base("pumila", appauthor=False)), Path(base(OLD_NAME, appauthor=False))
+    return old if old.is_dir() and not new.exists() else new
+
+
+def project_config_path(workspace: Path) -> Path:
+    """<workspace>/.pumila/config.toml, or .smolcoder/config.toml in a project that has only that.
+    Only one is ever read: two would be two places for a cloned repo to set things."""
+    new = workspace / ".pumila"
+    old = workspace / f".{OLD_NAME}"
+    return (old if not os.path.lexists(new) and os.path.lexists(old) else new) / "config.toml"
+
 
 PROJECT_KEYS = {"test_command", "num_ctx", "temperature", "think", "model"}
 DEFAULT_MODEL = "qwen3.5:9b"
@@ -68,8 +96,8 @@ class Config:
 
 
 def user_config_path() -> Path:
-    override = os.environ.get("PUMILA_CONFIG")
-    return Path(override) if override else Path(user_config_dir("smolcoder", appauthor=False)) / "config.toml"
+    override = env("CONFIG")
+    return Path(override) if override else app_dir(user_config_dir) / "config.toml"
 
 
 def set_user_setting(key: str, value: str) -> Path:
@@ -151,7 +179,7 @@ def load_config(workspace: Path | None = None, overrides: dict[str, Any] | None 
     data, problem = _read_toml(user_config_path())
     cfg = _coerce(cfg, data, "user config", None, problem)
     if workspace is not None:
-        data, problem = _read_toml(workspace / ".smolcoder" / "config.toml", inside=workspace)
+        data, problem = _read_toml(project_config_path(workspace), inside=workspace)
         cfg = _coerce(cfg, data, "project config", PROJECT_KEYS, problem)
     if overrides:
         cfg = _coerce(cfg, {k: v for k, v in overrides.items() if v is not None}, "command line", None)

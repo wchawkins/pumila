@@ -21,7 +21,7 @@ from .tools.gitsafe import base_git_args
 from .tools.sandbox import SandboxError, Workspace
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "env", ".tox", ".mypy_cache",
-             ".pytest_cache", ".ruff_cache", "dist", "build", "target", ".idea", ".vscode", ".smolcoder"}
+             ".pytest_cache", ".ruff_cache", "dist", "build", "target", ".idea", ".vscode", ".pumila", ".smolcoder"}
 LANGUAGES = {".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
              ".go": "Go", ".rs": "Rust", ".java": "Java", ".kt": "Kotlin", ".rb": "Ruby", ".php": "PHP",
              ".c": "C", ".h": "C", ".cpp": "C++", ".cc": "C++", ".hpp": "C++", ".cs": "C#", ".swift": "Swift",

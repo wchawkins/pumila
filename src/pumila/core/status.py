@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from .. import __version__
-from .config import user_config_path
+from .config import project_config_path, user_config_path
 from .llm import OllamaError
 from .prompts import project_instructions
 
@@ -50,8 +50,9 @@ async def status_rows(agent: Any) -> list[tuple[str, str]]:
 
     user = user_config_path()
     files = [f"yours: {user} ({'read' if user.is_file() else 'none'})"]
-    if (root / ".smolcoder" / "config.toml").is_file():
-        files.append("this project's: .smolcoder/config.toml (read)")
+    project = project_config_path(root)
+    if project.is_file():
+        files.append(f"this project's: {project.relative_to(root).as_posix()} (read)")
     rows.append(("Config", "; ".join(files)))
     found = project_instructions(root)
     rows.append(("Instructions", f"{found[0]}, sent with every request" if found
