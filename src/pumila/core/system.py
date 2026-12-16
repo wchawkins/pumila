@@ -53,6 +53,17 @@ def unified_memory_gb() -> float | None:
     return total_ram_gb() if apple_silicon() else None
 
 
+def chip_name() -> str | None:
+    """The processor's name ("Apple M4"), for recording what an eval ran on; None if unknown."""
+    try:
+        if PLATFORM == "darwin":
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,  # noqa: S603, S607
+                                  text=True, encoding="utf-8", timeout=5, check=True).stdout.strip() or None
+        return platform.processor() or platform.machine() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def models_dir() -> Path:
     """Where Ollama keeps model files: $OLLAMA_MODELS, else ~/.ollama/models (the default on every OS)."""
     custom = os.environ.get("OLLAMA_MODELS")

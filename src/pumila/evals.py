@@ -47,8 +47,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from . import __version__
 from .core import prompts as prompts_pkg
+from .core import system
 from .core.agent import Agent, Event
 from .core.config import Config
 from .core.llm import OllamaBackend, OllamaError
@@ -197,6 +200,75 @@ class EvalResult:
     missed: list[str] = field(default_factory=list)   # files the reference solution changes and this run didn't
     error: str = ""
     check_output: str = ""
+    peak_memory_gb: float = 0.0    # the model runner's peak footprint during the run (macOS; 0: not measured)
+    ollama_memory_gb: float = 0.0  # the model's size as Ollama reported it after the run (/api/ps)
+
+
+# ---------------------------------------------------------------- memory
+
+MEMORY_INTERVAL = 2.0              # seconds between samples: a long prompt's peak lasts many seconds
+_FOOTPRINT = re.compile(r"Footprint:\s*([\d.]+)\s*([KMG]B)")
+_UNITS = {"KB": 1 / 1024 ** 2, "MB": 1 / 1024, "GB": 1.0}
+
+
+def parse_footprint(text: str) -> float | None:
+    """GB from the header of macOS's `footprint` output ("Footprint: 7470 MB")."""
+    m = _FOOTPRINT.search(text)
+    return float(m.group(1)) * _UNITS[m.group(2)] if m else None
+
+
+def runner_footprint_gb() -> float | None:
+    """The memory Ollama's model runners hold now, GPU memory included, or None where it can't be read.
+    macOS only: on Apple Silicon the GPU's memory is the system's, and `footprint` counts it; the
+    runner's RSS and Ollama's own /api/ps size both miss the working memory of a long prompt."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True,  # noqa: S603, S607
+                            encoding="utf-8", timeout=10, check=True).stdout
+        pids = [line.split(None, 1)[0] for line in ps.splitlines() if "ollama runner" in line]
+        sizes = []
+        for pid in pids:
+            out = subprocess.run(["footprint", pid], capture_output=True, text=True,  # noqa: S603, S607
+                                 encoding="utf-8", timeout=20, check=False).stdout
+            if (gb := parse_footprint(out)) is not None:
+                sizes.append(gb)
+        return sum(sizes) if sizes else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+memory_probe: Callable[[], float | None] = runner_footprint_gb     # tests replace it
+
+
+class MemoryPeak:
+    """Samples `memory_probe` in the background while a run goes on; `peak` is the largest value seen."""
+
+    def __init__(self, interval: float = MEMORY_INTERVAL):
+        self.interval = interval
+        self.peak = 0.0
+        self._task: asyncio.Task | None = None
+
+    async def _take(self) -> None:
+        gb = await asyncio.to_thread(memory_probe)
+        if gb is not None:
+            self.peak = max(self.peak, gb)
+
+    async def _sample(self) -> None:
+        while True:
+            await asyncio.sleep(self.interval)
+            await self._take()
+
+    async def __aenter__(self) -> MemoryPeak:
+        await self._take()                       # at least one reading, however short the run
+        self._task = asyncio.create_task(self._sample())
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
 
 
 class Transcript:
@@ -331,8 +403,9 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     transcript = Transcript(out_dir / "transcripts" / f"{slug}.jsonl")
     start = time.monotonic()
     gen = agent.run(task.prompt)
+    memory = MemoryPeak()
     try:
-        async with asyncio.timeout(task.timeout):
+        async with memory, asyncio.timeout(task.timeout):
             async for ev in gen:
                 transcript.add(ev)
                 _tally(res, ev, answer, task, edits)
@@ -343,6 +416,8 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
         await agent.workspace.stop_all_jobs()    # a server started by one run mustn't hold a port for the next
         transcript.close()
     res.seconds = round(time.monotonic() - start, 1)
+    res.peak_memory_gb = round(memory.peak, 2)
+    res.ollama_memory_gb = await _ollama_size_gb(backend, model)
     for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats"):
         setattr(res, key, int(agent.stats.get(key, 0)))
     for key in ("eval_seconds", "prompt_eval_seconds"):
@@ -355,6 +430,21 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     res.missed = [f for f in task.solution_files() if f not in res.changed]
     res.passed, res.check_output = await asyncio.to_thread(run_check, task, work, answer_file, lib)
     return res
+
+
+async def _ollama_size_gb(backend: OllamaBackend, model: str) -> float:
+    try:
+        running = await backend.running_models()
+    except (OllamaError, httpx.HTTPError):
+        return 0.0
+    size = next((m.get("size") or 0 for m in running if m.get("name") == model), 0)
+    return round(size / 1024 ** 3, 2)
+
+
+def machine_info() -> dict[str, Any]:
+    """What the run ran on: results are compared across machines (16 GB, 64 GB…)."""
+    ram = system.total_ram_gb()
+    return {"os": system.os_label(), "memory_gb": round(ram, 1) if ram else None, "chip": system.chip_name()}
 
 
 _EDIT_TOOL = default_registry().get("edit_file")
@@ -471,7 +561,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
               "options": asdict(opts), "tasks": [t.id for t in tasks],
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
-              "lib": str(lib) if lib else ""}
+              "lib": str(lib) if lib else "", "machine": machine_info()}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
     work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))
     results: list[EvalResult] = []
@@ -612,6 +702,7 @@ def summarize(results: list[EvalResult]) -> dict[str, dict[str, Any]]:
             "loops": sum(r.loops for r in rs),
             "repeats": sum(r.repeats for r in rs),
             "undone_edits": sum(r.undone_edits for r in rs),
+            "peak_memory_gb": max(r.peak_memory_gb for r in rs),
         }
     return summary
 
@@ -631,6 +722,10 @@ def suggest_roles(results: list[EvalResult]) -> dict[str, list[str]]:
     return roles
 
 
+def _gb(x: float) -> str:
+    return f"{x:.1f} GB" if x else "–"
+
+
 def _frac(pn: list[int] | tuple[int, int] | None) -> str:
     return f"{pn[0]}/{pn[1]}" if pn else "–"
 
@@ -641,14 +736,15 @@ def report_markdown(results: list[EvalResult]) -> str:
     cats = [c for c in CATEGORIES if any(c in s["categories"] for s in summary.values())]
     groups = [f"Tier {t}" for t in tiers] + cats
     lines = ["| Model | Passed | " + " | ".join(groups) + " | Median time | Steps | tok/s | Edit fails "
-             "| Undone edits | Rewrites | Invalid calls | Loops | Repeats | Timeouts |",
-             "|---|---|" + "---|" * len(groups) + "---|---|---|---|---|---|---|---|---|---|"]
+             "| Undone edits | Rewrites | Invalid calls | Loops | Repeats | Timeouts | Peak memory |",
+             "|---|---|" + "---|" * len(groups) + "---|---|---|---|---|---|---|---|---|---|---|"]
     for model, s in summary.items():
         per = [_frac(s["tiers"].get(t)) for t in tiers] + [_frac(s["categories"].get(c)) for c in cats]
         lines.append(f"| {model} | {s['passed']}/{s['runs']} | " + " | ".join(per) +
                      f" | {s['median_seconds']} s | {s['mean_steps']} | {s['tokens_per_second']} "
                      f"| {s['edit_failures']} | {s['undone_edits']} | {s['rewrites']} | {s['invalid_calls']} "
-                     f"| {s['loops']} | {s['repeats']} | {s['timeouts']} |")
+                     f"| {s['loops']} | {s['repeats']} | {s['timeouts']} "
+                     f"| {_gb(s['peak_memory_gb'])} |")
     task_tier = {r.task: r.tier for r in results}
     tasks = sorted(task_tier, key=lambda t: (task_tier[t], t))
     model_names = list(summary)

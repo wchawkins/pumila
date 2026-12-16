@@ -163,7 +163,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - **The ladder is frozen** once a task has had a real run. After that, change a task only for a bug in the task itself, never because a model fails it.
 - Each run copies `repo/` into a temp folder, makes a fresh git repo there, and drives `Agent` directly in full-auto mode with an explicit `Config`. The user's config is ignored, and the seed is `--seed` plus the trial number.
 - Results go to `evals/results/` (gitignored).
-  - `results.jsonl` gets one line per run, with pass/fail, steps, tokens, prefill, failed edits, rewrites and invalid calls.
+  - `results.jsonl` gets one line per run, with pass/fail, steps, tokens, prefill, failed edits, rewrites and invalid calls, and on macOS `peak_memory_gb`: the runner's `footprint` (GPU memory included), sampled every 2 s by `evals.MemoryPeak`. Ollama's `/api/ps` size (`ollama_memory_gb`) misses a long prompt's working memory. Tests pin `evals.memory_probe` to None in `conftest.py`.
   - `transcripts/` holds the events of each run. `answers/` holds the agent's text replies.
   - Working copies of failed runs stay in a temp folder.
 - `check.sh` runs with its working directory set to the working copy, so every path the runner passes it (`TASK_DIR`, `ANSWER_FILE`) must be absolute.
@@ -171,7 +171,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks` and `evals/projects`, because fixtures contain deliberate bugs.
 - **Don't edit prompts or tasks while an eval is running.** They're read at run time, so the results would mix two versions.
   - Long runs use a git worktree of the measured commit, so later edits can't change a run in progress: `PYTHONPATH=<wt>/src … eval --tasks <wt>/evals/tasks --out evals/results/<name>`.
-  - `run.json` records the code and tasks folders and their commits.
+  - `run.json` records the code and tasks folders and their commits, and the machine (OS, memory, chip).
 - **The report also shows:**
   - pass rates per tier;
   - a "By seed" table, whose spread is the noise band;

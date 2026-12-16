@@ -1,6 +1,7 @@
 """The eval runner, driven by scripted turns from the fake Ollama."""
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from dataclasses import asdict
@@ -305,3 +306,55 @@ def test_compare_on_matching_seeds(tmp_path):
     (new / "results.jsonl").write_text(json.dumps(asdict(r("a", 6, True))) + "\n")
     assert main(["eval", "--report", str(new / "results.jsonl"), "--compare", str(old / "results.jsonl")]) == 0
     assert main(["eval", "--compare", str(old / "results.jsonl")]) == 2
+
+
+# ---------------------------------------------------------------- memory
+
+def test_footprint_is_read_from_its_header():
+    out = "=====\nollama [93344]: 64-bit    Footprint: 7470 MB (16384 bytes per page)\n=====\n"
+    assert evals.parse_footprint(out) == pytest.approx(7470 / 1024)
+    assert evals.parse_footprint("x: 64-bit    Footprint: 12.5 GB (16384 bytes per page)") == 12.5
+    assert evals.parse_footprint("footprint: no such process") is None
+
+
+async def test_a_run_records_its_peak_memory(mock_ollama_host, mock, tmp_path, monkeypatch):
+    samples = iter([9.8, None, 8.0])
+    monkeypatch.setattr(evals, "memory_probe", lambda: next(samples, 7.5))
+    monkeypatch.setattr(evals, "MEMORY_INTERVAL", 0.01)
+    task = make_task(tmp_path / "tasks")
+    mock.SCRIPT[:] = [tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"),
+                      say("Fixed.")]
+    res, _ = await run(mock_ollama_host, task, tmp_path)
+    assert res.passed and res.peak_memory_gb == 9.8
+    md = evals.report_markdown([res])
+    assert "| Peak memory |" in md and "| 9.8 GB |" in md
+
+
+async def test_sampling_goes_on_during_the_run(monkeypatch):
+    values = iter([1.0, 2.0, 5.0, 3.0])
+    monkeypatch.setattr(evals, "memory_probe", lambda: next(values, 0.5))
+    async with evals.MemoryPeak(interval=0.001) as m:
+        for _ in range(50):
+            await asyncio.sleep(0.002)
+    assert m.peak == 5.0
+
+
+async def test_no_memory_reading_means_none_recorded(mock_ollama_host, mock, tmp_path, monkeypatch):
+    monkeypatch.setattr(evals, "memory_probe", lambda: None)
+    task = make_task(tmp_path / "tasks")
+    mock.SCRIPT[:] = [tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"),
+                      say("Fixed.")]
+    res, _ = await run(mock_ollama_host, task, tmp_path)
+    assert res.peak_memory_gb == 0.0 and "| – |" in evals.report_markdown([res])
+
+
+def test_results_from_before_memory_was_recorded_still_load(tmp_path):
+    old = {"task": "t", "category": "debug", "model": "m", "trial": 0, "passed": True}
+    (tmp_path / "results.jsonl").write_text(json.dumps(old) + "\n")
+    [r] = evals.load_results(tmp_path / "results.jsonl")
+    assert r.peak_memory_gb == 0.0 and "| – |" in evals.report_markdown([r])
+
+
+def test_run_json_names_the_machine():
+    info = evals.machine_info()
+    assert set(info) == {"os", "memory_gb", "chip"} and info["memory_gb"] and info["memory_gb"] > 1
