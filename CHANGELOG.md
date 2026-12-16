@@ -4,10 +4,17 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - Settings by memory on Apple Silicon Macs: a table of the model and context size for 8 GB, 16 GB and 24 GB or more. Only the 16 GB row has been measured, and it matches the defaults, so nothing changes by itself yet. On a Mac with another amount of memory, `pumila setup` suggests that row's context size and sets it only after a yes. `/status` names "this Mac" when a measured row set a value.
 - Evals record how much memory the model used: on macOS, the peak memory of Ollama's model runner during each run, GPU memory included, and the machine each run was made on. The report shows the peak per model. It's what decides whether a larger context fits a Mac with less memory.
+
+### Changed
+
+- Model sizes in `pumila setup`, the web UI and the README are the download a Mac gets, rechecked on ollama.com: `qwen3.5:9b` 7.6 GB (was 6.6, the size of another build), `gemma4:e4b` 9.5 GB, `qwen3.5:4b` 4.0 GB. Setup's free-space check uses them.
+- The README puts the Mac first: installing, which tag to pull, and which model suits how much memory.
 
 ## [0.4.0] - 2026-12-15
 
@@ -170,7 +177,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wchawkins/pumila/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wchawkins/pumila/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wchawkins/pumila/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wchawkins/pumila/compare/v0.1.0...v0.2.0
