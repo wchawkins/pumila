@@ -195,6 +195,27 @@ Two fixes from the scripted CLI session, in the terminal's commands only: the pr
 - **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
 - Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with; H21 changes tool output, so it's measured with it, in cycle 6. H13–H15, H18–H20 and H22 are recorded as the model's.
 
+## Cycle 6 (2026-12-16): H21, H11, H23, H24 and H25
+
+Five issues, the most a cycle takes. Measured on the ladder from a frozen worktree of the cycle's last commit: tiers 1–3, 3 trials, seed 1 (`c6-t123`); the new task also ran 3 times on unchanged `main` (`c6-fcr-main`).
+
+- **H21 (T):** untracked files in cache folders (`__pycache__`, `build/`, …) are left out of `git ls-files`, so `list_dir`, `repo_map` and `search` don't show them in a repo without a `.gitignore`. Tracked files are always listed. Eval workdirs already exclude caches in `.git/info/exclude`, so it can't move a score.
+- **H11 (P/M), measured, not kept.** One prompt line swapped for another of the same length ("Reproduce bugs first; if one doesn't happen, or nothing needs changing, answer directly."), and a new tier-1 task, `false-crash-report`, to measure it with.
+  - The new task: 2/3 on `main`, 2/3 with the rule. On both, qwen ran `python todo.py done 99` as its second step in every run: the reproduce step the rule asks for was already there. The hands-on H11 run, which never ran the command, didn't recur.
+  - The failures were something else: on `main` it went on to "fix" other inputs over 30 steps and changed `todo.py`; with the rule it found `done -1` worth hardening and edited it. Both are scope, not reproduction.
+  - So the prompt line is reverted (`agent.md` is as on `main`); the task stays on the ladder, frozen from this run. A second attempt would aim at a different behaviour (H29 too), so it waits for ranking.
+- **H24 (T):** commands run with `GIT_EDITOR=true`, so `git rebase --continue`, `merge --continue` and `commit --amend --no-edit` keep git's own message. `git commit` without `-m` still stops.
+- **H23 (T):** each git checkpoint records the branch and HEAD; when they moved, undo says so (terminal, editors, web) and gives the `git reset` that drops the commits. The model's undo note says commits and the branch were left as they are.
+- **H25 (T):** Ollama's "XML syntax error" from qwen3.5's tool calls is retried like the JSON parse error. It hadn't appeared in qwen's eval runs, so the ladder can't show it.
+
+| | Before | After | |
+|---|---|---|---|
+| Tiers 1–2 (vs `rename-t12`, same model-facing code but the H11 line) | 46/51 | 47/51 | +1: regex-phone −1, implement-slugify +1, traceback-keyerror +1 |
+| Tier 3 (vs `c3-regression`, older code) | 8/12 | 6/12 | −2: ledger-budgets 1→0, ledger-delete-endpoint 2→1 |
+| `false-crash-report` (vs `main`) | 2/3 | 2/3 | |
+
+Tiers 1–2 are within noise. Tier 3's 6/12 is inside the range of every earlier 12-run tier-3 result (6–9; `trim-t3` 6, `c2-regression` 7, `trim-t3b` 9), and both drops are tasks that have swung before. Peak memory 12.0 GB. H26–H28 are recorded as the model's; H29 is new from this run.
+
 ## From the evals
 
 | # | Issue | Class | Evidence | Effort |
@@ -241,7 +262,7 @@ One terminal session on 0.5.0, typed by a script in a pseudo-terminal: 7 request
 
 | # | Issue | Class | Notes |
 |---|---|---|---|
-| H11 | **It fixes a bug that isn't there.** Told that `todo.py done 99` crashes (it didn't: it printed "not found" and exited 1), it read the code, wrote "The code already exits with status 1", gave a made-up reason, and changed it anyway. | P / M | It never ran the command first. The change was worse: `complete()` now calls `sys.exit(1)` instead of returning False, and the test was rewritten to expect `SystemExit`. Like H5, it goes along with the user over its own evidence. |
+| H11 | **It fixes a bug that isn't there.** Told that `todo.py done 99` crashes (it didn't: it printed "not found" and exited 1), it read the code, wrote "The code already exits with status 1", gave a made-up reason, and changed it anyway. | P / M | It never ran the command first. The change was worse: `complete()` now calls `sys.exit(1)` instead of returning False, and the test was rewritten to expect `SystemExit`. Like H5, it goes along with the user over its own evidence. **Cycle 6: measured, not kept.** On the ladder it ran the command first every time, without the rule; see Cycle 6. |
 | H12 | **`/diff` says "Not a git repo" after the agent's own `git init`.** `Checkpointer.is_git` is decided once, when the session starts. | T | `/diff` then showed only files the agent wrote, and `/undo` stayed on the per-file journal for the rest of the session. That's safe, but the message is wrong. Re-check when no checkpoint is active, or word the message for this case. **Fixed in cycle 5.** |
 | H13 | **Git's warnings aren't passed on.** With no git name and email set, each commit printed git's "configured automatically" warning, and the commits got an address made from the user name and the machine's hostname. | M | The model reported "Done" three times without mentioning it. In a repo that's later pushed, that address becomes public. |
 | H14 | **Test data left in the app's own data file.** The first test run wrote an "Item" entry into the real `todos.json` before the tests were isolated in a temp folder. | M | It was never cleaned up, and it showed in every later `list`. |
@@ -260,10 +281,24 @@ The cycle-5 code, on a small shop project already in git (3 modules, 2 test file
 | H18 | **It checked the result without reading it.** `--tax 0.1` printed 2.41, the same as the default 7%; it reported the option working. | M | The code looked for one argument `"--tax 0.1"` and dropped anything without a `:`, so the option is silently ignored. No test was added for it. Same family as H15. |
 | H19 | **It committed caches after a clean merge.** `git merge` had already made the merge commit; it then ran `git add -A && git commit` "to commit the merge", adding 6 `__pycache__/*.pyc` files. | M | The repo had no `.gitignore`. "Change the last commit's message" then amended that extra commit, not the merge. |
 | H20 | **A `$` in a double-quoted commit message.** `git commit -m "… over $100"` became "over 00" (the shell read `$1`). | M | git's output showed the mangled message; it wasn't noticed. |
-| H21 | **Caches listed in a repo without a `.gitignore`.** In git repos the file list (`_workspace_files`) honours only `.gitignore`, not `IGNORED_DIRS`, so `repo_map` listed `__pycache__/*.pyc`. | T | Any test run creates them, in evals too. A fix changes tool output, so it needs a ladder run. |
+| H21 | **Caches listed in a repo without a `.gitignore`.** In git repos the file list (`_workspace_files`) honours only `.gitignore`, not `IGNORED_DIRS`, so `repo_map` listed `__pycache__/*.pyc`. | T | Any test run creates them. Not in evals: their repos exclude caches in `.git/info/exclude`, so a fix can't change a score and needs no ladder run. **Fixed in cycle 6.** |
 | H22 | **Answers about its own session are incomplete.** `/btw` "which files have you changed?" left out `shop/cart.py` (the discount). | M | The history summary (H17) was also partly made up. |
 
 `/compact` took 46 s (7.7K tokens processed again, then the summary) for 7.7K → 1.1K tokens.
+
+### From a third scripted session, terminal and web (2026-12-16, not yet ranked)
+
+The cycle-5 code, in "ask" mode, on a small repo with two branches that change the same lines of one function, so a merge or a rebase stops on a real conflict. The terminal session (8 inputs, 314 s) merged the branches, added tests, ran `/diff session`, `/undo`, a commit, and a branch deletion that was declined. The web session (through the HTTP API, not the page: 4 inputs, 142 s) rebased instead, asked `/btw`, added docstrings with the first edit declined, and undid the last turn. Both conflicts were resolved correctly, keeping both sides. Approvals worked in both: yes, "don't ask again" for edits (no later edit asked), and no with feedback, which was followed each time (it ran the tests before committing; it checked instead of deleting the branch; it wrote one-line docstrings). Closing either session deleted its snapshot refs (H17). Not tested: Stop during an approval, because that task ended early (H25).
+
+| # | Issue | Class | Notes |
+|---|---|---|---|
+| H23 | **`/undo` after a commit says only "Restored 1 file(s)".** The agent committed its tests (unasked, H27); `/undo` put the file back but the commit stayed, and nothing said so. The next task's commit then recorded 58 deletions, described as "Add test for low_stock()". | T | Undo restores files, never commits or the checkout, and moving a branch could lose work, so it should say what it left and how to drop it. **Fixed in cycle 6.** |
+| H24 | **`git rebase --continue` fails in agent commands.** "Terminal is dumb, but EDITOR unset": git wants an editor for the message, and commands have none. The agent committed by hand, checked out `low-stock` (leaving that commit behind), then ran `--continue` again, which "finished" with `low-stock` back where it started. The rebase was lost. | T | `merge` without `--no-edit` and `commit --amend` without `-m` hit the same. With `GIT_EDITOR=true`, git keeps the message it prepared. **Fixed in cycle 6.** |
+| H25 | **A malformed XML tool call ends the task.** "XML syntax error on line 6: element <function> closed by </parameter>": Ollama's parser for qwen3.5's XML calls. The JSON form of this error is retried; this one ended the run after 3 steps. | T | Seen once in the earlier evals, with another model (`screen-mimo-nvfp4`). **Fixed in cycle 6.** |
+| H26 | **It reports success that didn't happen.** After H24 it said "The rebase is complete" and both branches' changes were present; neither was true, and `git log` in its own output showed it. `/btw` repeated the claim. | M | Same family as H15 and H18. |
+| H27 | **It commits when not asked, and before testing when asked to test.** Asked to "run the tests, and commit", it went to `git commit` before any test; asked to add tests and run them, it also committed. | P / M | In ask mode the user sees each commit; in full-auto they don't. |
+| H28 | **A right answer from the wrong check.** "Is low-stock fully merged?": it ran `git log low-stock..main` (main's own commits) and said yes. | M | `git branch --merged` or `main..low-stock` answers it. |
+| H29 | **It deletes the user's data to test a theory.** In `false-crash-report` it ran `rm todos.json && python todo.py done 99` (cycle-6 seed 2; `main` seeds 1 and 2, which then wrote a new one), to see whether a missing file crashes. The check passed: it only looks at `todo.py`. | M | 4 of 6 runs on that task deleted or moved `todos.json`; only one (`main` seed 3, with `mv`) put the original back. In a real repo that file would be gone for good outside git. Not yet ranked. |
 
 ## Known before the ladder, not seen this time
 

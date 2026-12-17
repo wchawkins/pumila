@@ -10,6 +10,10 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 - Two sessions in the same repo (say the terminal and an editor) could give an undo snapshot the same name when they took one in the same second, so one replaced the other and `/undo` could restore the wrong session's.
 - In a folder that became a git repo during the session (the agent ran `git init`), `/diff` said "Not a git repo" and showed only the files the agent wrote, and `/status` said "not a git repo". Changes after that now use git snapshots, so `/diff` also shows what commands changed, and `/undo` still goes back through the changes from before.
 - `/stats` showed the prompt as "Read 21,661 prompt tokens in 2 s", which looked like 10,000 tokens a second. Ollama's count includes the part of the prompt it reused from the step before; `/stats` now gives the tokens sent and the processing time separately.
+- `git rebase --continue` failed in the agent's commands ("Terminal is dumb, but EDITOR unset"): git wanted an editor for the commit message. In a test, the agent's workaround lost the rebase. Commands now run with `GIT_EDITOR=true`, so git keeps the message it prepared for a rebase, a merge or an amend; a plain `git commit` without `-m` still stops.
+- `/undo` after a turn that made a commit put the files back and said nothing about the commit, which stayed, so the next commit recorded the reverse. It now says when commits were made or the branch changed since that turn, and gives the `git reset` that drops the commits; it still changes only files itself. In the terminal, in editors and in the web UI.
+- A malformed tool call from qwen3.5, which writes its calls as XML, ended the task with "XML syntax error". The model now gets another try, as it already did for the JSON form of that error.
+- In a git repo with no `.gitignore`, the file list the agent sees (`list_dir`, `repo_map`, `search`) included `__pycache__` and other cache folders a test run had made. Untracked files in those folders are now left out; tracked files are always listed.
 
 ## [0.5.0] - 2026-12-16
 
