@@ -77,6 +77,29 @@ async def test_command_runs_in_root_with_scrubbed_env(ws, monkeypatch):
 
 
 @requires_bash
+async def test_git_can_finish_a_rebase_without_an_editor(ws, monkeypatch):
+    """H24: `git rebase --continue` wants an editor for the message. With none it failed ("Terminal is
+    dumb, but EDITOR unset"), and the agent's workaround lost the rebase. The user's own editor setting
+    (here one that would wait for a window) must not be used either."""
+    monkeypatch.setenv("GIT_EDITOR", "code --wait")
+    monkeypatch.setenv("EDITOR", "vim")
+    git = ("git -c user.name=t -c user.email=t@example.invalid -c init.defaultBranch=main "
+           "-c advice.mergeConflict=false")
+    setup = (f"{git} init -q && echo base > f.txt && {git} add f.txt && {git} commit -qm base && "
+             f"{git} checkout -qb side && echo side > f.txt && {git} commit -qam side && "
+             f"{git} checkout -q main && echo main > f.txt && {git} commit -qam main && "
+             f"{git} checkout -q side && ({git} rebase main >/dev/null 2>&1; true) && "
+             f"echo both > f.txt && {git} add f.txt")
+    assert (await ws.run(setup)).exit_code == 0
+    res = await ws.run(f"{git} rebase --continue")
+    assert res.exit_code == 0, res.output
+    log = await ws.run(f"{git} log --format=%s")
+    assert log.output.split()[-3:] == ["side", "main", "base"], log.output
+    res = await ws.run(f"{git} commit --allow-empty")          # no -m: still refused, not hung
+    assert res.exit_code != 0
+
+
+@requires_bash
 async def test_command_exit_code_and_stderr(ws):
     res = await ws.run("echo out; echo err >&2; exit 3")
     assert res.exit_code == 3

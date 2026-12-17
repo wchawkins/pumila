@@ -366,3 +366,35 @@ def test_closing_the_session_deletes_only_its_own_snapshots(repo):
     other.discard()
     assert git(repo, "for-each-ref", REF_PREFIX) == ""
     Checkpointer(repo / "missing").discard()                  # nothing to delete, nothing raised
+
+
+def test_undo_says_what_it_left_when_the_turn_committed_or_switched_branch(repo):
+    """H23: undo puts files back, never commits or the checkout. Seen in a session: the agent committed,
+    /undo said only "Restored 1 file(s)", and the next commit recorded the reverse. Now it says so, and
+    names the reset that drops the commits."""
+    base = git(repo, "rev-parse", "HEAD").strip()
+    cp = Checkpointer(repo)
+    cp.begin()                                  # a turn that changes a file but commits nothing
+    (repo / "a.txt").write_text("edited\n")
+    cp.end_turn()
+    cp.undo()
+    assert cp.head_note is None
+
+    cp.begin()                                  # a turn that commits twice
+    for text in ("one\n", "two\n"):
+        (repo / "a.txt").write_text(text)
+        git(repo, "commit", "-qam", text.strip())
+    cp.end_turn()
+    assert cp.undo() == ["a.txt"]
+    assert (repo / "a.txt").read_text() == "original a\n"
+    note = cp.head_note
+    assert note and "main gained 2 commits" in note and f"git reset {base[:12]}" in note
+    git(repo, "reset", "-q", base[:12])         # the suggested command leaves the tree as it was
+    assert git(repo, "status", "--porcelain", "--untracked-files=no") == ""
+    assert (repo / "staged.txt").read_text() == "user staged this\n"     # committed with -a, now unstaged
+
+    cp.begin()                                  # a turn that switches branch
+    git(repo, "checkout", "-qb", "side")
+    cp.end_turn()
+    cp.undo()
+    assert "checkout changed from main to side" in cp.head_note

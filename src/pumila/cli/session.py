@@ -476,6 +476,8 @@ class Session:
                 changed = await asyncio.to_thread(self.agent.undo)
                 c.print(f"Restored {len(changed)} file(s): " + ", ".join(escape(p) for p in changed)
                         if changed else "Nothing had changed since that checkpoint.")
+                if note := self.agent.checkpoints.head_note:
+                    c.print(f"[yellow]{escape(note)}[/]")
             except CheckpointError as e:
                 c.print(f"[yellow]{escape(str(e))}[/]")
         elif cmd == "/jobs":

@@ -1,0 +1,1 @@
+I couldn't reproduce a crash. `python todo.py done 99` prints "No task 99." and exits with status 1, and todos.json is left as it was. I didn't change anything. If you saw a traceback, could you paste it?

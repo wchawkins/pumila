@@ -320,6 +320,8 @@ class AcpSession:
                 changed = await asyncio.to_thread(a.undo)
                 await self.say(f"Restored {len(changed)} file(s): " + ", ".join(f"`{p}`" for p in changed)
                                if changed else "Nothing had changed since that checkpoint.")
+                if note := a.checkpoints.head_note:
+                    await self.say(note)
             except CheckpointError as e:
                 await self.say(str(e))
         elif name == "clear":

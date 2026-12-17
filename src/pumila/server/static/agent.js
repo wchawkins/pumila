@@ -665,6 +665,7 @@ async function doUndo() {
   try {
     const r = await api(`/api/agent/sessions/${AG.cur.id}/undo`, { method: "POST" });
     logLine("notice", r.restored.length ? `Restored: ${r.restored.join(", ")}` : "Nothing had changed since that checkpoint.");
+    if (r.note) logLine("notice", r.note);
   } catch (e) { logLine("err", e.message); }
   AG.cur = await api(`/api/agent/sessions/${AG.cur.id}`);
   renderBar();
