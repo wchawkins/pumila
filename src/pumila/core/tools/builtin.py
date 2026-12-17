@@ -528,6 +528,8 @@ def _check_leading_cd(command: str, root: Path) -> None:
                       "so leave out the cd, or use a path relative to the root.")
 
 
+MTIME_MARGIN = 2.0                     # seconds; see _check_removals
+
 # Pieces of a shell command: `rm a && b`, `a; rm b`, `a || rm b`, `a | b`.
 _COMMAND_PIECES = re.compile(r"&&|\|\||[;|&\n]")
 _GLOB = re.compile(r"[*?\[]")
@@ -597,12 +599,15 @@ def _check_removals(command: str, ws: Workspace) -> None:
         ).stdout.decode(errors="replace")
     except (subprocess.SubprocessError, OSError):
         return
+    # A margin, since file times are coarser than the clock: Windows stamps a file made right after
+    # `started` up to ~16 ms before it (seen in CI), FAT and exFAT in 2-second steps.
+    before = ws.started - MTIME_MARGIN
     lost = []
     for rel in (p for p in out.split("\0") if p):
         if is_cache(rel) or any(part in IGNORED_DIRS for part in Path(rel).parts):
             continue
         with contextlib.suppress(OSError):
-            if (ws.root / rel).stat().st_mtime < ws.started:
+            if (ws.root / rel).stat().st_mtime < before:
                 lost.append(rel)
     if not lost:
         return
