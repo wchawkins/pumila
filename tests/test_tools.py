@@ -219,6 +219,8 @@ async def test_deleting_a_file_git_ignores_and_undo_cant_restore_is_refused(tmp_
         os.utime(root / name, (past, past))
     ctx = ToolContext(Workspace(root), command_timeout=10)
     (root / "made-now.log").write_text("the agent's own file")          # newer than the session's start
+    soon = ctx.workspace.started - 0.016                                 # how Windows stamped it in CI
+    os.utime(root / "made-now.log", (soon, soon))
     cmd = REG.get("run_command")
 
     for ok in ("rm made-now.log", "rm -rf build pkg/__pycache__", "rm app.py", "rm -f draft.txt",
