@@ -162,7 +162,9 @@ class Agent:
         if changed and self.messages:
             names = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
             verb = "is" if len(changed) == 1 else "are"
-            self.tell(f"[The user undid your last changes: {names} {verb} back to how they were before. "
+            kept = (" Git commits and the checked-out branch were left as they are."
+                    if self.checkpoints.head_note else "")
+            self.tell(f"[The user undid your last changes: {names} {verb} back to how they were before.{kept} "
                       "Don't make those changes again unless asked.]")
         return changed
 

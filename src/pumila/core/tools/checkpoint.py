@@ -83,6 +83,7 @@ class CheckpointError(Exception):
 class _Checkpoint:
     id: str
     git_commit: str | None = None
+    head: tuple[str | None, str | None] | None = None   # (branch, commit) checked out when it was taken
     journal: dict[str, bytes | None] = field(default_factory=dict)   # rel path -> original bytes (None = absent)
 
 
@@ -95,6 +96,8 @@ class Checkpointer:
         self._stack: list[_Checkpoint] = []
         self._active: _Checkpoint | None = None
         self._autocrlf_on: bool | None = None
+        # Set by undo: what it didn't put back, when the branch or HEAD moved since that checkpoint (H23).
+        self.head_note: str | None = None
         _LIVE.add(self)
 
     @property
@@ -154,6 +157,7 @@ class Checkpointer:
             commit = self._git("commit-tree", tree, "-m", f"pumila checkpoint {cp.id}").decode().strip()
             self._git("update-ref", REF_PREFIX + cp.id, commit)
             cp.git_commit = commit
+            cp.head = self._head()
         self._active = cp
         self._stack.append(cp)
         return cp.id
@@ -262,7 +266,9 @@ class Checkpointer:
         return Changes(files, "\n".join(patch) + ("\n" if patch else ""), shown)
 
     def undo(self) -> list[str]:
-        """Restore the most recent checkpoint. Returns the paths that were changed."""
+        """Restore the most recent checkpoint. Returns the paths that were changed. Only files are put
+        back: commits and the checked-out branch stay, and `head_note` then says so."""
+        self.head_note = None
         if not self._stack:
             raise CheckpointError("Nothing to undo.")
         cp = self._stack.pop()
@@ -270,7 +276,9 @@ class Checkpointer:
             self._active = None
         try:
             if cp.git_commit:
-                return self._undo_git(cp)
+                restored = self._undo_git(cp)
+                self.head_note = self._head_note(cp)
+                return restored
             return self._undo_journal(cp)
         except _PartlyRestored as e:
             self._stack.append(cp)            # undoing again, once the files are free, finishes the job
@@ -328,6 +336,44 @@ class Checkpointer:
         result = _report(changed, failed)
         self._git("update-ref", "-d", REF_PREFIX + cp.id)
         return result
+
+    def _head(self) -> tuple[str | None, str | None]:
+        """(branch, commit) checked out now: no branch when HEAD is detached (as during a rebase), no
+        commit in a repo without any."""
+        def ask(*args: str) -> str | None:
+            try:
+                return self._git(*args).decode().strip() or None
+            except CheckpointError:
+                return None
+        return ask("symbolic-ref", "-q", "--short", "HEAD"), ask("rev-parse", "-q", "--verify", "HEAD")
+
+    def _head_note(self, cp: _Checkpoint) -> str | None:
+        """What undo left as it was, when commits were made or the checkout changed since `cp` (H23).
+        Undo restores files only: moving a branch could lose work, so it's left to the user."""
+        if cp.head is None:
+            return None
+        (was_branch, was), (branch, now) = cp.head, self._head()
+        if (was_branch, was) == (branch, now):
+            return None
+        if was_branch and branch == was_branch and was and now:
+            try:
+                self._git("merge-base", "--is-ancestor", was, now)
+                count = int(self._git("rev-list", "--count", f"{was}..{now}").decode())
+            except (CheckpointError, ValueError):
+                count = 0
+            if count:
+                what = "a commit" if count == 1 else f"{count} commits"
+                return (f"Since then {branch} gained {what} ({now[:7]}). Undo put the files back but not "
+                        f"the {'commit' if count == 1 else 'commits'}, so git now shows the reverse as "
+                        f"uncommitted changes. To drop {'it' if count == 1 else 'them'} too: "
+                        f"git reset {was[:12]}")
+            return (f"Since then {branch} moved from {was[:7]} to {now[:7]}. Undo put the files back, "
+                    "not the branch: check git status before going on.")
+
+        def where(b: str | None, c: str | None) -> str:
+            return b or (f"a detached HEAD at {c[:7]}" if c else "no commit")
+        return (f"Since then the checkout changed from {where(was_branch, was)} to {where(branch, now)}. "
+                "Undo put the files back, not the checkout: check git status before going on.")
 
     def _checkout(self, paths: list[str], env: dict[str, str]) -> None:
         self._git("checkout-index", "-f", "-z", "--stdin", env=env,

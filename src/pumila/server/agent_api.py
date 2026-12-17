@@ -257,7 +257,7 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
             changed = await asyncio.to_thread(s.agent.undo)
         except CheckpointError as e:
             raise HTTPException(400, str(e)) from e
-        return {"ok": True, "restored": changed}
+        return {"ok": True, "restored": changed, "note": s.agent.checkpoints.head_note}
 
     @router.get("/sessions/{sid}/context")
     async def context(sid: str):
