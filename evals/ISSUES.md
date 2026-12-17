@@ -195,7 +195,7 @@ Two fixes from the scripted CLI session, in the terminal's commands only: the pr
 - **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
 - Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with; H21 changes tool output, so it's measured with it, in cycle 6. H13–H15, H18–H20 and H22 are recorded as the model's.
 
-## Cycle 7 (2026-12-17): H29
+## Cycle 7 (2026-12-17): H29, H30 and H31
 
 One issue, approved by the maintainer as a fix in pumila's code rather than the prompt: cycle 6 showed how little a prompt line changes (H11).
 
@@ -209,6 +209,13 @@ One issue, approved by the maintainer as a fix in pumila's code rather than the 
 | Tiers 1–3 (vs `c6-t123`) | 55/66 | 56/66 | noise; tier 3 6/12 both |
 
 In the ladder (`c7-t123`) the guard fired only in `notes-first-run` (3 of its 3 runs, all passed). The one failure in the 5-trial run was another route to the same loss: refused, it moved the file aside once, then tested `add` on the real file and rewrote it with `write_file`. Material for a second attempt if it recurs, not taken now. Peak memory 13.0 GB.
+
+Two web-page bugs from a browser check (real clicks in Chrome, "ask" mode), fixed in the same cycle; they don't touch the prompt or tools, so no ladder run:
+
+- **H30 (T):** the wordmark still read "smolcoder", the one place the rename missed. A test now checks the page and its scripts for the old name.
+- **H31 (T):** Stop with an approval waiting ended the run, but the card kept live Allow/Deny buttons, which then answered "No pending approval with that id", and the line read "stopped · 0 steps · 0 tokens" after 4 steps. When a run ends, a card still waiting now says "Not run: the task was stopped first"; a stop made from the page, which gets no counts from the server, shows no counts. Checked again in Chrome.
+
+The rest of that check worked: approval cards with the diff, Allow, the undo note about a commit made since (H23) on the page, and Stop.
 
 ## Cycle 6 (2026-12-16): H21, H11, H23, H24 and H25
 

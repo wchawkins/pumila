@@ -7,6 +7,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 ### Fixed
 
 - To check a crash on a missing file, the agent deleted the real one with `rm`, even when it was a data file git ignores, which nothing can bring back, not even `/undo`. pumila now refuses that command before it runs and tells the model to move the file aside and back instead. Files the agent made itself, caches, build folders and anything git can restore may still be deleted.
+- The web page's logo still said "smolcoder".
+- In the web UI, an approval card left waiting when you pressed Stop kept its buttons, which then only said "No pending approval"; it now says the action wasn't run. A stopped task no longer reads "0 steps · 0 tokens".
 - pumila's undo snapshots stayed in a git repo after the session ended, under `refs/pumila/checkpoints/`, and showed in `git log --all` (a model asked for the history read them as real commits). A session now deletes its own when it closes. To clear those left by earlier versions, smolcoder's included: `git for-each-ref --format='delete %(refname)' refs/pumila/ refs/smolcoder/ | git update-ref --stdin`.
 - Two sessions in the same repo (say the terminal and an editor) could give an undo snapshot the same name when they took one in the same second, so one replaced the other and `/undo` could restore the wrong session's.
 - In a folder that became a git repo during the session (the agent ran `git init`), `/diff` said "Not a git repo" and showed only the files the agent wrote, and `/status` said "not a git repo". Changes after that now use git snapshots, so `/diff` also shows what commands changed, and `/undo` still goes back through the changes from before.

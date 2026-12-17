@@ -109,3 +109,9 @@ def test_pull_and_delete(client):
 def test_index_and_static(client):
     assert client.get("/").status_code == 200
     assert client.get("/static/app.js").status_code == 200
+
+
+def test_the_page_carries_the_new_name_only(client):
+    """The wordmark said "smolcoder" after the rename (seen in a browser check)."""
+    for path in ("/", "/static/app.js", "/static/agent.js", "/static/favicon.svg"):
+        assert "smol" not in client.get(path).text.lower(), path
