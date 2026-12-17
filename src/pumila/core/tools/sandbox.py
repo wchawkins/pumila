@@ -213,6 +213,7 @@ class Workspace:
         if not self.root.is_dir():
             raise ValueError(f"Workspace root is not a directory: {self.root}")
         self.allow_secrets = allow_secrets
+        self.started = time.time()            # files older than this were here before the session (H29)
         self.jobs: dict[int, BackgroundJob] = {}
         self._next_job = 1
 

@@ -192,6 +192,55 @@ async def test_a_cd_to_the_wrong_folder_is_refused_before_asking(ctx, tmp_path):
         assert "leave out the cd" in str(e.value)
 
 
+def _git_repo(root, *args):
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, encoding="utf-8")
+
+
+async def test_deleting_a_file_git_ignores_and_undo_cant_restore_is_refused(tmp_path):
+    """H29: qwen reproduced a missing-file crash with `rm notes.json` in every run, a data file outside git."""
+    import os
+    import time
+
+    from pumila.core.tools.builtin import ToolFailure
+    root = tmp_path / "proj"
+    (root / "data").mkdir(parents=True)
+    (root / "build").mkdir()
+    (root / "pkg" / "__pycache__").mkdir(parents=True)
+    _git_repo(root, "init", "-q")
+    (root / ".gitignore").write_text("notes.json\ndata/\nbuild/\n*.log\n")
+    files = {"notes.json": "[1]", "data/a.csv": "x", "data/b.csv": "y", "build/out.bin": "z",
+             "pkg/__pycache__/m.pyc": "c", "app.py": "print()", "draft.txt": "untracked, not ignored",
+             "old.log": "log"}
+    for name, text in files.items():
+        (root / name).write_text(text)
+    _git_repo(root, "add", ".gitignore", "app.py")
+    past = time.time() - 60
+    for name in files:
+        os.utime(root / name, (past, past))
+    ctx = ToolContext(Workspace(root), command_timeout=10)
+    (root / "made-now.log").write_text("the agent's own file")          # newer than the session's start
+    cmd = REG.get("run_command")
+
+    for ok in ("rm made-now.log", "rm -rf build pkg/__pycache__", "rm app.py", "rm -f draft.txt",
+               "rm missing.json", "mv notes.json notes.json.bak && python app.py; mv notes.json.bak notes.json",
+               "echo rm notes.json", "git rm --cached app.py", "grep -r 'rm notes.json' .", "rm 'unclosed"):
+        assert (await cmd.preview({"command": ok}, ctx)).startswith("$ "), ok
+    for bad in ("rm notes.json && python app.py", f"rm {root.as_posix()}/notes.json",
+                f"cd {root} && rm -f notes.json", "python app.py; rm -- notes.json", "unlink notes.json",
+                "rm -rf data", "rm *.json", "X=1 rm notes.json", "cd data && rm a.csv", "rm old.log made-now.log"):
+        with pytest.raises(ToolFailure, match="ignored by git") as e:
+            await cmd.preview({"command": bad}, ctx)
+        assert "/undo can't" in str(e.value) and "mv " in str(e.value), bad
+    with pytest.raises(ToolFailure, match="data/a.csv, data/b.csv are ignored"):
+        await cmd.preview({"command": "rm -r data"}, ctx)
+    assert (root / "notes.json").exists()
+
+
+async def test_removals_outside_git_are_not_refused_yet(ctx):
+    (ctx.workspace.root / "notes.json").write_text("[]")
+    assert (await REG.get("run_command").preview({"command": "rm notes.json"}, ctx)).startswith("$ ")
+
+
 @windows_only
 async def test_a_git_bash_cd_is_understood(ctx):
     cmd = REG.get("run_command")
