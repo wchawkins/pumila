@@ -261,7 +261,11 @@ class Workspace:
         env = {k: v for k, v in os.environ.items()
                if (k.upper() if WINDOWS else k) in keep and not _SECRET_ENV.search(k)}
         env.update({"TERM": "dumb", "NO_COLOR": "1", "PAGER": "cat", "GIT_PAGER": "cat",
-                    "GIT_TERMINAL_PROMPT": "0", "PYTHONUNBUFFERED": "1", "CI": "1"})
+                    "GIT_TERMINAL_PROMPT": "0", "PYTHONUNBUFFERED": "1", "CI": "1",
+                    # No one can type in an editor here. git keeps the message it prepared (`rebase
+                    # --continue`, `merge`, `commit --amend`) instead of failing with "Terminal is dumb"
+                    # (H24); a plain `git commit` with no -m still stops, at the empty message.
+                    "GIT_EDITOR": "true"})
         if WINDOWS:     # Python's own output in UTF-8, not the console code page, which can't print most text
             env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
         return env
