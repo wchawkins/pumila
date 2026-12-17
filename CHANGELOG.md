@@ -4,6 +4,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
 ### Fixed
 
 - To check a crash on a missing file, the agent deleted the real one with `rm`, even when it was a data file git ignores, which nothing can bring back, not even `/undo`. pumila now refuses that command before it runs and tells the model to move the file aside and back instead. Files the agent made itself, caches, build folders and anything git can restore may still be deleted.
@@ -191,7 +193,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/wchawkins/pumila/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wchawkins/pumila/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wchawkins/pumila/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wchawkins/pumila/compare/v0.2.0...v0.3.0
