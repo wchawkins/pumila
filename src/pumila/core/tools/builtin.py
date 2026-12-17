@@ -10,6 +10,7 @@ import ast
 import asyncio
 import contextlib
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any
 
 from ..text import truncate_middle
 from .base import Tool, ToolContext, ToolOutput, ToolRegistry
+from .checkpoint import is_cache
 from .edit import EditError, apply_edit, restore_endings, to_lf, unified_diff
 from .gitsafe import base_git_args
 from .procs import WINDOWS, shell
@@ -495,6 +497,7 @@ _LEADING_CD = re.compile(r"""\s*cd\s+(?:/d\s+)?("[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:
 
 async def _command_preview(args: dict[str, Any], ctx: ToolContext) -> str:
     _check_leading_cd(args.get("command", ""), ctx.workspace.root)
+    _check_removals(args.get("command", ""), ctx.workspace)
     command = args.get("command", "")
     if args.get("background"):
         command = drop_trailing_ampersand(command)[0]
@@ -523,6 +526,95 @@ def _check_leading_cd(command: str, root: Path) -> None:
     raise ToolFailure(f"Not run: {target.as_posix()} {where}. Commands already run in the project root "
                       f"({root.as_posix()}), "
                       "so leave out the cd, or use a path relative to the root.")
+
+
+# Pieces of a shell command: `rm a && b`, `a; rm b`, `a || rm b`, `a | b`.
+_COMMAND_PIECES = re.compile(r"&&|\|\||[;|&\n]")
+_GLOB = re.compile(r"[*?\[]")
+
+
+def _removal_targets(command: str) -> tuple[str | None, list[str]]:
+    """The folder a leading `cd` moves to (or None), and the operands of each `rm`/`unlink` in the command.
+    Only the forms seen in transcripts: a piece that doesn't parse is left to the shell."""
+    m = _LEADING_CD.match(command)
+    where = m.group(1).strip("'\"") if m else None
+    targets: list[str] = []
+    for piece in _COMMAND_PIECES.split(command):
+        try:
+            words = shlex.split(piece, comments=True)
+        except ValueError:
+            continue
+        while words and re.fullmatch(r"[A-Za-z_]\w*=.*", words[0]):
+            words = words[1:]                 # VAR=value rm …
+        if not words or Path(words[0]).name not in ("rm", "unlink"):
+            continue
+        options = True
+        for w in words[1:]:
+            if options and w == "--":
+                options = False
+            elif not (options and w.startswith("-") and w != "-"):
+                targets.append(w)
+    return where, targets
+
+
+def _check_removals(command: str, ws: Workspace) -> None:
+    """Refuse `rm` of a file that git ignores, that was there before the session and isn't a cache:
+    nothing brings it back, not even /undo (its snapshots hold what git would add). Seen in every run of
+    `notes-first-run` (H29): qwen reproduced a missing-file crash with `rm notes.json`, the user's notes.
+    Files the agent made this session, caches, IGNORED_DIRS (`build/`, `node_modules/`), tracked files
+    and untracked ones that git doesn't ignore (undo restores those) may go. Outside git nothing is
+    refused yet; `mv` never is (moving a file aside and back is the safe way to test without it)."""
+    if not (ws.root / ".git").exists() or not shutil.which("git"):
+        return
+    where, targets = _removal_targets(command)
+    if not targets:
+        return
+    base = ws.root
+    if where:
+        with contextlib.suppress(SandboxError):
+            d = Path(native_path(where)).expanduser()
+            d = (d if d.is_absolute() else ws.root / d).resolve(strict=False)
+            if d.is_dir() and (d == ws.root or d.is_relative_to(ws.root)):
+                base = d
+    rels: list[str] = []
+    for t in targets:
+        try:
+            raw = Path(native_path(t)).expanduser()
+        except SandboxError:
+            continue
+        full = raw if raw.is_absolute() else base / raw
+        found = sorted(full.parent.glob(full.name)) if _GLOB.search(full.name) else [full]
+        for f in found:
+            r = f.resolve(strict=False)
+            if r.exists() and r != ws.root and r.is_relative_to(ws.root):
+                rels.append(r.relative_to(ws.root).as_posix())
+    if not rels:
+        return
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", *base_git_args(), "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", *rels],
+            cwd=ws.root, capture_output=True, timeout=20, check=True,
+        ).stdout.decode(errors="replace")
+    except (subprocess.SubprocessError, OSError):
+        return
+    lost = []
+    for rel in (p for p in out.split("\0") if p):
+        if is_cache(rel) or any(part in IGNORED_DIRS for part in Path(rel).parts):
+            continue
+        with contextlib.suppress(OSError):
+            if (ws.root / rel).stat().st_mtime < ws.started:
+                lost.append(rel)
+    if not lost:
+        return
+    names = ", ".join(lost[:3]) + (f" and {len(lost) - 3} more" if len(lost) > 3 else "")
+    first = lost[0]
+    is_, was, them = ("is", "was", "it") if len(lost) == 1 else ("are", "were", "them")
+    raise ToolFailure(
+        f"Not run: {names} {is_} ignored by git and {was} here before this session, so deleting would lose "
+        f"{them} for good: /undo can't bring {them} back. "
+        f"To test without one, move it aside and back in the same command (mv {first} {first}.bak && …; "
+        f"mv {first}.bak {first}), or point the program at another path. If the user wants it deleted, "
+        "ask them to do it.")
 
 
 BUILTIN_TOOLS = [READ_FILE, LIST_DIR, SEARCH, REPO_MAP, EDIT_FILE, WRITE_FILE, RUN_COMMAND]

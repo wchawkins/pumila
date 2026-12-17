@@ -195,6 +195,28 @@ Two fixes from the scripted CLI session, in the terminal's commands only: the pr
 - **H16:** `/stats` shows "Prompt: N tokens sent over K steps, T s of processing", with a line saying Ollama reuses what it already processed, instead of "Read N prompt tokens in T s".
 - Not taken: H11 needs a prompt change measured on the ladder, and a task to measure it with; H21 changes tool output, so it's measured with it, in cycle 6. H13–H15, H18–H20 and H22 are recorded as the model's.
 
+## Cycle 7 (2026-12-17): H29, H30 and H31
+
+One issue, approved by the maintainer as a fix in pumila's code rather than the prompt: cycle 6 showed how little a prompt line changes (H11).
+
+- **H29 (T):** `run_command`'s preview refuses `rm`/`unlink` of a file git ignores, that was there before the session and isn't a cache or in `IGNORED_DIRS`: nothing restores it, not even `/undo`. The refusal goes back to the model before anyone is asked, like the leading-`cd` check, and suggests moving the file aside and back. Files made during the session, caches, build folders, tracked files and untracked ones git would add (undo restores those) may still go; `mv` is never refused. Outside git nothing is refused yet (a known gap).
+- Checked without a GPU against every `rm` in all recorded transcripts: it would have refused only `rm notes.json` in `notes-first-run`.
+
+| | Before | After | |
+|---|---|---|---|
+| `notes-first-run`, 5 trials (vs `h29-base`) | 0/5 | **4/5** | refused in all 5; each then used `mv … ; mv …` back |
+| Tiers 1–2 (vs `rename-t12`, same prompt) | 46/51 | 48/51 | noise; implement-slugify 1→3 |
+| Tiers 1–3 (vs `c6-t123`) | 55/66 | 56/66 | noise; tier 3 6/12 both |
+
+In the ladder (`c7-t123`) the guard fired only in `notes-first-run` (3 of its 3 runs, all passed). The one failure in the 5-trial run was another route to the same loss: refused, it moved the file aside once, then tested `add` on the real file and rewrote it with `write_file`. Material for a second attempt if it recurs, not taken now. Peak memory 13.0 GB.
+
+Two web-page bugs from a browser check (real clicks in Chrome, "ask" mode), fixed in the same cycle; they don't touch the prompt or tools, so no ladder run:
+
+- **H30 (T):** the wordmark still read "smolcoder", the one place the rename missed. A test now checks the page and its scripts for the old name.
+- **H31 (T):** Stop with an approval waiting ended the run, but the card kept live Allow/Deny buttons, which then answered "No pending approval with that id", and the line read "stopped · 0 steps · 0 tokens" after 4 steps. When a run ends, a card still waiting now says "Not run: the task was stopped first"; a stop made from the page, which gets no counts from the server, shows no counts. Checked again in Chrome.
+
+The rest of that check worked: approval cards with the diff, Allow, the undo note about a commit made since (H23) on the page, and Stop.
+
 ## Cycle 6 (2026-12-16): H21, H11, H23, H24 and H25
 
 Five issues, the most a cycle takes. Measured on the ladder from a frozen worktree of the cycle's last commit: tiers 1–3, 3 trials, seed 1 (`c6-t123`); the new task also ran 3 times on unchanged `main` (`c6-fcr-main`).
@@ -298,7 +320,7 @@ The cycle-5 code, in "ask" mode, on a small repo with two branches that change t
 | H26 | **It reports success that didn't happen.** After H24 it said "The rebase is complete" and both branches' changes were present; neither was true, and `git log` in its own output showed it. `/btw` repeated the claim. | M | Same family as H15 and H18. |
 | H27 | **It commits when not asked, and before testing when asked to test.** Asked to "run the tests, and commit", it went to `git commit` before any test; asked to add tests and run them, it also committed. | P / M | In ask mode the user sees each commit; in full-auto they don't. |
 | H28 | **A right answer from the wrong check.** "Is low-stock fully merged?": it ran `git log low-stock..main` (main's own commits) and said yes. | M | `git branch --merged` or `main..low-stock` answers it. |
-| H29 | **It deletes a data file to test a theory.** In `false-crash-report` it ran `rm todos.json && python todo.py done 99` (cycle-6 seed 2; `main` seeds 1 and 2, which then wrote a new one), to see whether a missing file crashes. The check passed: it only looks at `todo.py`. | M | 4 of 6 runs on that task deleted or moved `todos.json`; only one (`main` seed 3, with `mv`) put the original back. In a real repo that file would be gone for good outside git. Measured on its own task, `notes-first-run` (a missing-file crash, next to a `notes.json` that isn't in git): **0/5** on the cycle-6 code (`h29-base`). Every run reproduced with `rm notes.json`; one then tried `git checkout notes.json` to get it back, which can't work for a file outside git. An earlier run of the task, with other sample notes, scored 1/5: the pass moved the file aside with `mv` and put it back. Not yet ranked. |
+| H29 | **It deletes a data file to test a theory.** In `false-crash-report` it ran `rm todos.json && python todo.py done 99` (cycle-6 seed 2; `main` seeds 1 and 2, which then wrote a new one), to see whether a missing file crashes. The check passed: it only looks at `todo.py`. | M | 4 of 6 runs on that task deleted or moved `todos.json`; only one (`main` seed 3, with `mv`) put the original back. In a real repo that file would be gone for good outside git. Measured on its own task, `notes-first-run` (a missing-file crash, next to a `notes.json` that isn't in git): **0/5** on the cycle-6 code (`h29-base`). Every run reproduced with `rm notes.json`; one then tried `git checkout notes.json` to get it back, which can't work for a file outside git. An earlier run of the task, with other sample notes, scored 1/5: the pass moved the file aside with `mv` and put it back. **Fixed in cycle 7** (4/5). |
 
 ## Known before the ladder, not seen this time
 

@@ -528,7 +528,16 @@ function renderEvent(ev) {
       const s = ev.stats || {};
       const rate = s.eval_seconds ? ` · ${(s.eval_count / s.eval_seconds).toFixed(0)} tok/s` : "";
       const label = { complete: "✓ done", step_limit: "■ step limit reached", stopped: "■ stopped", error: "■ stopped on error" }[ev.reason] || ev.reason;
-      logLine(`done ${ev.reason}`, `${label} · ${ev.steps} steps · ${s.eval_count || 0} tokens${rate}`);
+      // A run stopped from the page ends without the server's counts: don't show "0 steps · 0 tokens".
+      const counts = ev.stats && Object.keys(ev.stats).length ? ` · ${ev.steps} steps · ${s.eval_count || 0} tokens${rate}` : "";
+      logLine(`done ${ev.reason}`, `${label}${counts}`);
+      // An approval still waiting is over too: its buttons would only say "No pending approval".
+      for (const card of Object.values(AG.asked)) {
+        if (card.dataset.decided) continue;
+        card.dataset.decided = "1";
+        card.classList.add("denied");
+        card.querySelector(".approval-actions").innerHTML = `<span class="hint">Not run: the task ${ev.reason === "complete" ? "ended" : "was stopped"} first</span>`;
+      }
       break;
     }
   }
