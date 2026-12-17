@@ -112,6 +112,10 @@ class SessionPatch(BaseModel):
     think: bool | None = None
 
 
+class ContextReq(BaseModel):
+    size: str
+
+
 class RunReq(BaseModel):
     task: str
 
@@ -195,6 +199,16 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
         if req.think is not None:
             s.agent.config = replace(s.agent.config, think=req.think)
         return s.info()
+
+    @router.post("/sessions/{sid}/context")
+    async def set_context(sid: str, req: ContextReq):
+        s = get(sid)
+        if s.busy:
+            raise HTTPException(409, "Wait for the current task to finish (or stop it) first.")
+        ok, message = await s.agent.set_context(req.size)
+        if not ok:
+            raise HTTPException(400, message)
+        return {**s.info(), "message": message}
 
     @router.delete("/sessions/{sid}")
     def delete_session(sid: str):

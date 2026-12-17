@@ -145,3 +145,12 @@ def test_home_directory_refused(server, tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))          # Path.home() on Windows
     r = server.post("/api/agent/sessions", json={"workspace": str(tmp_path)})
     assert r.status_code == 400 and "too broad" in r.text
+
+
+def test_context_size_from_the_web(server, mock, proj):
+    s = new_session(server, proj)
+    r = server.post(f"/api/agent/sessions/{s['id']}/context", json={"size": "64k"})
+    assert r.status_code == 200 and r.json()["num_ctx"] == 65536 and "64K tokens" in r.json()["message"]
+    r = server.post(f"/api/agent/sessions/{s['id']}/context", json={"size": "huge"})
+    assert r.status_code == 400 and "isn't a size" in r.json()["detail"]
+    assert server.get(f"/api/agent/sessions/{s['id']}").json()["num_ctx"] == 65536

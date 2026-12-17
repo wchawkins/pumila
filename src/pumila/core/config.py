@@ -56,12 +56,13 @@ def project_config_path(workspace: Path) -> Path:
 PROJECT_KEYS = {"test_command", "num_ctx", "temperature", "think", "model"}
 DEFAULT_MODEL = "qwen3.5:9b"
 MIN_NUM_CTX = 2048
+MAX_NUM_CTX = 1_048_576
 # Each setting's type, and the values it may take (None: any of that type).
 _NUM = (int, float)
 CHECKS: dict[str, tuple[type | tuple[type, ...], Any]] = {
     "model": (str, lambda v: bool(v.strip())),
     "mode": (str, None),                       # checked against the modes where it's used
-    "num_ctx": (int, lambda v: MIN_NUM_CTX <= v <= 1_048_576),
+    "num_ctx": (int, lambda v: MIN_NUM_CTX <= v <= MAX_NUM_CTX),
     "temperature": (_NUM, lambda v: 0 <= v <= 2),
     "seed": (int, None),
     "think": (bool, None),

@@ -428,3 +428,18 @@ async def test_sigterm_stops_background_jobs(mock_ollama_host, mock, proj, tmp_p
         assert await stopped(marker)
     finally:
         acp.close()
+
+
+async def test_context_size_option_and_command(client, mock, proj):
+    sid = await client.new_session(proj)
+    agent = client.server.sessions[sid].agent
+    res = await client.result("session/set_config_option", {"sessionId": sid, "configId": "context",
+                                                            "value": "65536"})
+    ctx = {o["id"]: o for o in res["configOptions"]}["context"]
+    assert agent.config.num_ctx == 65536 and ctx["currentValue"] == "65536"
+    assert {"value": "131072", "name": "128K"} in ctx["options"]
+    bad = await client.call("session/set_config_option", {"sessionId": sid, "configId": "context", "value": "x"})
+    assert bad["error"]["code"] == -32602 and "isn't a size" in bad["error"]["message"]
+    await client.prompt(sid, "/context 20000")
+    assert agent.config.num_ctx == 20000 and "20,000 tokens for this session" in client.said()
+    assert not mock.REQUESTS

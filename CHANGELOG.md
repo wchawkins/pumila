@@ -4,6 +4,14 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `/context 32k` sets the context window's size for the session, in the terminal, the web page and editors (where it's also a "Context" setting next to Model). Bigger Macs can give the model more room without editing the config; a size above what's been measured to work on a Mac with your memory comes with a note. To keep a size, set `num_ctx` in your config.
+
+### Fixed
+
+- When the model ran out of GPU memory mid-task (seen at 32K on a 16 GB Mac), the task ended with Metal's error. pumila now halves the context, reloads the model and carries on with the same step, at most twice a task and never below 8K, and says so.
+
 ## [0.6.0] - 2026-12-17
 
 ### Fixed

@@ -193,6 +193,7 @@ class EvalResult:
     text_calls: int = 0            # tool calls recovered from text instead of native calls
     loops: int = 0                 # replies cut off because they kept repeating a line
     repeats: int = 0               # results that told the model it made the same call again and again
+    memory_stepdowns: int = 0      # times the model ran out of GPU memory and went on at a smaller context
     edit_failures: int = 0         # edit_file calls whose old_text didn't match
     rewrites: int = 0              # write_file over a file that already existed (often an edit fallback)
     undone_edits: int = 0          # edits that reversed an earlier edit to the same file (going back and forth)
@@ -418,7 +419,8 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     res.seconds = round(time.monotonic() - start, 1)
     res.peak_memory_gb = round(memory.peak, 2)
     res.ollama_memory_gb = await _ollama_size_gb(backend, model)
-    for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats"):
+    for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats",
+                "memory_stepdowns"):
         setattr(res, key, int(agent.stats.get(key, 0)))
     for key in ("eval_seconds", "prompt_eval_seconds"):
         setattr(res, key, round(float(agent.stats.get(key, 0.0)), 2))
@@ -799,7 +801,8 @@ def _check_gist(output: str) -> str:
 def _signals(r: EvalResult) -> str:
     out = [f"{r.steps} steps"]
     for n, what in ((r.edit_failures, "failed edit"), (r.undone_edits, "undone edit"), (r.rewrites, "rewrite"),
-                    (r.invalid_calls, "invalid call"), (r.loops, "loop"), (r.repeats, "repeat")):
+                    (r.invalid_calls, "invalid call"), (r.loops, "loop"), (r.repeats, "repeat"),
+                    (r.memory_stepdowns, "memory step-down")):
         if n:
             out.append(f"{n} {what}{'s' if n > 1 else ''}")
     if r.missed:

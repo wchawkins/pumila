@@ -13,12 +13,13 @@ import contextlib
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
 
-from ..config import DEFAULT_MODEL, Config
+from .. import context_size, system
+from ..config import DEFAULT_MODEL, Config, project_config_path, user_config_path
 from ..llm.ollama import OllamaBackend, OllamaError
 from ..models.manager import ModelManager
 from ..prompts import load as load_prompt
@@ -123,7 +124,7 @@ class Agent:
         # model it had made the same call with the same result several times in a row.
         self.stats = {"steps": 0, "eval_count": 0, "eval_seconds": 0.0,
                       "prompt_eval_count": 0, "prompt_eval_seconds": 0.0, "text_calls": 0, "invalid_calls": 0,
-                      "loops": 0, "repeats": 0}
+                      "loops": 0, "repeats": 0, "memory_stepdowns": 0}
         self._model_info: dict[str, dict] = {}
         self._call_seq = 0
         self._pending: list[str] = []      # tool calls not yet answered (kept for clean stops)
@@ -141,6 +142,36 @@ class Agent:
         self.auto = name == "auto"
         if not self.auto:
             self.model = name
+
+    async def set_context(self, text: str) -> tuple[bool, str]:
+        """/context <size>: (whether it was set, what to tell the user). For this session; the model is
+        reloaded at the new size with the next request. Not while a task runs: the interfaces check."""
+        n = context_size.parse_size(text)
+        if n is None:
+            return False, f"'{text}' isn't a size. Try /context 32k (or 32768)."
+        top = None
+        with contextlib.suppress(OllamaError, httpx.HTTPError):
+            top = (await self.model_info()).get("context_length")
+        high = min(context_size.MAX_NUM_CTX, top or context_size.MAX_NUM_CTX)
+        if not context_size.MIN_NUM_CTX <= n <= high:
+            most = f", the most {self.model} takes" if high == top else ""
+            return False, (f"Choose a size from {context_size.label(context_size.MIN_NUM_CTX)} "
+                           f"to {context_size.label(high)}{most}.")
+        start = self.start_config
+        if start.sources.get("num_ctx") == "project config" and n > start.num_ctx:
+            return False, (f"This project's config ({project_config_path(self.workspace.root).name} in .pumila) "
+                           f"caps the context at {context_size.label(start.num_ctx)}.")
+        old = self.config.num_ctx
+        self.config = replace(self.config, num_ctx=n)
+        lines = [f"Context: {context_size.label(n)} tokens for this session (was {context_size.label(old)}). "
+                 f"The model reloads at that size with the next request. To keep it, set num_ctx = {n} "
+                 f"in {user_config_path()}."]
+        used, budget = self.context_fill()
+        if used > budget:
+            lines.append("The conversation is bigger than that: the next task trims or summarises it first.")
+        if warning := context_size.memory_warning(n, system.unified_memory_gb()):
+            lines.append(warning)
+        return True, " ".join(lines)
 
     def set_mode(self, mode: str) -> None:
         self.permissions = Permissions(mode)  # type: ignore[arg-type]
@@ -242,8 +273,11 @@ class Agent:
         name = name or self.model
         if name not in self._model_info:
             info = await self.backend.show(name)
+            top = next((v for k, v in (info.get("model_info") or {}).items()
+                        if k.endswith(".context_length") and isinstance(v, int)), None)
             self._model_info[name] = {"capabilities": info.get("capabilities") or [],
-                                      "family": (info.get("details") or {}).get("family")}
+                                      "family": (info.get("details") or {}).get("family"),
+                                      "context_length": top}
         return self._model_info[name]
 
     # ------------------------------------------------------------ main loop
@@ -359,6 +393,7 @@ class Agent:
             think = self.config.think and "thinking" in info["capabilities"]
             invalid_streak = 0
             nudged_empty = False
+            stepdowns = 0
 
             while True:
                 if steps >= self.config.max_steps:
@@ -435,6 +470,29 @@ class Agent:
                     self.messages.append({"role": "user", "content": (
                         f"Your last tool call could not be parsed ({error}). Call the tool again, "
                         "with the arguments as a valid JSON object.")})
+                    continue
+                if error and context_size.OUT_OF_MEMORY.search(str(error)):
+                    old = self.config.num_ctx
+                    new = context_size.step_down(old)
+                    if new is None or stepdowns >= context_size.MAX_STEP_DOWNS:
+                        yield Error(f"{self.model} ran out of GPU memory at {context_size.label(old)} tokens of "
+                                    "context. Close other apps, choose a smaller context (/context 8k) or a "
+                                    f"smaller model, then say 'continue'. ({str(error)[:200]})")
+                        yield Done("error", steps, self._task_stats(start))
+                        return
+                    # Ollama unloads a model whose runner ran out of memory; reload it smaller and retry the
+                    # step (the failed reply isn't kept). The next step's _fit_context trims to the new size.
+                    stepdowns += 1
+                    self.stats["memory_stepdowns"] += 1
+                    self.config = replace(self.config, num_ctx=new)
+                    yield Notice(f"{self.model} ran out of GPU memory at {context_size.label(old)} tokens of "
+                                 f"context; carrying on at {context_size.label(new)}. /context changes it.")
+                    try:
+                        await self.models.ensure_only(self.model, new)
+                    except (OllamaError, httpx.HTTPError) as e:
+                        yield Error(f"Couldn't reload {self.model}: {e}")
+                        yield Done("error", steps, self._task_stats(start))
+                        return
                     continue
                 if error:
                     yield Error(str(error))
