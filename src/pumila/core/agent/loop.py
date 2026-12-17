@@ -61,10 +61,12 @@ REPEAT_NUDGE = 3         # the same call with the same result this many times in
 REPEAT_STOP = 5          # ... and this many: stop the run
 
 # Ollama's message when a model's tool call isn't valid JSON (e.g. 'invalid arguments in call to tool
-# "list_dir": invalid character ...; repair failed to produce valid JSON arguments'). That's a model
-# mistake to retry, like any other invalid call, not a reason to end the run.
+# "list_dir": invalid character ...; repair failed to produce valid JSON arguments'), or, for models
+# that write calls as XML (qwen3.5), isn't valid XML ('XML syntax error on line 6: element <function>
+# closed by </parameter>', H25). That's a model mistake to retry, like any other invalid call, not a
+# reason to end the run.
 _TOOL_PARSE_ERROR = re.compile(r"invalid arguments in call to tool|failed to parse (json|tool)|"
-                               r"repair failed to produce valid json", re.IGNORECASE)
+                               r"repair failed to produce valid json|XML syntax error", re.IGNORECASE)
 
 
 SUMMARY_PREFIX = "[Summary of earlier work]"

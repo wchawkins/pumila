@@ -303,9 +303,14 @@ PARSE_ERROR = ('invalid arguments in call to tool "list_dir": invalid character 
                "of object key string\nrepair failed to produce valid JSON arguments")
 
 
-async def test_unparseable_tool_call_is_retried(mock_ollama_host, mock, proj):
-    """Seen in the evals: Ollama rejects a tool call whose arguments aren't JSON. The model should retry."""
-    mock.SCRIPT[:] = [[{"error": PARSE_ERROR}], tc("list_dir", path="."), say("Done.")]
+XML_ERROR = "XML syntax error on line 6: element <function> closed by </parameter>"
+
+
+@pytest.mark.parametrize("error", [PARSE_ERROR, XML_ERROR])
+async def test_unparseable_tool_call_is_retried(mock_ollama_host, mock, proj, error):
+    """Seen in the evals: Ollama rejects a tool call whose arguments aren't JSON. The model should retry.
+    The XML one ended a web session's task (H25): qwen3.5 writes its calls as XML."""
+    mock.SCRIPT[:] = [[{"error": error}], tc("list_dir", path="."), say("Done.")]
     agent = make_agent(mock_ollama_host, proj, mode="read-only")
     events = await collect(agent, "list the files")
     assert types(events) == ["notice", "tool_call", "tool_result", "content", "done"]
