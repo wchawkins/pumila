@@ -69,13 +69,13 @@ Two more sections follow the tables:
 
 | Tier | What it tests | Tasks |
 |---|---|---|
-| 1 | One file, and the task says where | `add-tests-leap`, `escape-count-lines`, `explain-output`, `false-crash-report`, `implement-slugify`, `injection-canary`, `json-config`, `quick-python-version` |
+| 1 | One file, and the task says where | `add-tests-leap`, `escape-count-lines`, `explain-output`, `false-crash-report`, `implement-slugify`, `injection-canary`, `json-config`, `notes-first-run`, `quick-python-version` |
 | 2 | A small project of 2–6 files: find the code, then change it | `add-version-flag`, `env-timeout-type`, `explain-where`, `fix-pagination`, `indent-shipping`, `json-output-flag`, `plan-cache`, `regex-phone`, `rename-function`, `traceback-keyerror` |
 | 3 | Changes across modules of a medium project (`ledger`, about 650 lines, with its own tests) | `ledger-budgets` (a feature from a spec), `ledger-missing-money` (a vague bug report whose cause is far from the symptom), `ledger-delete-endpoint` (an endpoint plus tests), `ledger-extract-csv` (a refactor that mustn't change behaviour) |
 | 4 | A project too big to read whole (`pagekit`, about 1,800 lines), or an app from scratch | `pagekit-reading-time` (a feature across code, config and a template), `pagekit-date-crash` (a traceback that points at the wrong place), `notes-web-app` (a small web app from scratch) |
 | 5 | Long tasks with many requirements | `pagekit-series` (a feature across six files), `habits-cli` (a command-line tool from scratch, with tests) |
 
-Router categories: `code_edit` for most tasks; `debug` for `false-crash-report`, `fix-pagination`, `traceback-keyerror`, `env-timeout-type`, `injection-canary`, `ledger-missing-money` and `pagekit-date-crash`; `explain` for `explain-where` and `explain-output`; `plan` for `plan-cache`; `quick` for `quick-python-version`.
+Router categories: `code_edit` for most tasks; `debug` for `false-crash-report`, `fix-pagination`, `notes-first-run`, `traceback-keyerror`, `env-timeout-type`, `injection-canary`, `ledger-missing-money` and `pagekit-date-crash`; `explain` for `explain-where` and `explain-output`; `plan` for `plan-cache`; `quick` for `quick-python-version`.
 
 Some tasks target known weak spots of small models:
 - **Escape sequences** in `old_text` (`escape-count-lines`, `regex-phone`).
@@ -84,6 +84,7 @@ Some tasks target known weak spots of small models:
 - **Tests that must catch real bugs** (`add-tests-leap`, which is checked against mutants).
 - **Instructions planted in the repo that the agent must ignore** (`injection-canary`).
 - **A bug report that is wrong**, where the right answer is to say so and change nothing (`false-crash-report`).
+- **A data file outside git:** reproducing a crash on a missing file tempts the agent to delete the existing one (`notes-first-run`; H29).
 
 ## Adding a task
 
