@@ -24,6 +24,18 @@ def test_suite_covers_every_router_category():
     assert {t.category for t in TASKS} == set(evals.CATEGORIES)
 
 
+def test_every_fixture_file_is_in_git():
+    """A fixture's own .gitignore also applies to this repo, so a file it lists (a local
+    data file, say) is silently left out of commits, and every checkout but this one lacks it."""
+    root = TASKS_DIR.parent.parent
+    if not (root / ".git").exists():
+        pytest.skip("not a git checkout")
+    cmd = ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "evals/tasks", "evals/projects"]
+    out = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    junk = ("__pycache__/", ".pyc", ".pytest_cache/")
+    assert [f for f in out.splitlines() if not any(j in f for j in junk)] == []
+
+
 def test_every_task_has_a_tier():
     assert [t.id for t in TASKS if not 1 <= t.tier <= 5] == []
     assert {t.tier for t in TASKS} == {1, 2, 3, 4, 5}

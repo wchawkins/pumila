@@ -1,0 +1,6 @@
+[
+  {"id": 1, "text": "Water the tomato plants", "tags": ["garden"]},
+  {"id": 2, "text": "Buy oats, apples and coffee", "tags": ["shopping"]},
+  {"id": 3, "text": "Read chapter 4 of the Python book", "tags": ["study"]},
+  {"id": 4, "text": "Try the new bread recipe on Sunday", "tags": ["kitchen", "ideas"]}
+]

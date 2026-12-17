@@ -154,7 +154,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 **Evals (`src/pumila/evals.py`, `evals/`):**
 - Tasks live in `evals/tasks/<id>/`: `task.md`, `meta.toml` (router category, `tier` 1–5, optional `base`), `check.sh` (sources `evals/lib.sh`), `repo/`, `hidden/` and `solution/`. The format is in `evals/README.md`.
 - **Tiers.**
-  - 1–2: the original 17 small tasks, plus `false-crash-report` (cycle 6).
+  - 1–2: the original 17 small tasks, plus `false-crash-report` (cycle 6) and `notes-first-run` (H29: a data file outside git).
   - 3: four tasks on `evals/projects/ledger`, a medium project.
   - 4: two tasks on `evals/projects/pagekit`, too big for 16K, plus `notes-web-app` from scratch.
   - 5: `pagekit-series`, and `habits-cli` from scratch.
