@@ -82,6 +82,25 @@ async def test_list_dir_respects_gitignore(ctx):
     assert "notes.txt" not in out.text and "pkg/core.py" in out.text
 
 
+async def test_caches_are_left_out_of_a_git_repo_without_gitignore(ctx):
+    """H21: with no .gitignore, git lists the __pycache__ a test run made. Untracked files in the
+    ignored folders are dropped; a tracked file in one (`build/` can hold real code) is kept."""
+    root = ctx.workspace.root
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / "build").mkdir()
+    (root / "build" / "gen.py").write_text("def generate():\n    pass\n")
+    subprocess.run(["git", "add", "build/gen.py"], cwd=root, check=True)
+    cache = root / "pkg" / "__pycache__"
+    cache.mkdir()
+    (cache / "core.cpython-313.pyc").write_bytes(b"\0")
+    (root / "build" / "out.txt").write_text("made by a build\n")
+    for tool in ("list_dir", "repo_map"):
+        out = await call(ctx, tool, **({"depth": 5} if tool == "list_dir" else {}))
+        assert "__pycache__" not in out.text and ".pyc" not in out.text, tool
+        assert "out.txt" not in out.text, tool
+        assert "pkg/core.py" in out.text and "build/gen.py" in out.text, tool
+
+
 async def test_search(ctx):
     out = await call(ctx, "search", pattern=r"def \w+\(", glob="*.py")
     assert "pkg/core.py:15: def helper(x, y=2):" in out.text

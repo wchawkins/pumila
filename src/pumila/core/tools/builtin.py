@@ -59,14 +59,17 @@ def drop_venvs(files: list[Path], base: Path) -> list[Path]:
 
 def _workspace_files(ws: Workspace, sub: Path) -> list[Path]:
     """Files under `sub`, honouring .gitignore when the workspace is a git repo. Virtual environments
-    are left out (drop_venvs)."""
+    are left out (drop_venvs). In git, untracked files in IGNORED_DIRS are left out too, as in the walk:
+    a repo with no .gitignore would otherwise list every `__pycache__/*.pyc` a test run made (H21).
+    Tracked files are always listed, since "build" or "env" can hold real code."""
     files: list[Path] = []
     if (ws.root / ".git").exists() and shutil.which("git"):
         try:
             out = subprocess.run(  # noqa: S603 - fixed argv, no shell
                 # A relative pathspec: an absolute one must match git's own spelling of the root
                 # (Windows short names like RUNNER~1 don't), or git fails and .gitignore is ignored.
-                ["git", *base_git_args(), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
+                ["git", *base_git_args(), "ls-files", "--cached", "--others", "--exclude-standard",
+                 *(f"--exclude={d}/" for d in sorted(IGNORED_DIRS)), "-z", "--",
                  sub.relative_to(ws.root).as_posix() or "."],
                 cwd=ws.root, capture_output=True, timeout=20, check=True,
             ).stdout.decode(errors="replace")
