@@ -4,6 +4,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
 ### Changed
 
 - The web page's folder browser is a tree, like VS Code's explorer: a click selects a folder and folds it open or shut in place, double-click or Enter opens it as the project, and the arrow keys move, unfold and fold. A recent project or a typed path shows up selected in its own folder.
@@ -206,7 +208,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/wchawkins/pumila/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wchawkins/pumila/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wchawkins/pumila/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wchawkins/pumila/compare/v0.3.0...v0.4.0
