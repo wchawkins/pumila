@@ -82,7 +82,9 @@ async def show(req: Request):
     name = (await req.json())["model"]
     if not _known(name):
         return _missing(name)
-    return {"capabilities": CAPABILITIES.get(name, ["completion"]), "details": {"family": name.split(":")[0]}}
+    family = name.split(":")[0]
+    return {"capabilities": CAPABILITIES.get(name, ["completion"]), "details": {"family": family},
+            "model_info": {f"{family}.context_length": 262144}}
 
 
 @app.post("/api/generate")

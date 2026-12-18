@@ -588,3 +588,12 @@ async def test_diff_stays_short_for_a_huge_turn(git_session, mock):
     out = output(s)[before:]
     assert "120 files changed" in out and "… and 70 more files, +70 -0 lines" in out
     assert "the diff covers the first" in out and len(out.splitlines()) < 500
+
+
+async def test_context_command_sets_the_size(session, mock):
+    await session.command("/context 32k")
+    assert session.agent.config.num_ctx == 32768 and "32K tokens for this session" in output(session)
+    await session.command("/context lots")
+    assert "isn't a size" in output(session) and session.agent.config.num_ctx == 32768
+    await session.command("/context")
+    assert "32,768" in output(session)                     # bare /context still shows what fills it

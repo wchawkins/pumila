@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from .. import __version__
+from ..core import context_size
 from ..core.agent import Agent, ApprovalRequest, Decision, Event
 from ..core.agent.loop import CompactError
 from ..core.config import Config, load_config
@@ -41,7 +42,7 @@ COMMANDS = {
     "undo": ("", "Restore files to before the agent's last turn"),
     "clear": ("", "Start a new conversation (keeps undo history)"),
     "compact": ("optional focus", "Summarise the conversation so far to free space"),
-    "context": ("", "Show what fills the context window"),
+    "context": ("optional size, e.g. 32k", "Show what fills the context window, or set its size"),
     "jobs": ("stop [n]", "List background jobs (dev servers), or stop them"),
 }
 
@@ -115,6 +116,11 @@ class AcpSession:
                           **({"description": "The router picks a model for each task"} if m == "auto" else {})}
                          for m in models]},
             think,
+            {"id": "context", "name": "Context", "type": "select",
+             "description": "Tokens the model keeps in view; more needs more GPU memory",
+             "currentValue": str(a.config.num_ctx),
+             "options": [{"value": str(n), "name": context_size.label(n)} for n in sorted(
+                 {context_size.parse_size(x) or 0 for x in context_size.SIZES} | {a.config.num_ctx})]},
         ]
 
     def modes(self) -> dict[str, Any]:
@@ -341,6 +347,13 @@ class AcpSession:
             else:
                 await self.say(f"Compacted: ~{res[0]:,} → ~{res[1]:,} tokens. Your first request and the last "
                                "reply are kept word for word; everything between is now a summary.")
+        elif name == "context" and arg:
+            if self.busy:
+                await self.say("Wait for the current task to finish (or stop it) first.")
+                return
+            _, message = await a.set_context(arg)
+            await self.say(message)
+            await self.update({"sessionUpdate": "config_option_update", "configOptions": self.config_options()})
         elif name == "context":
             await self.say(context_text(await a.context_report()))
         elif name == "jobs":
@@ -522,6 +535,15 @@ class AcpServer:
     async def set_config_option(self, params: dict[str, Any]) -> dict[str, Any]:
         s = self._session(params)
         config_id = params.get("configId")
+        if config_id == "context":
+            if s.busy:
+                raise RpcError(INVALID_PARAMS, "Wait for the current task to finish (or stop it) first.")
+            ok, message = await s.agent.set_context(str(params.get("value")))
+            if not ok:
+                raise RpcError(INVALID_PARAMS, message)
+            if "Note:" in message:                   # above what was measured on this Mac: say so
+                await s.say(message[message.index("Note:"):])
+            return {"configOptions": s.config_options()}
         s.set_option(str(config_id), params.get("value"))
         if config_id == "mode":
             await s.update({"sessionUpdate": "current_mode_update", "currentModeId": s.agent.mode})

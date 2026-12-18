@@ -24,7 +24,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .. import __version__
-from ..core import project_init, store
+from ..core import context_size, project_init, store
 from ..core.agent import Agent, ApprovalRequest, Approver, Decision, Done
 from ..core.agent.loop import CompactError, ContextReport
 from ..core.config import Config
@@ -48,7 +48,7 @@ COMMANDS = {
     "/jobs": ("[stop [n]]", "list what's running in the background (dev servers), or stop it"),
     "/btw": ("question", "ask about the conversation so far; the answer isn't kept in it"),
     "/diff": ("[session]", "what the agent's last turn of changes changed; session: since its first change"),
-    "/context": ("", "show what fills the context window"),
+    "/context": ("[size]", "show what fills the context window, or set its size (/context 32k)"),
     "/stats": ("", "numbers for the last task: time, steps, tokens and speed"),
     "/compact": ("[focus]", "summarise the conversation so far to free space"),
     "/clear": ("", "start a new conversation (keeps undo history)"),
@@ -132,7 +132,8 @@ class SlashCompleter(Completer):
                 if name.startswith(cmd):
                     yield Completion(name, start_position=-len(cmd), display_meta=desc)
             return
-        options = {"/mode": list(MODES), "/model": ["auto", *self.models], "/jobs": ["stop"]}.get(cmd, [])
+        options = {"/mode": list(MODES), "/model": ["auto", *self.models], "/jobs": ["stop"],
+                   "/context": list(context_size.SIZES)}.get(cmd, [])
         for option in options:
             if option.startswith(arg) and option != arg:
                 yield Completion(option, start_position=-len(arg))
@@ -495,6 +496,9 @@ class Session:
             await self.side_question(arg)
         elif cmd == "/diff":
             await self.diff_command(arg)
+        elif cmd == "/context" and arg:
+            ok, message = await self.agent.set_context(arg)
+            c.print(escape(message) if ok else f"[red]{escape(message)}[/]")
         elif cmd == "/context":
             render_context(c, await self.agent.context_report())
         elif cmd == "/compact":
@@ -774,6 +778,7 @@ def render_stats(c: Console, st: dict | None) -> None:
                     "already processed.[/]")
     hiccups = [f"{st[k]} {label}" for k, label in (("invalid_calls", "malformed tool calls"),
                ("text_calls", "tool calls written as text"), ("loops", "repeating replies cut off"),
-               ("repeats", "repeated calls flagged")) if st.get(k)]
+               ("repeats", "repeated calls flagged"),
+               ("memory_stepdowns", "steps down in context after running out of GPU memory")) if st.get(k)]
     if hiccups:
         c.print("  [dim]" + ", ".join(hiccups) + "[/]")

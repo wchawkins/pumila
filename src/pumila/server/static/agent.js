@@ -297,7 +297,7 @@ const WEB_COMMANDS = [
   ["/undo", "", "restore files to before the agent's last turn"],
   ["/clear", "", "start a new conversation (keeps undo history)"],
   ["/compact", "[focus]", "summarise the conversation so far to free space"],
-  ["/context", "", "show what fills the context window"],
+  ["/context", "[size]", "show what fills the context window, or set its size (/context 32k)"],
   ["/btw", "question", "ask about the conversation so far; the answer isn't kept in it"],
   ["/mode", "[mode]", "show or set approvals: read-only, ask, auto-edit or full-auto"],
   ["/model", "[name]", "show or switch the model; /model auto lets the router choose"],
@@ -354,13 +354,23 @@ function completeSlash(name, args) {
 async function runCommand(name, arg) {
   const echo = logLine("cmd", `${name}${arg ? " " + arg : ""}`);
   echo.classList.add("ag-user", "msg");
-  if (AG.abort && !ANYTIME.has(name)) { logLine("err", "Wait for the task to finish, or stop it, first."); return; }
+  if (AG.abort && !(ANYTIME.has(name) && !(name === "/context" && arg))) { logLine("err", "Wait for the task to finish, or stop it, first."); return; }
   switch (name) {
     case "/undo": return doUndo();
     case "/clear": return doClear();
     case "/compact": return doCompact(arg);
     case "/btw": return doBtw(arg);
     case "/context": {
+      if (arg) {
+        try {
+          const r = await api(`/api/agent/sessions/${AG.cur.id}/context`, { method: "POST", body: { size: arg } });
+          AG.cur = r;
+          renderBar();
+          logLine("notice", r.message);
+        } catch (e) { logLine("err", e.message); }
+        refreshContext();
+        return;
+      }
       showRail("ctx-card");
       await refreshContext();
       const c = AG.ctx;
