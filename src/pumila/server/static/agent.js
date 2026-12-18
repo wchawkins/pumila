@@ -72,74 +72,210 @@ function showOpenForm() {
   for (const p of recent) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "chip"; b.textContent = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p; b.title = p;
-    b.onclick = () => { browse(p).catch((e) => { $("agent-open-error").textContent = e.message; }); };
+    b.onclick = () => { reveal(p).catch((e) => { $("agent-open-error").textContent = e.message; }); };
     $("agent-recent").appendChild(b);
   }
   renderSessionList();
-  const start = $("agent-path").value.trim() || recent[0];      // inside the last project: Open reopens it
-  browse(start || "").catch(() => browse(""));
+  const start = $("agent-path").value.trim() || recent[0];      // the last project, selected: Open reopens it
+  (start ? reveal(start) : browse("")).catch(() => browse(""));
   $("agent-path").focus();
 }
 
 // ---------- folder browser ----------
-// A browser can't give a page the full path of a folder, so the server lists folder names (only).
-// Clicking a folder goes inside it; Open opens the folder you're in, and says which.
+// A tree like VS Code's explorer. A browser can't give a page the full path of a folder, so the server
+// lists folder names (only), one folder at a time, as they're opened. Click a folder to select it and
+// fold it open or shut; double-click or Enter opens it as the project. The tree's top is home (or the
+// folder above the last project); ↑ and the path above it move the top.
 
 const baseName = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 const FOLDER_SVG = '<svg class="ico" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5v7.5A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>';
+const CHEVRON_SVG = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.2 2.5 7.8 6 4.2 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-async function browse(path) {
+const TREE = { root: null, lists: new Map(), open: new Set(), selected: null };
+
+async function listing(path) {             // a folder's listing, fetched once
+  if (!TREE.lists.has(path)) TREE.lists.set(path, await api("/api/fs/dirs" + (path ? `?path=${encodeURIComponent(path)}` : "")));
+  return TREE.lists.get(path);
+}
+
+// Make `path` the top of the tree (""/null: home). Throws if it can't be listed.
+async function browse(path, select) {
   let r;
   try {
-    r = await api("/api/fs/dirs" + (path ? `?path=${encodeURIComponent(path)}` : ""));
+    r = await listing(path || "");
   } catch (e) {
     if (path) throw e;                 // the caller falls back to the home folder
     setBrowserNote(e.message, true);
     return;
   }
+  if (!path) TREE.lists.set(r.path, r);
+  TREE.root = r;
   AG.browsed = r;
+  TREE.open.clear();
+  renderCrumbs(r);
+  $("browser-up").disabled = !r.parent;
+  if (select) await selectFolder(select);
+  else { TREE.selected = null; showSelection(r); }
+  renderTree();
+}
+
+// Show a project folder: the tree's top is the folder above it, and it's selected (Open opens it).
+async function reveal(path) {
+  const r = await listing(path);
+  await browse(r.parent || r.path, r.parent ? r.path : null);
+}
+
+function renderCrumbs(r) {
   const crumbs = $("browser-crumbs");
   crumbs.innerHTML = "";
   r.crumbs.forEach((c, i) => {
     if (i > 1 || (i === 1 && !/[\\/]$/.test(r.crumbs[0].name))) crumbs.insertAdjacentHTML("beforeend", '<span class="sep">/</span>');
     const b = document.createElement("button");
     b.type = "button"; b.textContent = c.name; b.title = c.path;
-    b.onclick = () => browse(c.path);
+    b.onclick = () => browse(c.path).catch((err) => setBrowserNote(err.message, true));
     crumbs.appendChild(b);
   });
   crumbs.scrollLeft = crumbs.scrollWidth;      // the current folder, not the root, when the path is long
-  $("browser-up").disabled = !r.parent;
-  setBrowserNote(r.error || r.note, !!r.error);
-  const ul = $("browser-list");
-  ul.innerHTML = "";
-  for (const d of r.dirs) {
-    const li = document.createElement("li");
-    li.tabIndex = 0;
-    li.title = d.path;
-    li.innerHTML = `${FOLDER_SVG}<span class="name">${esc(d.name)}</span>${d.git ? '<span class="badge">git</span>' : ""}`
-      + '<span class="go" aria-hidden="true">›</span>';
-    li.setAttribute("role", "button");
-    li.setAttribute("aria-label", `Go into ${d.name}`);
-    li.onclick = () => browse(d.path).catch((err) => setBrowserNote(err.message, true));
-    li.onkeydown = (e) => {
-      if (e.key === "Enter" || e.key === "ArrowRight") browseAndFocus(d.path);
-      else if (e.key === "ArrowDown") li.nextElementSibling?.focus();
-      else if (e.key === "ArrowUp") li.previousElementSibling?.focus();
-      else if (e.key === "ArrowLeft" && r.parent) browseAndFocus(r.parent);
-      else return;
-      e.preventDefault();
-    };
-    ul.appendChild(li);
-  }
-  if (!r.dirs.length && !r.error) ul.innerHTML = `<li class="empty">No folders inside${r.can_open ? ". Open it with the button below." : "."}</li>`;
-  if (r.more) ul.insertAdjacentHTML("beforeend", `<li class="empty">…and ${r.more} more. Type the path above to reach one.</li>`);
-  $("agent-path").value = r.can_open ? r.path : "";
-  updateOpenButton();
 }
 
-async function browseAndFocus(path) {          // keyboard: stay in the list
-  try { await browse(path); } catch (err) { setBrowserNote(err.message, true); return; }
-  $("browser-list").querySelector("li[tabindex]")?.focus();
+// The rows on show, in order: [{dir, level, parent}], with notes and "more" rows as {text, level}.
+function visibleRows() {
+  const rows = [];
+  const walk = (r, level, parent) => {
+    for (const d of r.dirs) {
+      rows.push({ dir: d, level, parent });
+      if (!TREE.open.has(d.path)) continue;
+      const sub = TREE.lists.get(d.path);
+      if (!sub) rows.push({ text: "Loading…", level: level + 1 });
+      else {
+        if (sub.error) rows.push({ text: sub.error, level: level + 1, err: true });
+        walk(sub, level + 1, d.path);
+        if (sub.more) rows.push({ text: `…and ${sub.more} more. Type the path above to reach one.`, level: level + 1 });
+      }
+    }
+  };
+  walk(TREE.root, 0, null);
+  return rows;
+}
+
+function renderTree() {
+  const ul = $("browser-list");
+  const r = TREE.root;
+  ul.innerHTML = "";
+  ul.removeAttribute("aria-activedescendant");
+  if (!r) return;
+  if (r.error) ul.insertAdjacentHTML("beforeend", `<li class="empty err">${esc(r.error)}</li>`);
+  for (const row of visibleRows()) {
+    const li = document.createElement("li");
+    li.style.paddingLeft = `${6 + row.level * 14}px`;
+    if (row.text) {
+      li.className = "empty" + (row.err ? " err" : "");
+      li.style.paddingLeft = `${26 + row.level * 14}px`;
+      li.textContent = row.text;
+      ul.appendChild(li);
+      continue;
+    }
+    const d = row.dir;
+    const sub = TREE.lists.get(d.path);
+    const open = TREE.open.has(d.path);
+    const leaf = sub && !sub.dirs.length && !sub.error;
+    li.dataset.path = d.path;
+    li.id = `tree-${ul.children.length}`;
+    li.title = d.path;
+    li.setAttribute("role", "treeitem");
+    li.setAttribute("aria-level", row.level + 1);
+    li.setAttribute("aria-selected", String(d.path === TREE.selected));
+    if (!leaf) li.setAttribute("aria-expanded", String(open));
+    li.classList.toggle("selected", d.path === TREE.selected);
+    li.classList.toggle("open", open);
+    li.innerHTML = `<span class="twisty${leaf ? " leaf" : ""}">${CHEVRON_SVG}</span>${FOLDER_SVG}`
+      + `<span class="name">${esc(d.name)}</span>${(sub ? sub.git : d.git) ? '<span class="badge">git</span>' : ""}`;
+    li.onclick = () => { ul.focus(); clickFolder(d.path); };
+    li.ondblclick = (e) => { e.preventDefault(); openSelected(); };
+    ul.appendChild(li);
+    if (d.path === TREE.selected) ul.setAttribute("aria-activedescendant", li.id);
+  }
+  if (!r.dirs.length && !r.error) ul.insertAdjacentHTML("beforeend", `<li class="empty">No folders inside${r.can_open ? ". Open it with the button below." : "."}</li>`);
+  if (r.more) ul.insertAdjacentHTML("beforeend", `<li class="empty">…and ${r.more} more. Type the path above to reach one.</li>`);
+}
+
+function focusSelected() {             // the list keeps the focus; the selected row is scrolled into view
+  $("browser-list").querySelector("li.selected")?.scrollIntoView({ block: "nearest" });
+}
+
+async function selectFolder(path) {
+  TREE.selected = path;
+  renderTree();
+  if (!TREE.lists.has(path)) $("agent-path").value = "";      // Open waits for the folder's own listing
+  try {
+    showSelection(await listing(path));
+  } catch (err) {
+    setBrowserNote(err.message, true);
+  }
+  renderTree();
+}
+
+async function setOpen(path, open) {
+  if (open) {
+    TREE.open.add(path);
+    renderTree();
+    try { await listing(path); } catch (err) { TREE.open.delete(path); setBrowserNote(err.message, true); }
+  } else TREE.open.delete(path);
+  renderTree();
+}
+
+async function clickFolder(path) {          // VS Code: a click selects a folder and folds it open or shut
+  const wasOpen = TREE.open.has(path);
+  await selectFolder(path);
+  await setOpen(path, !wasOpen);
+  focusSelected();
+}
+
+function openSelected() {
+  if ($("agent-path").value.trim()) $("agent-open-form").requestSubmit();
+}
+
+// Keys go to the list, not the rows (which are redrawn), so quick presses aren't lost.
+async function treeKey(e) {
+  const rows = visibleRows().filter((x) => x.dir);
+  let i = rows.findIndex((x) => x.dir.path === TREE.selected);
+  if (i < 0) {                                 // nothing selected yet: the first key selects the first row
+    if (rows.length && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      await selectFolder(rows[e.key === "End" || e.key === "ArrowUp" ? rows.length - 1 : 0].dir.path);
+      focusSelected();
+    }
+    return;
+  }
+  const row = rows[i];
+  const path = row.dir.path;
+  const sub = TREE.lists.get(path);
+  const go = async (p) => { if (p) { await selectFolder(p); focusSelected(); } };
+  switch (e.key) {
+    case "ArrowDown": await go(rows[i + 1]?.dir.path); break;
+    case "ArrowUp": await go(rows[i - 1]?.dir.path); break;
+    case "ArrowRight":
+      if (!TREE.open.has(path)) { await setOpen(path, true); focusSelected(); }
+      else if (sub?.dirs.length) await go(sub.dirs[0].path);
+      break;
+    case "ArrowLeft":
+      if (TREE.open.has(path)) { await setOpen(path, false); focusSelected(); }
+      else await go(row.parent);
+      break;
+    case "Home": await go(rows[0]?.dir.path); break;
+    case "End": await go(rows[rows.length - 1]?.dir.path); break;
+    case " ": await setOpen(path, !TREE.open.has(path)); focusSelected(); break;
+    case "Enter": openSelected(); break;
+    default: return;
+  }
+  e.preventDefault();
+}
+
+// The folder Open will open: the selected one, or the top of the tree when nothing is selected.
+function showSelection(r) {
+  setBrowserNote(r.note, false);
+  $("agent-path").value = r.can_open ? r.path : "";
+  updateOpenButton();
 }
 
 function updateOpenButton() {
@@ -147,7 +283,7 @@ function updateOpenButton() {
   const b = $("agent-open-btn");
   b.disabled = !path;
   b.textContent = path ? `Open ${baseName(path)}` : "Open folder";
-  b.title = path || (AG.browsed && !AG.browsed.can_open ? "Too broad to open: go into a project folder" : "");
+  b.title = path || "Too broad to open: choose a project folder in the tree";
 }
 
 function setBrowserNote(text, isError) {
@@ -771,10 +907,13 @@ $("agent-clear").onclick = async () => {
 $("ctx-mini").onclick = toggleRail;
 $("agent-path").addEventListener("input", updateOpenButton);
 $("agent-path").addEventListener("change", (e) => {     // a typed path: show it in the browser too
-  if (e.target.value.trim()) browse(e.target.value.trim()).catch(() => {});
+  if (e.target.value.trim()) reveal(e.target.value.trim()).catch((err) => setBrowserNote(err.message, true));
 });
 $("ctx-compact").onclick = () => doCompact("");
-$("browser-up").onclick = () => AG.browsed?.parent && browse(AG.browsed.parent);
+$("browser-list").tabIndex = 0;
+$("browser-list").onkeydown = treeKey;
+$("browser-up").onclick = () => AG.browsed?.parent && browse(AG.browsed.parent, AG.browsed.path)
+  .catch((err) => setBrowserNote(err.message, true));
 renderCommandList();
 loadWhatsNew();
 

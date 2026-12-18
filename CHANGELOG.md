@@ -4,6 +4,10 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The web page's folder browser is a tree, like VS Code's explorer: a click selects a folder and folds it open or shut in place, double-click or Enter opens it as the project, and the arrow keys move, unfold and fold. A recent project or a typed path shows up selected in its own folder.
+
 ### Added
 
 - `/context 32k` sets the context window's size for the session, in the terminal, the web page and editors (where it's also a "Context" setting next to Model). Bigger Macs can give the model more room without editing the config; a size above what's been measured to work on a Mac with your memory comes with a note. To keep a size, set `num_ctx` in your config.
