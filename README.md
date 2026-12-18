@@ -11,6 +11,8 @@ It's designed around what small models (roughly 4–14B parameters) can do relia
 - **Routing that knows a model swap costs seconds.** It chooses a model once per task and stays with it unless switching is clearly worth it.
 - **Prompts and tools measured with evals**, not guesswork. See [Evals](https://github.com/wchawkins/pumila#evals).
 
+**Website: [pumila.dev](https://pumila.dev)**, with a [step-by-step guide](https://pumila.dev/start/) for first-time users, [which Mac you need](https://pumila.dev/which-mac/), and [benchmarks](https://pumila.dev/benchmarks/) of models measured on real Macs.
+
 > **Status: pre-alpha.** The agent works in the terminal, in editors (Zed, JetBrains IDEs, VS Code) and in a web UI, with manual or automatic model choice, and an eval suite measures every change. See [Roadmap](https://github.com/wchawkins/pumila#roadmap).
 
 > **Formerly smolcoder.** pumila was called smolcoder until 0.4.0. Coming from it? Install `pumila-ai` and use the `pumila` command; your chats, your config and a project's `SMOLCODER.md` and `.smolcoder/config.toml` are still read.
@@ -218,7 +220,7 @@ Results on a Mac with 16 GB, thinking off, 16K context (December 2026):
 | 4 | A project too big to read whole, or a web app from scratch | 2/3 | 1/3 |
 | 5 | Long tasks with many requirements | 0/2 | 1/2 |
 
-qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything.
+qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
 
 - **Tiers 1–2 are where pumila should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
 - **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers, and it generates over twice as fast (about 32 tokens/s against 13). gemma4 runs out of time first: five of its eight failures are timeouts.
