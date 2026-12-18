@@ -7,6 +7,7 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 ### Changed
 
 - The web page's folder browser is a tree, like VS Code's explorer: a click selects a folder and folds it open or shut in place, double-click or Enter opens it as the project, and the arrow keys move, unfold and fold. A recent project or a typed path shows up selected in its own folder.
+- On the web page, the Commands, Tips and What's new cards in the right panel stay folded to their headings until clicked, which leaves room for the models and the context meter.
 
 ### Added
 

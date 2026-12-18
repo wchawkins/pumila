@@ -160,14 +160,14 @@
           <details id="ctx-items" class="hidden"><summary class="hint">Largest items</summary><ul></ul></details>
           <button type="button" id="ctx-compact" class="ghost small" title="Summarise the conversation so far (/compact)">Compact now</button>
         </section>
-    <section class="card session-only" id="cmd-card">
-          <h3>Commands <span class="hint">type / in the box</span></h3>
+    <details class="card fold session-only" id="cmd-card">
+          <summary><h3>Commands <span class="hint">type / in the box</span></h3></summary>
           <ul id="cmd-list" class="cmd-list"></ul>
           <p class="hint">In the terminal (<code>pumila</code>) and editors there are also
             <code>/jobs</code>, <code>/stats</code> and <code>/init</code>.</p>
-        </section>
-    <section class="card session-only">
-          <h3>Tips</h3>
+        </details>
+    <details class="card fold session-only" id="tips-card">
+          <summary><h3>Tips</h3></summary>
           <ul class="tips">
             <li><kbd>Esc</kbd> stops a run. The files keep what was done so far; <b>Undo</b> puts them back.</li>
             <li>Name files and functions in your task: a small model finds its way faster.</li>
@@ -175,8 +175,8 @@
             <li>An <code>AGENTS.md</code> in the folder is read with every task: put the test command and house rules there.</li>
             <li>Approval buttons wake up after a moment, so a stray Enter can't approve a change.</li>
           </ul>
-        </section>
-    <section class="card whats-new hidden"></section>
+        </details>
+    <details class="card fold whats-new hidden"></details>
   </aside>
   <button type="button" id="rail-strip" class="rail-strip" aria-controls="rail" title="Show the Models panel">
     <span aria-hidden="true">«</span><span class="strip-label">Models</span>

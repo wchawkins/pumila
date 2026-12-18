@@ -548,8 +548,8 @@ async function loadWhatsNew() {
   const fresh = localStorage.getItem("seenVersion") !== n.version;
   const items = n.sections.flatMap((s) => s.items.map((t) => ({ kind: s.title, t })));
   const li = (x) => `<li><b>${esc(x.kind)}:</b> ${inlineMd(esc(x.t))}</li>`;
-  const html = `<h3><span>What's new <span class="ver">in ${esc(n.version)}</span></span>`
-    + `${fresh ? '<span class="new-dot" title="New since you last looked"></span>' : ""}</h3>`
+  const html = `<summary><h3><span>What's new <span class="ver">in ${esc(n.version)}</span></span>`
+    + `${fresh ? '<span class="new-dot" title="New since you last looked"></span>' : ""}</h3></summary>`
     + `<ul>${items.slice(0, 3).map(li).join("")}</ul>`
     + (items.length > 3 ? `<details><summary class="hint">${items.length - 3} more</summary><ul>${items.slice(3).map(li).join("")}</ul></details>` : "")
     + '<p class="hint"><a href="https://github.com/wchawkins/pumila/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Full changelog</a></p>';
