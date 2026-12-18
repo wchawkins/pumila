@@ -280,6 +280,14 @@ body.has-session .session-only { display: block; }
 body.rail-off .rail-strip { display: flex; }
 @media (min-width: 1151px) { body:not(.rail-off).has-session .ctx-mini { display: none; } }   /* the panel shows it */
 .card h3 .close { padding: 0 6px; font-size: 13px; color: var(--muted); }
+/* Cards folded until clicked (Commands, Tips, What's new): the heading is the toggle. */
+.card.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; border-radius: 6px; }
+.card.fold > summary::-webkit-details-marker { display: none; }
+.card.fold > summary h3 { margin: 0; flex: 1; }
+.card.fold > summary::after { content: "▸"; color: var(--muted); font-size: 12px; }
+.card.fold[open] > summary::after { content: "▾"; }
+.card.fold[open] > summary { margin-bottom: 8px; }
+.card.fold > summary:hover h3 { color: var(--accent-text); }
 @media (max-width: 1150px) {
   #rail { display: none; }
   .rail-strip { display: flex; }
