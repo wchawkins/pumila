@@ -4,6 +4,10 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Added
+- Evals: a task can start from a real open-source project at a given commit, with the commit that fixed it as the reference (`[source]` in `meta.toml`). `pumila eval --fetch` puts each project, the fix's files and a venv for its dependencies in a cache; runs then work offline and never see the fix's history. It's the groundwork for a suite of real work, kept apart from the ladder.
+- Evals: each run records quality signals, shown under "Change size and habits": lines changed against the reference solution's, files it changed that the reference doesn't, tests edited, whether it ran the tests, and the largest prompt it sent.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed
