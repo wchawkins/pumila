@@ -1,0 +1,10 @@
+category = "debug"
+timeout = 1800
+max_steps = 60
+check_timeout = 900
+
+[source]
+url = "https://github.com/Python-Markdown/markdown"
+commit = "2eb1b9c45276cbc46d4d688c04a59bd796efbf1e"
+fix = "11a4dd55951362e6a359827805853e6920fc0b80"
+tests = ["tests/test_syntax/inline/test_code.py"]

@@ -1,0 +1,11 @@
+category = "code_edit"
+timeout = 1800
+max_steps = 60
+check_timeout = 900
+
+[source]
+url = "https://github.com/tobymao/sqlglot"
+commit = "97c39a9fb2a416234d79bbe6709461352a79762d"
+fix = "b967a18dfc29786c331e213fef24ef124690e51a"
+tests = ["tests/dialects/test_presto.py"]
+setup = '"$PYTHON" -m pip install -q pytest==9.2.0 duckdb==2.0.1 pandas==3.1.2'
