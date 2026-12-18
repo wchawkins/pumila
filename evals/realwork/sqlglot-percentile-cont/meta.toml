@@ -1,0 +1,11 @@
+category = "debug"
+timeout = 1800
+max_steps = 60
+check_timeout = 900
+
+[source]
+url = "https://github.com/tobymao/sqlglot"
+commit = "80a56359386a04fd48d453055c381346eb3e8b93"
+fix = "092da63c78b32888f75e9f1cabc6673193370f35"
+tests = ["tests/fixtures/optimizer/annotate_functions.sql"]
+setup = '"$PYTHON" -m pip install -q pytest==9.2.0 duckdb==2.0.1 pandas==3.1.2'

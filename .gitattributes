@@ -4,3 +4,4 @@
 # Eval tasks and projects are checked out byte for byte, so every OS runs the same tasks.
 evals/tasks/** -text
 evals/projects/** -text
+evals/realwork/** -text

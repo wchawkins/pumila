@@ -1,0 +1,12 @@
+category = "code_edit"
+timeout = 1800
+max_steps = 60
+check_timeout = 900
+
+[source]
+url = "https://github.com/pypa/packaging"
+commit = "1eb66ee0a5259a2f6ffb23735bf9a6757abc1e7b"
+fix = "17517100c95af0ffb8ad304c1cca77258c35c29b"
+tests = ["tests/test_tags.py"]
+setup = '"$PYTHON" -m pip install -q pytest==9.2.0 pretend==1.0.9 hypothesis==6.177.1 tomli_w==1.2.0'
+python_path = "src"

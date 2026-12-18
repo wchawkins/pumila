@@ -1,0 +1,11 @@
+category = "debug"
+timeout = 1800
+max_steps = 60
+check_timeout = 900
+
+[source]
+url = "https://github.com/executablebooks/markdown-it-py"
+commit = "d1887045fed6e9e24968ccd0fb7acbb6ea4304da"
+fix = "8ef7b5a729085c37ce956b822ae69434a399d2ad"
+tests = ["tests/test_port/test_misc.py"]
+setup = '"$PYTHON" -m pip install -q mdurl==0.1.2 pytest==9.2.0 pytest-regressions==3.0.0 pytest-timeout==2.4.0'
