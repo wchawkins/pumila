@@ -47,6 +47,8 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 
 Each `results.jsonl` line also records the seed, prefill tokens (`prompt_eval_count`), tool calls recovered from text (`text_calls`), and `missed`: files the reference solution changes that the run didn't touch. On macOS it records `peak_memory_gb`: the most memory Ollama's model runner held during the run, GPU memory included (macOS `footprint`, sampled every 2 s). The report shows the largest per model. `ollama_memory_gb` is the size Ollama itself reported after the run, which leaves out a long prompt's working memory: on a 16 GB Mac, one tier 3 task peaked at 11.0 GB while Ollama reported 8.1 GB.
 
+Runs also record quality signals, heuristics rather than a review: `lines_changed` (added plus removed against the starting files) beside `reference_lines` (the same for the reference solution), `extra_files` (changed files the reference doesn't change), `tests_edited` (existing files that look like tests by their path and were changed), `ran_tests` (a `run_command` that looked like running tests) and `largest_prompt` (the most tokens one request sent; a reply cut off as a loop isn't counted). The report sums them per model under **Change size and habits**, once a run has them.
+
 Two more sections follow the tables:
 - **By seed**, when a run has several: passes per tier for each seed. The spread between seeds is run-to-run noise, so a change smaller than it is not evidence.
 - **Failed runs**: one row per failure, with how the run ended, its warning signs (failed or undone edits, loops, repeats, missed files) and the line of the check's output that says why. It's where to start reading transcripts, not a diagnosis.
@@ -118,3 +120,35 @@ evals/tasks/<id>/
 - Time limits grow with the tier: 300 s and 30 steps by default, then 600 s and 40 steps for tier 3, 900 s and 50 for tier 4, and 1200 s and 60 for tier 5.
 
 `pytest tests/test_eval_tasks.py` checks every task in about 3 seconds without a GPU. Each check must fail on the untouched repo and pass with `solution/`. Run it after adding or changing a task.
+
+## Tasks that start from a real project
+
+The ladder's projects are small and written for it. A task can instead start from a real open-source project at a given commit, with the commit that fixed it as the reference. This is for a separate suite of real work (bugs fixed in real projects), never mixed into the ladder's tiers.
+
+```toml
+category = "debug"
+tier = 3
+timeout = 1200
+max_steps = 60
+check_timeout = 600          # seconds for check.sh (default 120)
+
+[source]
+url = "https://github.com/<owner>/<project>"
+commit = "<40-character hash>"    # the code the agent starts from: the fix's parent
+fix = "<40-character hash>"       # the commit that fixed it
+tests = ["tests/test_thing.py"]   # the fix's test files that check.sh adds (hidden from the agent)
+setup = '"$PYTHON" -m pip install -q pytest attrs==24.2.0'   # dependencies only, never the project itself
+python_path = "src"               # put on PYTHONPATH, relative to the working copy (default ".")
+```
+
+- **Fetch first:** `pumila eval --tasks <dir> --fetch` clones each project once, exports the starting tree and the fix's version of every file it changed into a cache (`PUMILA_EVAL_CACHE`, else the user's cache folder), and makes a venv with `setup`. It needs the network; runs don't. A run of a task that isn't fetched stops and says so.
+- **No history:** the cache keeps a plain export, never the clone, so nothing in a run can reach the fix through git. Each run gets a fresh copy with one commit, as for the ladder.
+- **The project's Python:** the agent's commands run with the venv first on `PATH` and the working copy on `PYTHONPATH`, so tests import the agent's edits. `check.sh` gets the same, with `PYTHON` set to the venv's Python and `SOLUTION_DIR` to the fix's files. A typical check copies the fix's tests in and runs them:
+  ```sh
+  set -e
+  cp "$SOLUTION_DIR/tests/test_thing.py" tests/test_thing.py
+  "$PYTHON" -m pytest -q tests/test_thing.py
+  ```
+- **The reference** is the fix: `missed`, `extra_files` and `reference_lines` compare against the files it changed, leaving out its `tests`.
+- `run.json` records each task's `source`.
+

@@ -169,6 +169,8 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
   - `transcripts/` holds the events of each run. `answers/` holds the agent's text replies.
   - Working copies of failed runs stay in a temp folder.
 - `check.sh` runs with its working directory set to the working copy, so every path the runner passes it (`TASK_DIR`, `ANSWER_FILE`) must be absolute.
+- **Tasks from real projects** (`[source]` in `meta.toml`: url, commit, fix, the fix's `tests`, `setup`): `--fetch` exports the tree at `commit` and the fix's files into `project_cache()` and makes a venv with `setup` (dependencies only, so tests import the working copy); the clone is deleted, so no run can reach the fix through git. Runs use `ProjectWorkspace` (the venv on `PATH`, the copy on `PYTHONPATH`); `check.sh` gets that `PYTHON` and `SOLUTION_DIR`. For the real-work suite, kept apart from the ladder. `tests/test_eval_projects.py` builds a project and fetches it over `file://`.
+- **Quality fields** (`lines_changed`/`reference_lines`, `extra_files`, `tests_edited`, `ran_tests`, `largest_prompt`) are heuristics. `largest_prompt` comes from `PromptMeter`, a pass-through wrapper of the backend in `run_one`, so `Agent.stats` and the events are untouched.
 - `tests/test_eval_tasks.py` requires every check to fail on the untouched repo and pass with `solution/`. Keep it green when you add or change a task.
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks` and `evals/projects`, because fixtures contain deliberate bugs.
 - **Don't edit prompts or tasks while an eval is running.** They're read at run time, so the results would mix two versions.

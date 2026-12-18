@@ -281,6 +281,17 @@ def _eval(args: argparse.Namespace) -> int:
     except evals.TaskError as e:
         print(e, file=sys.stderr)
         return 2
+    if args.fetch:
+        try:
+            fetched = sum(evals.fetch_project(t, lambda m: console.print(m, markup=False)) for t in tasks if t.source)
+        except evals.TaskError as e:
+            print(e, file=sys.stderr)
+            return 2
+        have = sum(1 for t in tasks if t.source)
+        console.print(f"Fetched {fetched} project(s); {have - fetched} already in {evals.project_cache()}."
+                      if have else "None of these tasks starts from a real project ([source]); nothing to fetch.",
+                      markup=False)
+        return 0
     out = Path(args.out).expanduser() if args.out else tasks_dir.parent / "results" / datetime.now().strftime(
         "%Y%m%d-%H%M%S")
     lib = tasks_dir.parent / "lib.sh"
@@ -357,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--think", action=argparse.BooleanOptionalAction, default=False, help="let models reason")
     e.add_argument("--num-ctx", type=int, default=16384, help="context window in tokens (default 16384)")
     e.add_argument("--out", metavar="DIR", help="results folder (default: evals/results/<time>)")
+    e.add_argument("--fetch", action="store_true",
+                   help="download the real projects the tasks start from, into a cache, then stop (no GPU)")
     e.add_argument("--report", metavar="FILE", help="only print the report for an existing results.jsonl")
     e.add_argument("--compare", metavar="FILE", help="with --report: compare it with this earlier results.jsonl")
     e.set_defaults(func=_eval)

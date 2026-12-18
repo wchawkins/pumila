@@ -14,6 +14,15 @@ A task is a folder:
                    for questions. tests/test_eval_tasks.py checks that every check.sh fails
                    on the untouched repo and passes with the solution.
 
+A task may start from a real project instead of repo/ (the real-work suite, evals/realwork):
+meta.toml's [source] names a git url, the commit to start from and the commit that fixed it.
+`pumila eval --fetch` exports the starting tree and the fix's files into a cache, with a venv
+for the project's dependencies, once; runs then work offline and never see the fix's history.
+
+check.sh also gets, for such a task:
+    SOLUTION_DIR the fix's version of every file it changed (its tests among them)
+    PYTHON       the project venv's Python instead, with the working copy on PYTHONPATH
+
 check.sh runs with these environment variables:
     TASK_DIR     the task folder (for hidden/ and the original repo/)
     BASE_DIR     the base project's folder, or empty
@@ -28,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import hashlib
 import json
 import os
@@ -86,7 +96,9 @@ class EvalTask:
     timeout: float = 300.0
     max_steps: int = 30
     tier: int = 0               # difficulty, 1-5; 0 when meta.toml doesn't say
-    base: Path | None = None    # a shared project copied in before repo/
+    base: Path | None = None    # a shared project copied in before repo/ (for a [source] task, its cached tree)
+    source: Source | None = None
+    check_timeout: float = CHECK_TIMEOUT
 
     def file(self, rel: str) -> Path | None:
         """A file of the starting repo (repo/ over the base project), or None."""
@@ -95,10 +107,92 @@ class EvalTask:
                 return root / rel
         return None
 
+    @property
+    def solution_dir(self) -> Path:
+        return self.source.solution if self.source else self.dir / "solution"
+
+    def deleted_files(self) -> list[str]:
+        """Files the reference solution deletes (only a real fix does)."""
+        f = self.source.cache / "deleted.txt" if self.source else None
+        return f.read_text(encoding="utf-8").split("\n")[:-1] if f and f.is_file() else []
+
     def solution_files(self) -> list[str]:
-        sol = self.dir / "solution"
-        return sorted(p.relative_to(sol).as_posix() for p in sol.rglob("*")
-                      if p.is_file() and p.name != "ANSWER.md") if sol.is_dir() else []
+        """Files the reference solution changes, leaving out the hidden tests a check adds itself."""
+        sol = self.solution_dir
+        hidden = set(self.source.tests) if self.source else set()
+        files = [p.relative_to(sol).as_posix() for p in sol.rglob("*")
+                 if p.is_file() and p.name != "ANSWER.md"] if sol.is_dir() else []
+        return sorted({f for f in files + self.deleted_files() if f not in hidden})
+
+
+@dataclass
+class Source:
+    """A real project a task starts from: [source] in meta.toml, fetched into the cache by --fetch."""
+    url: str
+    commit: str                 # the code the agent starts from
+    fix: str                    # the commit that fixed it: the reference solution and its tests
+    tests: list[str]            # the fix's test files, which the check adds; never counted as the agent's
+    setup: str = ""             # run once by --fetch, in the tree, with $PYTHON the project venv's Python
+    python_path: str = "."      # put on PYTHONPATH (relative to the working copy), e.g. "src"
+    cache: Path = Path()        # this task's folder in the project cache
+
+    @property
+    def tree(self) -> Path:
+        return self.cache / "tree"
+
+    @property
+    def solution(self) -> Path:
+        return self.cache / "solution"
+
+    @property
+    def venv(self) -> Path:
+        # Apart from the tree and the fix: commands run with it on PATH.
+        return self.cache.parent.parent / "envs" / self.cache.name
+
+    @property
+    def python(self) -> Path:
+        return self.venv / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+    def spec(self) -> dict[str, Any]:
+        return {"url": self.url, "commit": self.commit, "fix": self.fix, "tests": self.tests, "setup": self.setup}
+
+    def ready(self) -> bool:
+        marker = self.cache / "ready.json"
+        try:
+            return json.loads(marker.read_text(encoding="utf-8")) == self.spec() and self.python.is_file()
+        except (OSError, ValueError):
+            return False
+
+
+def project_cache() -> Path:
+    """Where --fetch keeps real projects: PUMILA_EVAL_CACHE, else the user's cache folder."""
+    env = os.environ.get("PUMILA_EVAL_CACHE")
+    if env:
+        return Path(env).expanduser().resolve()
+    from platformdirs import user_cache_dir
+    return Path(user_cache_dir("pumila")) / "eval-projects"
+
+
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _load_source(d: Path, meta: dict[str, Any]) -> Source:
+    raw = meta["source"]
+    if not isinstance(raw, dict):
+        raise TaskError(f"{d.name}: [source] must be a table")
+    for key in ("url", "commit", "fix"):
+        if not isinstance(raw.get(key), str) or not raw[key]:
+            raise TaskError(f"{d.name}: [source] needs {key}")
+    for key in ("commit", "fix"):
+        if not _SHA.match(raw[key]):
+            raise TaskError(f"{d.name}: [source] {key} must be a full 40-character commit hash")
+    tests = raw.get("tests", [])
+    if not isinstance(tests, list) or not tests or not all(isinstance(t, str) and t for t in tests):
+        raise TaskError(f"{d.name}: [source] tests must list the fix's test files the check adds")
+    src = Source(raw["url"], raw["commit"], raw["fix"], tests, str(raw.get("setup", "")),
+                 str(raw.get("python_path", ".")))
+    src.cache = project_cache() / "projects" / f"{d.name}-{src.commit[:12]}"
+    return src
 
 
 def load_task(d: Path) -> EvalTask:
@@ -111,7 +205,12 @@ def load_task(d: Path) -> EvalTask:
     except tomllib.TOMLDecodeError as e:
         raise TaskError(f"{d.name}: meta.toml: {e}") from e
     base = None
-    if "base" in meta:
+    source = _load_source(d, meta) if "source" in meta else None
+    if source and "base" in meta:
+        raise TaskError(f"{d.name}: a task has either base or [source], not both")
+    if source:
+        base = source.tree      # there once --fetch has run
+    elif "base" in meta:
         base = d.parent.parent / "projects" / str(meta["base"])
         if not base.is_dir():
             raise TaskError(f"{d.name}: no base project at {base}")
@@ -119,8 +218,8 @@ def load_task(d: Path) -> EvalTask:
         raise TaskError(f"{d.name}: missing repo/")
     if (d / "repo" / ".git").exists():
         raise TaskError(f"{d.name}: repo/ must not contain .git")
-    copies = sorted(p.relative_to(root.parent).as_posix() for root in (d, base) if root is not None
-                    for p in root.rglob("*") if _SYNC_COPY.search(p.name))
+    copies = sorted(p.relative_to(root.parent).as_posix() for root in (d, None if source else base)
+                    if root is not None for p in root.rglob("*") if _SYNC_COPY.search(p.name))
     if copies:
         raise TaskError(f"{d.name}: looks like sync-conflict copies (e.g. from iCloud); remove them: "
                         + ", ".join(copies[:5]) + (" …" if len(copies) > 5 else ""))
@@ -134,7 +233,8 @@ def load_task(d: Path) -> EvalTask:
     if not prompt:
         raise TaskError(f"{d.name}: task.md is empty")
     return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)),
-                    tier, base.resolve() if base else None)
+                    tier, base if source else base.resolve() if base else None, source,
+                    float(meta.get("check_timeout", CHECK_TIMEOUT)))
 
 
 def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
@@ -203,6 +303,13 @@ class EvalResult:
     check_output: str = ""
     peak_memory_gb: float = 0.0    # the model runner's peak footprint during the run (macOS; 0: not measured)
     ollama_memory_gb: float = 0.0  # the model's size as Ollama reported it after the run (/api/ps)
+    # Quality signals (0 or empty in results from before they existed). Heuristics, not verdicts.
+    lines_changed: int = 0         # lines added plus removed, against the starting files (hidden tests left out)
+    reference_lines: int = 0       # the same count for the reference solution
+    extra_files: list[str] = field(default_factory=list)    # changed files the reference solution doesn't change
+    tests_edited: list[str] = field(default_factory=list)   # existing files that look like tests and changed
+    ran_tests: bool = False        # a run_command looked like running tests
+    largest_prompt: int = 0        # the most tokens one request sent (a loop-cut reply isn't counted)
 
 
 # ---------------------------------------------------------------- memory
@@ -318,11 +425,101 @@ def _git(work: Path, *args: str) -> str:
                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL).stdout
 
 
+def _git_checked(work: Path, *args: str, what: str) -> str:
+    try:
+        return _git(work, *args)
+    except subprocess.CalledProcessError as e:
+        raise TaskError(f"{what}: {(e.stderr or '').strip()[-300:]}") from None
+
+
+def fetch_project(task: EvalTask, say: Callable[[str], None]) -> bool:
+    """Put a [source] task's starting tree, its fix and a venv for its dependencies in the cache.
+    Needs the network; runs don't. False when the cache already had it."""
+    src = task.source
+    if src is None or src.ready():
+        return False
+    say(f"Fetching {task.id} from {src.url} …")
+    _remove_tree(src.cache)
+    _remove_tree(src.venv)
+    src.cache.mkdir(parents=True)
+    clone = src.cache / "clone"
+    try:
+        _git_checked(src.cache, "clone", "--quiet", "--no-checkout", src.url, str(clone), what=f"{task.id}: clone")
+        for rev in (src.commit, src.fix):
+            _git_checked(clone, "cat-file", "-e", f"{rev}^{{commit}}", what=f"{task.id}: no commit {rev}")
+        _git_checked(clone, "merge-base", "--is-ancestor", src.commit, src.fix,
+                     what=f"{task.id}: commit is not an ancestor of fix")
+        # A plain export: the tree holds no .git, so the fix's history is nowhere a run can reach it.
+        src.tree.mkdir()
+        _git_checked(clone, "-c", "core.autocrlf=false", f"--work-tree={src.tree}", "checkout", "-f", src.commit,
+                     "--", ".", what=f"{task.id}: checkout")
+        listing = _git_checked(clone, "diff", "--name-status", "--no-renames", "-z", src.commit, src.fix,
+                               what=f"{task.id}: diff").split("\0")
+        deleted = []
+        for status, path in zip(listing[0::2], listing[1::2], strict=False):
+            if status == "D":
+                deleted.append(path)
+                continue
+            data = subprocess.run([*GIT, "show", f"{src.fix}:{path}"], cwd=clone, check=True,  # noqa: S603
+                                  capture_output=True, stdin=subprocess.DEVNULL).stdout
+            dest = src.solution / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        missing = [t for t in src.tests if not (src.solution / t).is_file()]
+        if missing:
+            raise TaskError(f"{task.id}: the fix doesn't add or change {', '.join(missing)}")
+        (src.cache / "deleted.txt").write_text("".join(f + "\n" for f in deleted), encoding="utf-8")
+    finally:
+        _remove_tree(clone)
+    # Dependencies only, never the project itself: the tests must import the agent's copy.
+    subprocess.run([sys.executable, "-m", "venv", *([] if src.setup else ["--without-pip"]), str(src.venv)],  # noqa: S603
+                   check=True, capture_output=True, stdin=subprocess.DEVNULL)
+    if src.setup:
+        say(f"  setting up {task.id}: {src.setup}")
+        p = subprocess.run([_check_shell(), "-c", src.setup], cwd=src.tree, capture_output=True,  # noqa: S603
+                           text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PYTHON=_sh(src.python)), timeout=1800)
+        if p.returncode:
+            raise TaskError(f"{task.id}: setup failed: {(p.stdout + p.stderr).strip()[-500:]}")
+    (src.cache / "ready.json").write_text(json.dumps(src.spec(), indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def check_fetched(tasks: list[EvalTask]) -> None:
+    missing = [t.id for t in tasks if t.source and not t.source.ready()]
+    if missing:
+        raise TaskError(f"Not fetched yet: {', '.join(missing)}. Run `pumila eval --fetch` with the same "
+                        "--tasks first (it needs the network; runs don't).")
+
+
+def _project_env(src: Source, work: Path) -> dict[str, str]:
+    """For a real project's commands: its venv first on PATH and the working copy on PYTHONPATH."""
+    bin_dir = src.python.parent
+    return {"PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", ""), "VIRTUAL_ENV": str(src.venv),
+            "PYTHONPATH": str((work / src.python_path).resolve())}
+
+
+class ProjectWorkspace(Workspace):
+    """The agent's workspace for a [source] task: commands find the project's dependencies."""
+
+    def __init__(self, root: Path, source: Source):
+        super().__init__(root)
+        self.source = source
+
+    def command_env(self) -> dict[str, str]:
+        env = super().command_env()
+        extra = _project_env(self.source, self.root)
+        extra["PATH"] = str(self.source.python.parent) + os.pathsep + env.get("PATH", "")
+        env.update(extra)
+        return env
+
+
 def prepare_workdir(task: EvalTask, work: Path) -> None:
     """A fresh copy of the base project and the task's repo/ over it, committed, so checkpoints
     work and changes can be listed."""
+    check_fetched([task])
     work.mkdir(parents=True)
-    skip = shutil.ignore_patterns("__pycache__", "*.pyc")
+    skip = shutil.ignore_patterns("__pycache__", "*.pyc", ".git")
     for src in (task.base, task.dir / "repo"):
         if src is not None and src.is_dir():
             shutil.copytree(src, work, dirs_exist_ok=True, ignore=skip)
@@ -340,8 +537,10 @@ def changed_files(work: Path) -> list[str]:
 
 def apply_solution(task: EvalTask, work: Path) -> str:
     """Copy the task's reference solution over a working copy. Returns the expected answer text."""
-    sol = task.dir / "solution"
+    sol = task.solution_dir
     answer = ""
+    for rel in task.deleted_files():
+        (work / rel).unlink(missing_ok=True)
     for p in sorted(sol.rglob("*")) if sol.is_dir() else []:
         if not p.is_file():
             continue
@@ -373,6 +572,9 @@ def _sh(path: Path | str) -> str:
 def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -> tuple[bool, str]:
     env = dict(os.environ, TASK_DIR=_sh(task.dir), ANSWER_FILE=_sh(answer_file), PYTHON=_sh(sys.executable),
                BASE_DIR=_sh(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
+    if task.source:
+        env.update(_project_env(task.source, work), PYTHON=_sh(task.source.python),
+                   SOLUTION_DIR=_sh(task.source.solution))
     if lib is not None:
         env["EVALS_LIB"] = _sh(lib)
     if sys.platform == "win32":     # task code opens files without an encoding; not cp1252 for UTF-8 files
@@ -381,10 +583,10 @@ def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -
         # check.sh comes from the eval suite itself, never from the model.
         p = subprocess.run([_check_shell(), _sh(task.dir / "check.sh")], cwd=work, env=env,  # noqa: S603
                            capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=CHECK_TIMEOUT,
+                           text=True, encoding="utf-8", errors="replace", timeout=task.check_timeout,
                            stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        return False, f"check.sh timed out after {CHECK_TIMEOUT:.0f}s"
+        return False, f"check.sh timed out after {task.check_timeout:.0f}s"
     out = (p.stdout + p.stderr).strip()
     return p.returncode == 0, out[-2000:]
 
@@ -397,7 +599,9 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     prepare_workdir(task, work)
     seed = None if base.seed is None else base.seed + trial
     cfg = replace(base, model=model, max_steps=task.max_steps, seed=seed)
-    agent = Agent(backend, models, Workspace(work), cfg)    # full-auto: nothing waits for approval
+    meter = PromptMeter(backend)
+    space = ProjectWorkspace(work, task.source) if task.source else Workspace(work)
+    agent = Agent(meter, models, space, cfg)    # full-auto: nothing waits for approval
     res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier)
     answer: list[str] = []
     edits = _Edits()
@@ -430,6 +634,8 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     answer_file.write_text("".join(answer).strip() + "\n", encoding="utf-8")
     res.changed = changed_files(work)
     res.missed = [f for f in task.solution_files() if f not in res.changed]
+    res.largest_prompt = meter.largest
+    measure_changes(task, work, res)
     res.passed, res.check_output = await asyncio.to_thread(run_check, task, work, answer_file, lib)
     return res
 
@@ -450,6 +656,71 @@ def machine_info() -> dict[str, Any]:
 
 
 _EDIT_TOOL = default_registry().get("edit_file")
+
+
+class PromptMeter:
+    """The backend, passed through, noting the largest prompt any request sent (Ollama's
+    prompt_eval_count counts cached tokens too). The agent and its events are untouched."""
+
+    def __init__(self, backend: OllamaBackend):
+        self._backend = backend
+        self.largest = 0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._backend, name)
+
+    async def chat_stream(self, *args: Any, **kwargs: Any):
+        async for chunk in self._backend.chat_stream(*args, **kwargs):
+            self.largest = max(self.largest, chunk.get("prompt_eval_count") or 0)
+            yield chunk
+
+
+_TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.\w+$|\.(test|spec)\.[jt]sx?$")
+_TEST_COMMAND = re.compile(r"\b(pytest|unittest|tox|nox|vitest|jest|mocha)\b|\b(npm|pnpm|yarn|bun)( run)? test\b"
+                           r"|node --test|manage\.py test|\bmake (test|check)\b|\bgo test\b|\bcargo test\b")
+
+
+def _text_lines(path: Path | None) -> list[str] | None:
+    """A file's lines, [] when it doesn't exist, None when it isn't text."""
+    if path is None or not path.is_file():
+        return []
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
+def _lines_between(before: list[str] | None, after: list[str] | None) -> int:
+    if before is None or after is None:
+        return 0
+    return sum(1 for line in difflib.unified_diff(before, after, lineterm="", n=0)
+               if line[:1] in "+-" and not line.startswith(("+++", "---")))
+
+
+def change_size(task: EvalTask, root: Path, files: list[str]) -> int:
+    """Lines added plus removed in these files of root, against the task's starting files."""
+    hidden = set(task.source.tests) if task.source else set()
+    return sum(_lines_between(_text_lines(task.file(f)), _text_lines(root / f)) for f in files if f not in hidden)
+
+
+_REFERENCE_LINES: dict[Path, int] = {}
+
+
+def reference_size(task: EvalTask) -> int:
+    if task.dir not in _REFERENCE_LINES:
+        _REFERENCE_LINES[task.dir] = change_size(task, task.solution_dir, task.solution_files())
+    return _REFERENCE_LINES[task.dir]
+
+
+def measure_changes(task: EvalTask, work: Path, res: EvalResult) -> None:
+    """The quality fields that come from the working copy (lines, extra files, tests edited)."""
+    hidden = set(task.source.tests) if task.source else set()
+    mine = [f for f in res.changed if f not in hidden]
+    res.lines_changed = change_size(task, work, mine)
+    res.reference_lines = reference_size(task)
+    reference = set(task.solution_files())
+    res.extra_files = [f for f in mine if f not in reference] if reference else []
+    res.tests_edited = [f for f in mine if _TEST_PATH.search(f) and task.file(f) is not None]
 
 
 def _squash(text: str) -> str:
@@ -477,6 +748,9 @@ def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, edits:
             edits.pending[ev.id] = (path, _squash(args["old_text"]), _squash(args["new_text"]))  # type: ignore[attr-defined]
         if ev.name == "write_file" and isinstance(path, str) and task.file(path):  # type: ignore[attr-defined]
             res.rewrites += 1
+        command = args.get("command")
+        if ev.name == "run_command" and isinstance(command, str) and _TEST_COMMAND.search(command):  # type: ignore[attr-defined]
+            res.ran_tests = True
     elif kind == "tool_result":
         edit = edits.pending.pop(ev.id, None)  # type: ignore[attr-defined]
         if edit is None:
@@ -551,6 +825,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     models = ModelManager(backend)
     base = Config(mode="full-auto", num_ctx=opts.num_ctx, think=opts.think, temperature=opts.temperature,
                   seed=opts.seed, ollama_host=opts.ollama_host)
+    check_fetched(tasks)
     out_dir = out_dir.resolve()   # ANSWER_FILE is read from inside each working copy
     results_file = out_dir / "results.jsonl"
     if results_file.exists() and results_file.stat().st_size:
@@ -563,7 +838,8 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
               "options": asdict(opts), "tasks": [t.id for t in tasks],
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
-              "lib": str(lib) if lib else "", "machine": machine_info()}
+              "lib": str(lib) if lib else "", "machine": machine_info(),
+              "sources": {t.id: t.source.spec() for t in tasks if t.source}}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
     work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))
     results: list[EvalResult] = []
@@ -757,9 +1033,30 @@ def report_markdown(results: list[EvalResult]) -> str:
             rs = [r for r in results if r.task == t and r.model == m]
             cells.append(" ".join(("✓" if r.passed else "✗") + f" {r.seconds:.0f}s" for r in rs) or "–")
         lines.append(f"| {t} | {task_tier[t] or '–'} | " + " | ".join(cells) + " |")
+    lines += _quality(results)
     lines += _by_seed(results)
     lines += _triage(results)
     return "\n".join(lines) + "\n"
+
+
+def _quality(results: list[EvalResult]) -> list[str]:
+    """Change size and habits per model, from heuristics; shown once runs record them."""
+    if not any(r.largest_prompt or r.lines_changed or r.ran_tests for r in results):
+        return []
+    lines = ["", "**Change size and habits.** Heuristics from the working copy and the commands run, not a review: "
+             "lines are added plus removed against the starting files; tests are recognised by path and command.",
+             "", "| Model | Passed runs: median lines (reference) | Extra files | Tests edited | Ran tests "
+             "| Largest prompt |", "|---|---|---|---|---|---|"]
+    for model in dict.fromkeys(r.model for r in results):
+        rs = [r for r in results if r.model == model]
+        ok = [r for r in rs if r.passed]
+        med = f"{_median([r.lines_changed for r in ok]):.0f} ({_median([r.reference_lines for r in ok]):.0f})" \
+            if ok else "–"
+        n = len(rs)
+        lines.append(f"| {model} | {med} | {sum(bool(r.extra_files) for r in rs)}/{n} "
+                     f"| {sum(bool(r.tests_edited) for r in rs)}/{n} | {sum(r.ran_tests for r in rs)}/{n} "
+                     f"| {max(r.largest_prompt for r in rs):,} tokens |")
+    return lines
 
 
 def _by_seed(results: list[EvalResult]) -> list[str]:
