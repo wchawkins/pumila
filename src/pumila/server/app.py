@@ -14,10 +14,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import __version__
-from ..core import store
+from ..core import store, system
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
-from ..core.models.catalog import SUGGESTED
+from ..core.models.catalog import suggested_for
 from .agent_api import create_agent_router
 from .auth import LocalOnlyAuth, load_or_create_token
 from .info_api import create_info_router
@@ -127,7 +127,7 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
 
     @app.get("/api/models/suggested")
     def suggested():
-        return [m.to_dict() for m in SUGGESTED]
+        return [m.to_dict() for m in suggested_for(system.unified_memory_gb())]
 
     @app.post("/api/models/pull")
     async def pull(req: PullReq):

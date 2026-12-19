@@ -4,6 +4,10 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Changed
+- On a Mac with 64 GB or more, pumila uses a 64K context by default, and `pumila setup` suggests `qwen4:35b-a3b-nvfp4` (a 35.9 GB download) and offers to make it the default. In sessions of eight requests on a 64 GB Mac, 64K passed about as many as 32K and 128K and finished about twice as fast as 32K. Your config, `/context` and `/model` still decide.
+- `pumila setup` and the web page suggest only models that fit this Mac's memory. `/context` notes a size only above the largest measured on Macs like yours (128K on 64 GB).
+
 ### Added
 - The PyPI page links to the website, [pumila.dev](https://pumila.dev): a guide for first-time users, which Mac you need, and benchmarks.
 - Evals: a task can start from a real open-source project at a given commit, with the commit that fixed it as the reference (`[source]` in `meta.toml`). `pumila eval --fetch` puts each project, the fix's files and a venv for its dependencies in a cache; runs then work offline and never see the fix's history. It's the groundwork for a suite of real work, kept apart from the ladder.

@@ -35,7 +35,8 @@ def measured_24(monkeypatch):
 def test_tiers_follow_memory():
     assert tier_for(8).model == "qwen3.5:4b" and tier_for(14.9).num_ctx == 8192
     assert tier_for(16).num_ctx == 16384 and tier_for(15.9).tested
-    assert tier_for(24).num_ctx == 32768 and tier_for(128).num_ctx == 32768
+    assert tier_for(24).num_ctx == 32768 and tier_for(48).num_ctx == 32768 and not tier_for(48).tested
+    assert tier_for(63.9).num_ctx == 65536 and tier_for(128).model == "qwen4:35b-a3b-nvfp4" and tier_for(64).tested
     assert tier_for(None) == tier_for(16)
     assert all(any(m.name == t.model for m in SUGGESTED) for t in TIERS)     # setup recommends each tier's model
 
@@ -45,7 +46,7 @@ def test_the_measured_tier_is_the_built_in_defaults():
     assert (t.model, t.num_ctx) == (Config().model, Config().num_ctx)
 
 
-@pytest.mark.parametrize("ram", [8.0, 16.0, 24.0, 64.0])
+@pytest.mark.parametrize("ram", [8.0, 16.0, 24.0, 48.0])
 def test_without_a_measured_tier_nothing_changes(mac, ram):
     mac["ram"] = ram
     cfg = load_config()
@@ -56,6 +57,13 @@ def test_a_measured_tier_is_applied_and_says_so(mac, measured_24):
     mac["ram"] = 32.0
     cfg = load_config()
     assert cfg.num_ctx == 32768 and cfg.sources == {"num_ctx": "this Mac (32 GB)"}
+
+
+def test_a_64_gb_mac_gets_its_measured_context_but_keeps_its_model(mac):
+    mac["ram"] = 64.0
+    cfg = load_config()
+    assert cfg.num_ctx == 65536 and cfg.sources == {"num_ctx": "this Mac (64 GB)"}
+    assert cfg.model == Config().model          # qwen4 may not be installed: setup offers it instead
 
 
 def test_your_config_and_the_project_still_decide(mac, measured_24, tmp_path):

@@ -144,15 +144,16 @@ On an Apple Silicon Mac the GPU shares the system memory, so memory decides the 
 |---|---|---|---|
 | 8 GB | `qwen3.5:4b` | 8K | No |
 | 16 GB | `qwen3.5:9b` | 16K | Yes, on the eval ladder |
-| 24 GB or more | `qwen3.5:9b` | 32K | No |
+| 24–48 GB | `qwen3.5:9b` | 32K | No |
+| 64 GB or more | `qwen4:35b-a3b-nvfp4` | 64K | Yes, on a 64 GB Mac |
 
-Only a measured row is used by itself. For the others, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win.
+A measured row's context is used by itself. Its model isn't, since it may not be installed: `pumila setup` offers to download it and make it your default. For the other rows, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win, and `/context` changes the size for a session.
 
 **On a 16 GB Mac** (Apple M4), `qwen3.5:9b` at 16K passed 59 of 69 runs of tiers 1–3 (tier 1 26/27, tier 2 27/30, tier 3 6/12) at about 31 tokens/s, peaking at 13 GB. At 32K it ran out of GPU memory in 2 of 8 tier-3 runs on December 13 and in none of 8 on December 17, scoring about the same (5/8 against 4/8 at 16K on the same seeds). That isn't enough to change the default, so it stays at 16K. If a context runs out of memory, pumila halves it and carries on with the task.
 
 ### Bigger Macs
 
-Measured on a 64 GB Mac (Apple M5 Pro) in December 2026, thinking off. Tiers 1–3 ran at 16K with the same seeds as the 16 GB run, three trials each; tiers 4–5 ran at 128K, three trials each. `pumila setup` doesn't suggest these models yet: set `model` in your config.
+Measured on a 64 GB Mac (Apple M5 Pro) in December 2026, thinking off. Tiers 1–3 ran at 16K with the same seeds as the 16 GB run, three trials each; tiers 4–5 ran at 128K, three trials each. On a Mac with 64 GB or more, `pumila setup` suggests `qwen4:35b-a3b-nvfp4`; for the others, set `model` in your config.
 
 | Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed | Time, tiers 1–3 |
 |---|---|---|---|---|---|---|
@@ -160,6 +161,7 @@ Measured on a 64 GB Mac (Apple M5 Pro) in December 2026, thinking off. Tiers 1�
 | `qwen3-coder-next`, NVFP4 (see below) | 45 GB | 66/69 | 10/12 | 7/15 | 65 tokens/s | 24 min |
 | `qwen3.5:9b` | 7.6 GB | 58/69 | 5/12 | tier 4: 1/3 (one trial) | 69 tokens/s | 37 min |
 
+- **64K is the default context on 64 GB.** In sessions of eight requests to one agent (`evals/sessions`, three tries each), `qwen4:35b-a3b-nvfp4` passed about as many requests at 32K, 64K and 128K, and finished them about twice as fast at 64K as at 32K, which trims the conversation far more often.
 - **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 all three pass nearly everything. It's the model, not the memory: `qwen3.5:9b` at 128K scored the same on tiers 1–3 as at 16K (58/69).
 - **`qwen3.5:9b` scores the same on either Mac** (59/69 on 16 GB, 58/69 on 64 GB); the 64 GB Mac runs it more than twice as fast (37 min against 97 min for tiers 1–3).
 - **`qwen3-coder-next` was measured as an NVFP4 build made with `ollama create --quantize nvfp4`** from Qwen's own weights. The library's `qwen3-coder-next` tag is another build and hasn't been measured. Loading it on the 64 GB Mac needed a larger GPU memory limit: `sudo sysctl iogpu.wired_limit_mb=58000`, which resets at reboot.

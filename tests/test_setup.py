@@ -103,6 +103,16 @@ async def test_a_small_machine_gets_the_small_model_and_can_make_it_the_default(
     assert load_config().model == "qwen3.5:4b"
 
 
+async def test_a_64_gb_mac_is_offered_qwen4_and_can_make_it_the_default(mock_ollama_host, mock, machine):
+    machine["ram"] = 64.0
+    answers = Answers(**{"qwen4:35b-a3b-nvfp4 (35.9 GB)": True, "optional": False, "by default": True})
+    s, out = run(mock_ollama_host, ask=answers)
+    await s.run()                     # the mock reports no tools for a model it doesn't know: not checked here
+    assert answers.asked[0] == "Download qwen4:35b-a3b-nvfp4 (35.9 GB)?"
+    assert "Use qwen4:35b-a3b-nvfp4 by default" in answers.asked[-1]
+    assert load_config().model == "qwen4:35b-a3b-nvfp4"
+
+
 async def test_little_disk_space_is_pointed_out(mock_ollama_host, mock, machine):
     drop_model(mock, "qwen3.5:9b")
     machine["disk"] = 5.0
@@ -178,6 +188,9 @@ def test_recommendations_follow_memory():
     assert recommended(None).name == "qwen3.5:9b"
     assert recommended(8).name == "qwen3.5:4b" and optional_extras(8) == []
     assert [m.name for m in optional_extras(32)] == ["gemma4:12b-it-qat"]
+    assert [m.name for m in optional_extras(16)] == ["gemma4:12b-it-qat"]    # not a 36 GB model
+    assert recommended(64).name == "qwen4:35b-a3b-nvfp4" and recommended(48).name == "qwen3.5:9b"
+    assert [m.name for m in optional_extras(64)] == ["qwen3.5:9b", "gemma4:12b-it-qat"]
     assert sum(m.default for m in SUGGESTED) == 1
 
 
@@ -210,3 +223,15 @@ def test_the_web_ui_gets_the_same_list(mock_ollama_host):
     assert [m["name"] for m in r.json()] == [m.name for m in SUGGESTED]
     assert r.json()[0] == {"name": "qwen3.5:9b", "size_gb": 7.6, "min_ram_gb": 16, "note": "best all-rounder",
                            "tested": True, "default": True}
+
+
+@pytest.mark.parametrize(("ram", "big"), [(16.0, False), (64.0, True)])
+def test_the_web_ui_suggests_only_what_fits_this_mac(mock_ollama_host, monkeypatch, ram, big):
+    from fastapi.testclient import TestClient
+
+    from pumila.server.app import create_app
+    monkeypatch.setattr(system, "unified_memory_gb", lambda: ram)
+    app = create_app(OllamaBackend(mock_ollama_host), token="t", extra_hosts=("testserver",))
+    with TestClient(app) as c:
+        names = [m["name"] for m in c.get("/api/models/suggested", headers={"Authorization": "Bearer t"}).json()]
+    assert "qwen3.5:9b" in names and ("qwen4:35b-a3b-nvfp4" in names) is big
