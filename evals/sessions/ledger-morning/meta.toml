@@ -1,0 +1,8 @@
+# A morning's work on ledger: 8 requests to one agent (see evals/sessions/README.md).
+category = "code_edit"
+base = "ledger"
+timeout = 600      # per request
+max_steps = 40     # per request
+
+[session]
+recall = [3, 7, 8]

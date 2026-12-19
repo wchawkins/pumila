@@ -358,3 +358,110 @@ def test_results_from_before_memory_was_recorded_still_load(tmp_path):
 def test_run_json_names_the_machine():
     info = evals.machine_info()
     assert set(info) == {"os", "memory_gb", "chip"} and info["memory_gb"] and info["memory_gb"] > 1
+
+
+# ---------------------------------------------------------------- sessions
+
+SUB = ("import unittest\nfrom calc import sub\n\n\nclass T(unittest.TestCase):\n"
+       "    def test_sub(self):\n        self.assertEqual(sub(5, 3), 2)\n")
+TURN_CHECK = 'set -e\n. "$EVALS_LIB"\nturn_tests\n'
+
+
+def make_session(root: Path, timeout=60, recall="[2]") -> evals.EvalTask:
+    """fix-add, then a second request: add sub(). Each request has its own hidden test."""
+    make_task(root, tid="session", check="hidden_tests", timeout=timeout)
+    d = root / "session"
+    with open(d / "meta.toml", "a") as f:
+        f.write(f"\n[session]\nrecall = {recall}\n")
+    (d / "hidden" / "test_sub.py").write_text(SUB)
+    for n, hidden in ((1, HIDDEN), (2, SUB)):
+        t = d / "turns" / str(n)
+        (t / "hidden").mkdir(parents=True)
+        (t / "hidden" / f"test_{n}.py").write_text(hidden)
+        (t / "check.sh").write_text(TURN_CHECK, newline="\n")
+    (d / "turns" / "2" / "task.md").write_text("Now add sub(a, b) next to the function you fixed.\n")
+    return evals.load_task(d)
+
+
+FIX = tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b")
+ADD_SUB = tc("edit_file", path="calc.py", old_text="return a + b\n",
+             new_text="return a + b\n\n\ndef sub(a, b):\n    return a - b\n")
+
+
+async def test_a_session_sends_each_request_to_one_agent_and_checks_each(mock_ollama_host, mock, tmp_path):
+    task = make_session(tmp_path / "tasks")
+    assert [(t.n, t.recall) for t in task.turns] == [(1, False), (2, True)]
+    mock.SCRIPT[:] = [FIX, say("Fixed add."), ADD_SUB, say("Added sub.")]
+    res, out = await run(mock_ollama_host, task, tmp_path)
+    assert [(t["n"], t["passed"], t["reason"], t["steps"], t["recall"]) for t in res.turns] == \
+        [(1, True, "complete", 2, False), (2, True, "complete", 2, True)]
+    assert res.passed and res.steps == 4
+    # The second request went to the same conversation.
+    sent = [m["content"] for m in mock.REQUESTS[-1]["messages"] if m["role"] == "user"]
+    assert sent[0].startswith("add() is wrong") and sent[-1].startswith("Now add sub")
+    # Each request's check ran on a copy: its hidden tests never reached the agent's folder.
+    work = tmp_path / "work" / "session--qwen3.5_9b--0"
+    assert not list(work.glob("_eval_turn_*"))
+    answers = out / "answers"
+    assert (answers / "session--qwen3.5_9b--0--1.txt").read_text().strip() == "Fixed add."
+    assert (answers / "session--qwen3.5_9b--0--2.txt").read_text().strip() == "Added sub."
+    lines = [json.loads(x) for x in (out / "transcripts" / "session--qwen3.5_9b--0.jsonl").read_text().splitlines()]
+    assert [x["n"] for x in lines if x["type"] == "eval_request"] == [1, 2]
+
+
+async def test_a_session_goes_on_after_a_failed_request(mock_ollama_host, mock, tmp_path):
+    task = make_session(tmp_path / "tasks", timeout=1)
+    mock.SCRIPT[:] = [tc("run_command", command="sleep 20"), FIX, ADD_SUB, say("Fixed add and added sub.")]
+    res, _ = await run(mock_ollama_host, task, tmp_path)
+    assert [(t["passed"], t["reason"]) for t in res.turns] == [(False, "timeout"), (True, "complete")]
+    assert res.passed and res.reason == "complete"
+    assert "this request's hidden tests failed" in res.turns[0]["check_output"]
+
+
+async def test_sessions_are_reported_request_by_request(mock_ollama_host, mock, tmp_path):
+    task = make_session(tmp_path / "tasks")
+    mock.SCRIPT[:] = [say("Done."), ADD_SUB, say("Added sub.")]   # skips the fix, so request 1 fails
+    res, out = await run(mock_ollama_host, task, tmp_path)
+    (out / "results.jsonl").write_text(json.dumps(asdict(res)) + "\n")
+    again = evals.load_results(out / "results.jsonl")
+    assert again[0].turns == res.turns
+    report = evals.report_markdown(again)
+    assert "| qwen3.5:9b | 0/2 | 0/1 | 0/1 |" in report     # request 2's edit can't match without the fix
+    assert "**Sessions.**" in report and "| session | qwen3.5:9b | 1 | ✗ ✗R | ✗ |" in report
+
+
+def test_ordinary_tasks_have_no_turns(tmp_path):
+    task = make_task(tmp_path / "tasks")
+    assert task.turns == []
+    assert "**Sessions.**" not in evals.report_markdown([evals.EvalResult("t", "debug", "m", 0)])
+
+
+@pytest.mark.parametrize("change, error", [
+    (lambda d: (d / "turns" / "4").mkdir(), "must hold folders 1, 2, 3"),
+    (lambda d: (d / "turns" / "1" / "task.md").write_text("x"), "the first request is task.md"),
+    (lambda d: (d / "turns" / "2" / "check.sh").unlink(), "missing turns/2/check.sh"),
+    (lambda d: (d / "turns" / "2" / "task.md").write_text(" \n"), "turns/2/task.md is empty"),
+])
+def test_session_layout_mistakes_are_refused(tmp_path, change, error):
+    make_session(tmp_path / "tasks")
+    change(tmp_path / "tasks" / "session")
+    with pytest.raises(evals.TaskError, match=error):
+        evals.load_task(tmp_path / "tasks" / "session")
+
+
+@pytest.mark.parametrize("recall", ["[1]", "[3]", '"2"'])
+def test_recall_must_name_later_requests(tmp_path, recall):
+    with pytest.raises(evals.TaskError, match="recall must list"):
+        make_session(tmp_path / "tasks", recall=recall)
+
+
+def test_trims_and_summaries_are_counted_from_the_agents_own_notices():
+    from pumila.core.agent import loop
+    from pumila.core.agent.events import Notice
+    source = Path(loop.__file__).read_text(encoding="utf-8")
+    assert f'Notice(f"{evals.TRIM_NOTICE}{{n}}' in source and f'Notice("{evals.SUMMARY_NOTICE}' in source
+    res = evals.EvalResult("t", "debug", "m", 0)
+    for text in ("Trimmed 4 old tool outputs to stay within the 16384-token context.",
+                 "Summarising earlier steps to stay within the context window…", "Something else."):
+        evals._tally(res, Notice(text), [], None, evals._Edits())
+    assert (res.trims, res.summaries) == (1, 1)

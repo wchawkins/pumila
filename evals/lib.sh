@@ -42,6 +42,19 @@ hidden_tests() {
   "$PYTHON" -m unittest $mods 2>&1 || fail "hidden tests failed"
 }
 
+# A session request's own hidden tests: $TURN_DIR/hidden/test_*.py, run against the agent's copy.
+turn_tests() {
+  mods=""
+  for f in "$TURN_DIR"/hidden/test_*.py; do
+    [ -f "$f" ] || fail "turn_tests: no hidden tests in $TURN_DIR"
+    name="_eval_turn_$(basename "$f" .py)"
+    cp "$f" "./$name.py"
+    mods="$mods $name"
+  done
+  # shellcheck disable=SC2086
+  "$PYTHON" -m unittest $mods 2>&1 || fail "this request's hidden tests failed"
+}
+
 # Run the repo's own tests (tests/test_*.py) with unittest.
 repo_tests() { "$PYTHON" -m unittest discover -s tests -t . 2>&1 || fail "the repo's tests failed"; }
 

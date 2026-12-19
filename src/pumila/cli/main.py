@@ -300,6 +300,8 @@ def _eval(args: argparse.Namespace) -> int:
     def on_result(r: evals.EvalResult) -> None:
         mark = "[green]pass[/]" if r.passed else "[red]FAIL[/]"
         why = "" if r.reason == "complete" else f" [yellow]({r.reason})[/]"
+        if r.turns:
+            why += f"  requests {sum(t['passed'] for t in r.turns)}/{len(r.turns)}"
         console.print(f"  {r.model}  T{r.tier or '-'} {r.task:<{width}}  {mark}  {r.steps:>2} steps  "
                       f"{r.seconds:>5.0f} s{why}")
 

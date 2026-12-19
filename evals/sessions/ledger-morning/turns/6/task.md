@@ -1,0 +1,1 @@
+Put tags in the CSV files as well. The export (`python3 -m ledger export` and `GET /api/expenses.csv`) gets a `tags` column after `note`, with the tags joined by `;`, like `trip;work`. `import` reads an optional `tags` column in the same form, and files without one still import. Keep the tests passing.
