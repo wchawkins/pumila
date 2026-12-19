@@ -20,7 +20,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 - **Settings:** every model gets the same ones. Mode is `full-auto`, `num_ctx` is 16384, thinking is off (`--think` turns it on) and temperature is 0.2.
 - **Trials:** each trial uses a fixed seed (`--seed`, plus the trial number), so a rerun with the same prompts is comparable. `--trials 2` runs every task twice with different seeds. Use it before trusting a small gap.
 - **Output** goes to `evals/results/<time>/`, which git ignores:
-  - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), and the machine (OS, memory, chip).
+  - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), the machine (OS, memory, chip) and the Ollama version.
   - `results.jsonl`: one line per run.
   - `summary.md`: the report.
   - `transcripts/`: every event the agent produced.

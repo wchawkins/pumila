@@ -139,7 +139,10 @@ async def test_suite_results_and_report(mock_ollama_host, mock, tmp_path):
     assert [(r.model, r.passed) for r in results] == [("qwen3.5:9b", True), ("gemma4:12b-it-qat", False)]
     assert any("Skipping nothink:1b" in s for s in said)        # no tool calling
     assert [m for m, _ in mock.LOADS] == ["qwen3.5:9b", "gemma4:12b-it-qat"]
-    assert json.loads((out / "run.json").read_text())["tasks"] == ["fix-add"]
+    run_json = json.loads((out / "run.json").read_text())
+    assert run_json["tasks"] == ["fix-add"] and run_json["ollama"] == "mock"
+    assert f"Ollama mock at {mock_ollama_host}" in said
+    assert evals.run_ollama(out / "results.jsonl") == "mock"
     assert evals.load_results(out / "results.jsonl") == results
     assert evals.suggest_roles(results) == {"debug": ["qwen3.5:9b", "gemma4:12b-it-qat"]}
     md = evals.report_markdown(results)
@@ -486,3 +489,34 @@ def test_trims_and_summaries_are_counted_from_the_agents_own_notices():
                  "Summarising earlier steps to stay within the context window…", "Something else."):
         evals._tally(res, Notice(text), [], None, evals._Edits())
     assert (res.trims, res.summaries) == (1, 1)
+
+
+@pytest.mark.parametrize("before, after, says", [
+    ("0.40.22", "0.40.22", ""),
+    ("", "", ""),
+    ("0.40.22", "0.40.24", "different Ollama versions (0.40.22 before, 0.40.24 after)"),
+    ("", "0.40.24", "only the after run records its Ollama version (0.40.24)"),
+    ("0.40.22", "", "only the before run records its Ollama version (0.40.22)"),
+])
+def test_ollama_note(before, after, says):
+    note = evals.ollama_note(before, after)
+    assert (says in note) if says else note == ""
+
+
+async def test_an_unreachable_version_is_recorded_as_unknown():
+    class Down:
+        async def version(self):
+            raise evals.httpx.ConnectError("refused")
+    assert await evals._ollama_version(Down()) == ""
+
+
+def test_compare_warns_when_ollama_versions_differ(tmp_path, capsys):
+    for name, version in (("before", "0.40.22"), ("after", "0.40.24")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "results.jsonl").write_text(json.dumps(asdict(evals.EvalResult("t", "debug", "m", 0, seed=1))) + "\n")
+        (d / "run.json").write_text(json.dumps({"ollama": version, "options": {"seed": 1}}))
+    assert main(["eval", "--report", str(tmp_path / "after" / "results.jsonl"),
+                 "--compare", str(tmp_path / "before" / "results.jsonl")]) == 0
+    assert "different Ollama versions (0.40.22 before, 0.40.24 after)" in capsys.readouterr().out
+    assert evals.run_ollama(tmp_path / "nowhere" / "results.jsonl") == ""
