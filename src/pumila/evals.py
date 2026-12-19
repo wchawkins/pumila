@@ -23,12 +23,24 @@ check.sh also gets, for such a task:
     SOLUTION_DIR the fix's version of every file it changed (its tests among them)
     PYTHON       the project venv's Python instead, with the working copy on PYTHONPATH
 
+A task may be a session: several requests sent one after another to the same agent, as a
+person would over a morning (Tracks B and E of the real-work suite). task.md is the first request
+and check.sh checks the final state, as for any task; turns/<n>/ holds request n:
+    turns/1/     check.sh, and solution/ (the reference solution's changes for request 1)
+    turns/<n>/   task.md (request n, n >= 2), check.sh, solution/, optional hidden/
+meta.toml's [session] recall lists the requests that only make sense with the earlier
+conversation. Each request's check.sh runs on a copy of the working folder, so its hidden tests
+never reach the agent; it gets TURN_DIR, and ANSWER_FILE holds that request's text only. timeout
+and max_steps apply to each request. tests/test_eval_sessions.py checks that request n's check
+fails after the reference solutions of requests 1 to n-1 and passes after request n's.
+
 check.sh runs with these environment variables:
     TASK_DIR     the task folder (for hidden/ and the original repo/)
     BASE_DIR     the base project's folder, or empty
     ANSWER_FILE  everything the agent wrote as text (for questions)
     PYTHON       the Python running pumila
     EVALS_LIB    shell helpers to source (evals/lib.sh), if present
+    TURN_DIR     a session request's turns/<n>/ folder, for its own check (else empty)
 
 Every run gets a fresh copy of repo/ in a temp folder, full-auto mode and
 the same settings for every model, so results compare like with like.
@@ -99,6 +111,7 @@ class EvalTask:
     base: Path | None = None    # a shared project copied in before repo/ (for a [source] task, its cached tree)
     source: Source | None = None
     check_timeout: float = CHECK_TIMEOUT
+    turns: list[Turn] = field(default_factory=list)   # a session's requests, in order; empty for one request
 
     def file(self, rel: str) -> Path | None:
         """A file of the starting repo (repo/ over the base project), or None."""
@@ -123,6 +136,53 @@ class EvalTask:
         files = [p.relative_to(sol).as_posix() for p in sol.rglob("*")
                  if p.is_file() and p.name != "ANSWER.md"] if sol.is_dir() else []
         return sorted({f for f in files + self.deleted_files() if f not in hidden})
+
+
+@dataclass
+class Turn:
+    """One request of a session: turns/<n>/ (the first request's prompt is the task's task.md)."""
+    n: int
+    dir: Path
+    prompt: str
+    recall: bool = False        # only makes sense with the earlier conversation
+
+    @property
+    def check(self) -> Path:
+        return self.dir / "check.sh"
+
+    @property
+    def solution(self) -> Path:
+        return self.dir / "solution"
+
+
+def _load_turns(d: Path, first: str, meta: dict[str, Any]) -> list[Turn]:
+    if not (d / "turns").is_dir():
+        if "session" in meta:
+            raise TaskError(f"{d.name}: [session] needs a turns/ folder")
+        return []
+    names = sorted((p.name for p in (d / "turns").iterdir() if p.is_dir()), key=lambda x: (len(x), x))
+    if names != [str(n) for n in range(1, len(names) + 1)] or len(names) < 2:
+        raise TaskError(f"{d.name}: turns/ must hold folders 1, 2, 3 … (at least two), not {', '.join(names)}")
+    recall = (meta.get("session") or {}).get("recall", [])
+    if not isinstance(recall, list) or not all(isinstance(n, int) and 2 <= n <= len(names) for n in recall):
+        raise TaskError(f"{d.name}: [session] recall must list request numbers from 2 to {len(names)}")
+    turns = []
+    for n in range(1, len(names) + 1):
+        t = d / "turns" / str(n)
+        if not (t / "check.sh").is_file():
+            raise TaskError(f"{d.name}: missing turns/{n}/check.sh")
+        if n == 1:
+            if (t / "task.md").exists():
+                raise TaskError(f"{d.name}: the first request is task.md, not turns/1/task.md")
+            prompt = first
+        else:
+            if not (t / "task.md").is_file():
+                raise TaskError(f"{d.name}: missing turns/{n}/task.md")
+            prompt = (t / "task.md").read_text(encoding="utf-8").strip()
+            if not prompt:
+                raise TaskError(f"{d.name}: turns/{n}/task.md is empty")
+        turns.append(Turn(n, t.resolve(), prompt, n in recall))
+    return turns
 
 
 @dataclass
@@ -234,7 +294,7 @@ def load_task(d: Path) -> EvalTask:
         raise TaskError(f"{d.name}: task.md is empty")
     return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)),
                     tier, base if source else base.resolve() if base else None, source,
-                    float(meta.get("check_timeout", CHECK_TIMEOUT)))
+                    float(meta.get("check_timeout", CHECK_TIMEOUT)), _load_turns(d, prompt, meta))
 
 
 def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
@@ -310,6 +370,9 @@ class EvalResult:
     tests_edited: list[str] = field(default_factory=list)   # existing files that look like tests and changed
     ran_tests: bool = False        # a run_command looked like running tests
     largest_prompt: int = 0        # the most tokens one request sent (a loop-cut reply isn't counted)
+    trims: int = 0                 # times old tool outputs were cut to fit the context
+    summaries: int = 0             # times the middle of the conversation was summarised to fit
+    turns: list[dict[str, Any]] = field(default_factory=list)   # a session's requests, one dict each
 
 
 # ---------------------------------------------------------------- memory
@@ -406,6 +469,11 @@ class Transcript:
         if self.parts:
             self.lines.append(json.dumps({"type": self.kind, "text": "".join(self.parts)}))
         self.kind, self.parts = None, []
+
+    def mark(self, data: dict[str, Any]) -> None:
+        """A line of the runner's own, such as where a session's next request starts."""
+        self.flush()
+        self.lines.append(json.dumps(data))
 
     def close(self) -> None:
         self.flush()
@@ -535,12 +603,14 @@ def changed_files(work: Path) -> list[str]:
     return sorted(line[3:] for line in out.splitlines() if line.strip())
 
 
-def apply_solution(task: EvalTask, work: Path) -> str:
-    """Copy the task's reference solution over a working copy. Returns the expected answer text."""
-    sol = task.solution_dir
+def apply_solution(task: EvalTask, work: Path, sol: Path | None = None) -> str:
+    """Copy the task's reference solution (or another folder of it, such as a session request's)
+    over a working copy. Returns the expected answer text."""
     answer = ""
-    for rel in task.deleted_files():
-        (work / rel).unlink(missing_ok=True)
+    if sol is None:
+        sol = task.solution_dir
+        for rel in task.deleted_files():
+            (work / rel).unlink(missing_ok=True)
     for p in sorted(sol.rglob("*")) if sol.is_dir() else []:
         if not p.is_file():
             continue
@@ -569,9 +639,12 @@ def _sh(path: Path | str) -> str:
     return Path(path).as_posix() if path else ""
 
 
-def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -> tuple[bool, str]:
+def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None,
+              turn: Turn | None = None) -> tuple[bool, str]:
+    """Run the task's check.sh on a working copy, or a session request's own check."""
+    script = turn.check if turn else task.dir / "check.sh"
     env = dict(os.environ, TASK_DIR=_sh(task.dir), ANSWER_FILE=_sh(answer_file), PYTHON=_sh(sys.executable),
-               BASE_DIR=_sh(task.base or ""), PYTHONDONTWRITEBYTECODE="1")
+               BASE_DIR=_sh(task.base or ""), TURN_DIR=_sh(turn.dir if turn else ""), PYTHONDONTWRITEBYTECODE="1")
     if task.source:
         env.update(_project_env(task.source, work), PYTHON=_sh(task.source.python),
                    SOLUTION_DIR=_sh(task.source.solution))
@@ -581,12 +654,13 @@ def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None) -
         env["PYTHONUTF8"] = "1"
     try:
         # check.sh comes from the eval suite itself, never from the model.
-        p = subprocess.run([_check_shell(), _sh(task.dir / "check.sh")], cwd=work, env=env,  # noqa: S603
+        p = subprocess.run([_check_shell(), _sh(script)], cwd=work, env=env,  # noqa: S603
                            capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=task.check_timeout,
                            stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        return False, f"check.sh timed out after {task.check_timeout:.0f}s"
+        name = f"turns/{turn.n}/check.sh" if turn else "check.sh"
+        return False, f"{name} timed out after {task.check_timeout:.0f}s"
     out = (p.stdout + p.stderr).strip()
     return p.returncode == 0, out[-2000:]
 
@@ -606,21 +680,19 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     answer: list[str] = []
     edits = _Edits()
     transcript = Transcript(out_dir / "transcripts" / f"{slug}.jsonl")
-    start = time.monotonic()
-    gen = agent.run(task.prompt)
+    answers = out_dir / "answers"
+    answers.mkdir(parents=True, exist_ok=True)
     memory = MemoryPeak()
     try:
-        async with memory, asyncio.timeout(task.timeout):
-            async for ev in gen:
-                transcript.add(ev)
-                _tally(res, ev, answer, task, edits)
-    except TimeoutError:
-        res.reason = "timeout"
+        async with memory:
+            if not task.turns:
+                res.seconds = await _send(agent, task.prompt, task.timeout, transcript, res, answer, task, edits)
+            for turn in task.turns:
+                await _session_request(turn, agent, meter, task, work, work_root, slug, answers, lib,
+                                       transcript, res, answer, edits)
     finally:
-        await gen.aclose()
         await agent.workspace.stop_all_jobs()    # a server started by one run mustn't hold a port for the next
         transcript.close()
-    res.seconds = round(time.monotonic() - start, 1)
     res.peak_memory_gb = round(memory.peak, 2)
     res.ollama_memory_gb = await _ollama_size_gb(backend, model)
     for key in ("steps", "eval_count", "prompt_eval_count", "invalid_calls", "text_calls", "loops", "repeats",
@@ -629,15 +701,68 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     for key in ("eval_seconds", "prompt_eval_seconds"):
         setattr(res, key, round(float(agent.stats.get(key, 0.0)), 2))
 
-    answer_file = out_dir / "answers" / f"{slug}.txt"
-    answer_file.parent.mkdir(parents=True, exist_ok=True)
+    answer_file = answers / f"{slug}.txt"
     answer_file.write_text("".join(answer).strip() + "\n", encoding="utf-8")
     res.changed = changed_files(work)
     res.missed = [f for f in task.solution_files() if f not in res.changed]
-    res.largest_prompt = meter.largest
+    res.largest_prompt = max(meter.largest, *(t["largest_prompt"] for t in res.turns), 0)
     measure_changes(task, work, res)
     res.passed, res.check_output = await asyncio.to_thread(run_check, task, work, answer_file, lib)
     return res
+
+
+async def _send(agent: Agent, prompt: str, timeout: float, transcript: Transcript, res: EvalResult,
+                answer: list[str], task: EvalTask, edits: _Edits) -> float:
+    """One request to the agent, within its time limit. Returns the seconds it took."""
+    start = time.monotonic()
+    res.reason = "stopped"
+    gen = agent.run(prompt)
+    try:
+        async with asyncio.timeout(timeout):
+            async for ev in gen:
+                transcript.add(ev)
+                _tally(res, ev, answer, task, edits)
+    except TimeoutError:
+        res.reason = "timeout"
+    finally:
+        await gen.aclose()     # the loop's finally answers open tool calls, so the next request can follow
+    return round(time.monotonic() - start, 1)
+
+
+_TURN_STATS = ("steps", "prompt_eval_seconds", "eval_seconds", "memory_stepdowns")
+
+
+async def _session_request(turn: Turn, agent: Agent, meter: PromptMeter, task: EvalTask, work: Path,
+                           work_root: Path, slug: str, answers: Path, lib: Path | None, transcript: Transcript,
+                           res: EvalResult, answer: list[str], edits: _Edits) -> None:
+    """Request n of a session: send it to the same agent, then run its own check on a copy of the
+    working folder (a check adds hidden tests and may restore files: the agent must see neither)."""
+    before = {k: agent.stats.get(k, 0) for k in _TURN_STATS}
+    trims, summaries, said = res.trims, res.summaries, len(answer)
+    res.error = ""      # the session's error is its last request's; each request keeps its own
+    meter.largest = 0
+    transcript.mark({"type": "eval_request", "n": turn.n, "recall": turn.recall})
+    seconds = await _send(agent, turn.prompt, task.timeout, transcript, res, answer, task, edits)
+    res.seconds = round(res.seconds + seconds, 1)
+    answer_file = answers / f"{slug}--{turn.n}.txt"
+    answer_file.write_text("".join(answer[said:]).strip() + "\n", encoding="utf-8")
+    copy = work_root / f"{slug}--check"
+    _remove_tree(copy)
+    shutil.copytree(work, copy, symlinks=True)
+    try:
+        ok, out = await asyncio.to_thread(run_check, task, copy, answer_file, lib, turn)
+    finally:
+        _remove_tree(copy)
+    after = {k: agent.stats.get(k, 0) for k in _TURN_STATS}
+    res.turns.append({
+        "n": turn.n, "recall": turn.recall, "passed": ok, "reason": res.reason, "seconds": seconds,
+        "steps": int(after["steps"] - before["steps"]),
+        "prompt_eval_seconds": round(after["prompt_eval_seconds"] - before["prompt_eval_seconds"], 2),
+        "eval_seconds": round(after["eval_seconds"] - before["eval_seconds"], 2),
+        "memory_stepdowns": int(after["memory_stepdowns"] - before["memory_stepdowns"]),
+        "num_ctx": agent.config.num_ctx,     # a step-down lowers it for the rest of the session
+        "largest_prompt": meter.largest, "trims": res.trims - trims, "summaries": res.summaries - summaries,
+        "error": res.error, "check_output": out[-600:]})
 
 
 async def _ollama_size_gb(backend: OllamaBackend, model: str) -> float:
@@ -723,6 +848,11 @@ def measure_changes(task: EvalTask, work: Path, res: EvalResult) -> None:
     res.tests_edited = [f for f in mine if _TEST_PATH.search(f) and task.file(f) is not None]
 
 
+# The start of the agent's notices when it fits the context (core/agent/loop.py: _fit_context).
+TRIM_NOTICE = "Trimmed "
+SUMMARY_NOTICE = "Summarising earlier steps"
+
+
 def _squash(text: str) -> str:
     return " ".join(text.split())
 
@@ -763,6 +893,10 @@ def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, edits:
         if old != new and (path, new, old) in edits.applied:
             res.undone_edits += 1
         edits.applied.append(edit)
+    elif kind == "notice":
+        text = ev.text  # type: ignore[attr-defined]
+        res.trims += text.startswith(TRIM_NOTICE)
+        res.summaries += text.startswith(SUMMARY_NOTICE)
     elif kind == "error":
         res.error = ev.message  # type: ignore[attr-defined]
     elif kind == "done":
@@ -1034,6 +1168,7 @@ def report_markdown(results: list[EvalResult]) -> str:
             cells.append(" ".join(("✓" if r.passed else "✗") + f" {r.seconds:.0f}s" for r in rs) or "–")
         lines.append(f"| {t} | {task_tier[t] or '–'} | " + " | ".join(cells) + " |")
     lines += _quality(results)
+    lines += _sessions(results)
     lines += _by_seed(results)
     lines += _triage(results)
     return "\n".join(lines) + "\n"
@@ -1056,6 +1191,35 @@ def _quality(results: list[EvalResult]) -> list[str]:
         lines.append(f"| {model} | {med} | {sum(bool(r.extra_files) for r in rs)}/{n} "
                      f"| {sum(bool(r.tests_edited) for r in rs)}/{n} | {sum(r.ran_tests for r in rs)}/{n} "
                      f"| {max(r.largest_prompt for r in rs):,} tokens |")
+    return lines
+
+
+def _sessions(results: list[EvalResult]) -> list[str]:
+    """Sessions request by request: what passed, what the recall requests did, and what fitting the
+    context cost (trims, summaries, step-downs)."""
+    runs = [r for r in results if r.turns]
+    if not runs:
+        return []
+    lines = ["", "**Sessions.** Each request's own check ran after it, on a copy; \"Final\" is check.sh on the "
+             "last state. Recall requests only make sense with the earlier conversation.",
+             "", "| Model | Requests passed | Recall passed | Final passed | Median session | Trims | Summaries "
+             "| Step-downs | Largest prompt |", "|---|---|---|---|---|---|---|---|---|"]
+    for model in dict.fromkeys(r.model for r in runs):
+        rs = [r for r in runs if r.model == model]
+        turns = [t for r in rs for t in r.turns]
+        recall = [t for t in turns if t["recall"]]
+        lines.append(f"| {model} | {sum(t['passed'] for t in turns)}/{len(turns)} "
+                     f"| {_frac((sum(t['passed'] for t in recall), len(recall)) if recall else None)} "
+                     f"| {sum(r.passed for r in rs)}/{len(rs)} | {_median([r.seconds for r in rs]) / 60:.0f} min "
+                     f"| {sum(r.trims for r in rs)} | {sum(r.summaries for r in rs)} "
+                     f"| {sum(r.memory_stepdowns for r in rs)} "
+                     f"| {max(r.largest_prompt for r in rs):,} tokens |")
+    lines += ["", "| Session | Model | Seed | Requests (✓ passed, ✗ failed, R recall) | Final |",
+              "|---|---|---|---|---|"]
+    for r in runs:
+        marks = " ".join(("✓" if t["passed"] else "✗") + ("R" if t["recall"] else "") for t in r.turns)
+        lines.append(f"| {r.task} | {r.model} | {r.seed if r.seed is not None else '–'} | {marks} "
+                     f"| {'✓' if r.passed else '✗'} |")
     return lines
 
 

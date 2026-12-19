@@ -1,0 +1,1 @@
+Give every tag its own Atom feed at /tags/SLUG/feed.xml (SLUG as in the tag page's URL), in the same format as feed.xml: the tag's posts, newest first, at most `build.feed_items` of them. Its `<title>` is the site's title, a colon and the tag, like `Notes from the workshop: python`. Each tag page links to its feed with `<a href="/tags/SLUG/feed.xml">Feed for this tag</a>`.

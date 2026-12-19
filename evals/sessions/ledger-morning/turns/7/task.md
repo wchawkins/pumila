@@ -1,0 +1,1 @@
+The first command you added shouldn't be able to move an expense into the future. Make it fail with `ledger: dates can't be in the future: 2099-01-01` (with the date that was given) and exit code 1, leaving the expense as it was.

@@ -1,0 +1,1 @@
+My old site generator marked drafts with `status: draft` instead, and some of my posts still do. Make the front matter key you added first work that way too: `status: draft` means a draft, and `status: published`, or no status, means it isn't one.

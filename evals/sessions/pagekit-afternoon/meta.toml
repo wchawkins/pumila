@@ -1,0 +1,8 @@
+# An afternoon's work on pagekit: 8 requests to one agent (see evals/sessions/README.md).
+category = "code_edit"
+base = "pagekit"
+timeout = 900      # per request
+max_steps = 50     # per request
+
+[session]
+recall = [3, 7, 8]

@@ -47,7 +47,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 
 Each `results.jsonl` line also records the seed, prefill tokens (`prompt_eval_count`), tool calls recovered from text (`text_calls`), and `missed`: files the reference solution changes that the run didn't touch. On macOS it records `peak_memory_gb`: the most memory Ollama's model runner held during the run, GPU memory included (macOS `footprint`, sampled every 2 s). The report shows the largest per model. `ollama_memory_gb` is the size Ollama itself reported after the run, which leaves out a long prompt's working memory: on a 16 GB Mac, one tier 3 task peaked at 11.0 GB while Ollama reported 8.1 GB.
 
-Runs also record quality signals, heuristics rather than a review: `lines_changed` (added plus removed against the starting files) beside `reference_lines` (the same for the reference solution), `extra_files` (changed files the reference doesn't change), `tests_edited` (existing files that look like tests by their path and were changed), `ran_tests` (a `run_command` that looked like running tests) and `largest_prompt` (the most tokens one request sent; a reply cut off as a loop isn't counted). The report sums them per model under **Change size and habits**, once a run has them.
+Runs also record quality signals, heuristics rather than a review: `lines_changed` (added plus removed against the starting files) beside `reference_lines` (the same for the reference solution), `extra_files` (changed files the reference doesn't change), `tests_edited` (existing files that look like tests by their path and were changed), `ran_tests` (a `run_command` that looked like running tests) and `largest_prompt` (the most tokens one request sent; a reply cut off as a loop isn't counted). `trims` and `summaries` count how many times the context was cut down to fit. The report sums them per model under **Change size and habits**, once a run has them.
 
 Two more sections follow the tables:
 - **By seed**, when a run has several: passes per tier for each seed. The spread between seeds is run-to-run noise, so a change smaller than it is not evidence.
@@ -152,3 +152,10 @@ python_path = "src"               # put on PYTHONPATH, relative to the working c
 - **The reference** is the fix: `missed`, `extra_files` and `reference_lines` compare against the files it changed, leaving out its `tests`.
 - `run.json` records each task's `source`.
 
+## Sessions
+
+A task can also be a session: several related requests sent one after another to the same agent, each with its own check. The format and the sessions are in [`sessions/README.md`](sessions/README.md). Sessions are kept apart from the ladder:
+
+```bash
+pumila eval -m qwen3.5:9b --tasks evals/sessions --trials 3
+```
