@@ -426,9 +426,30 @@ async def test_sessions_are_reported_request_by_request(mock_ollama_host, mock, 
     again = evals.load_results(out / "results.jsonl")
     assert again[0].turns == res.turns
     report = evals.report_markdown(again)
-    assert "| qwen3.5:9b | 0/2 | 0/1 | 0/1 |" in report     # request 2's edit can't match without the fix
+    assert "| qwen3.5:9b | 0/2 | 0/2 | 0/1 | 0/1 |" in report     # request 2's edit can't match without the fix
     assert "**Sessions.**" in report and "| session | qwen3.5:9b | 1 | ✗ ✗R | ✗ |" in report
 
+
+
+async def test_a_request_s_own_tests_are_checked_apart_from_the_projects(mock_ollama_host, mock, tmp_path):
+    """A bug left by request 1 fails the project's tests in every later check; whether request 2
+    built its own feature is recorded apart ("own tests")."""
+    task = make_session(tmp_path / "tasks")
+    for n in (1, 2):
+        (task.dir / "turns" / str(n) / "check.sh").write_text(
+            'set -e\n. "$EVALS_LIB"\nrepo_tests\nturn_tests\n', newline="\n")
+    sub_only = tc("edit_file", path="calc.py", old_text="return a - b\n",
+                  new_text="return a - b\n\n\ndef sub(a, b):\n    return a - b\n")
+    mock.SCRIPT[:] = [say("Done."), sub_only, say("Added sub.")]    # never fixes add()
+    res, _ = await run(mock_ollama_host, task, tmp_path)
+    assert [(t["passed"], t["own_tests_passed"]) for t in res.turns] == [(False, False), (False, True)]
+    assert "the repo's tests failed" in res.turns[1]["check_output"]
+    report = evals.report_markdown([res])
+    assert "| qwen3.5:9b | 0/2 | 1/2 | 0/1 |" in report and "| session | qwen3.5:9b | 1 | ✗ ◐R | ✗ |" in report
+    # Results from before own tests were checked show none.
+    for t in res.turns:
+        del t["own_tests_passed"]
+    assert "| qwen3.5:9b | 0/2 | – | 0/1 |" in evals.report_markdown([res])
 
 def test_ordinary_tasks_have_no_turns(tmp_path):
     task = make_task(tmp_path / "tasks")
