@@ -640,11 +640,13 @@ def _sh(path: Path | str) -> str:
 
 
 def run_check(task: EvalTask, work: Path, answer_file: Path, lib: Path | None,
-              turn: Turn | None = None) -> tuple[bool, str]:
-    """Run the task's check.sh on a working copy, or a session request's own check."""
+              turn: Turn | None = None, own_tests_only: bool = False) -> tuple[bool, str]:
+    """Run the task's check.sh on a working copy, or a session request's own check. With
+    own_tests_only, the check's repo_tests passes without running: what the request itself built."""
     script = turn.check if turn else task.dir / "check.sh"
     env = dict(os.environ, TASK_DIR=_sh(task.dir), ANSWER_FILE=_sh(answer_file), PYTHON=_sh(sys.executable),
-               BASE_DIR=_sh(task.base or ""), TURN_DIR=_sh(turn.dir if turn else ""), PYTHONDONTWRITEBYTECODE="1")
+               BASE_DIR=_sh(task.base or ""), TURN_DIR=_sh(turn.dir if turn else ""), PYTHONDONTWRITEBYTECODE="1",
+               EVALS_SKIP_REPO_TESTS="1" if own_tests_only else "")
     if task.source:
         env.update(_project_env(task.source, work), PYTHON=_sh(task.source.python),
                    SOLUTION_DIR=_sh(task.source.solution))
@@ -751,11 +753,15 @@ async def _session_request(turn: Turn, agent: Agent, meter: PromptMeter, task: E
     shutil.copytree(work, copy, symlinks=True)
     try:
         ok, out = await asyncio.to_thread(run_check, task, copy, answer_file, lib, turn)
+        # A failed check stops at the project's tests, so a bug left by an earlier request would
+        # hide whether this one built its feature: its own tests run again without them.
+        own = ok or (await asyncio.to_thread(run_check, task, copy, answer_file, lib, turn, True))[0]
     finally:
         _remove_tree(copy)
     after = {k: agent.stats.get(k, 0) for k in _TURN_STATS}
     res.turns.append({
-        "n": turn.n, "recall": turn.recall, "passed": ok, "reason": res.reason, "seconds": seconds,
+        "n": turn.n, "recall": turn.recall, "passed": ok, "own_tests_passed": own, "reason": res.reason,
+        "seconds": seconds,
         "steps": int(after["steps"] - before["steps"]),
         "prompt_eval_seconds": round(after["prompt_eval_seconds"] - before["prompt_eval_seconds"], 2),
         "eval_seconds": round(after["eval_seconds"] - before["eval_seconds"], 2),
@@ -1201,26 +1207,36 @@ def _sessions(results: list[EvalResult]) -> list[str]:
     if not runs:
         return []
     lines = ["", "**Sessions.** Each request's own check ran after it, on a copy; \"Final\" is check.sh on the "
-             "last state. Recall requests only make sense with the earlier conversation.",
-             "", "| Model | Requests passed | Recall passed | Final passed | Median session | Trims | Summaries "
-             "| Step-downs | Largest prompt |", "|---|---|---|---|---|---|---|---|---|"]
+             "last state. Recall requests only make sense with the earlier conversation. \"Own tests\" "
+             "counts requests whose own tests passed even if the project's tests failed (a bug left by an "
+             "earlier request fails every later check).",
+             "", "| Model | Requests passed | Own tests passed | Recall passed | Final passed | Median session "
+             "| Trims | Summaries | Step-downs | Largest prompt |", "|---|---|---|---|---|---|---|---|---|---|"]
     for model in dict.fromkeys(r.model for r in runs):
         rs = [r for r in runs if r.model == model]
         turns = [t for r in rs for t in r.turns]
         recall = [t for t in turns if t["recall"]]
-        lines.append(f"| {model} | {sum(t['passed'] for t in turns)}/{len(turns)} "
+        lines.append(f"| {model} | {sum(t['passed'] for t in turns)}/{len(turns)} | {_own(turns)} "
                      f"| {_frac((sum(t['passed'] for t in recall), len(recall)) if recall else None)} "
                      f"| {sum(r.passed for r in rs)}/{len(rs)} | {_median([r.seconds for r in rs]) / 60:.0f} min "
                      f"| {sum(r.trims for r in rs)} | {sum(r.summaries for r in rs)} "
                      f"| {sum(r.memory_stepdowns for r in rs)} "
                      f"| {max(r.largest_prompt for r in rs):,} tokens |")
-    lines += ["", "| Session | Model | Seed | Requests (✓ passed, ✗ failed, R recall) | Final |",
+    lines += ["", "| Session | Model | Seed | Requests (✓ passed, ◐ own tests only, ✗ failed, R recall) | Final |",
               "|---|---|---|---|---|"]
     for r in runs:
-        marks = " ".join(("✓" if t["passed"] else "✗") + ("R" if t["recall"] else "") for t in r.turns)
+        marks = " ".join(("✓" if t["passed"] else "◐" if t.get("own_tests_passed") else "✗")
+                         + ("R" if t["recall"] else "") for t in r.turns)
         lines.append(f"| {r.task} | {r.model} | {r.seed if r.seed is not None else '–'} | {marks} "
                      f"| {'✓' if r.passed else '✗'} |")
     return lines
+
+
+def _own(turns: list[dict[str, Any]]) -> str:
+    """Requests whose own tests passed, or – for results recorded before they were checked apart."""
+    if any("own_tests_passed" not in t for t in turns):
+        return "–"
+    return f"{sum(t['own_tests_passed'] for t in turns)}/{len(turns)}"
 
 
 def _by_seed(results: list[EvalResult]) -> list[str]:

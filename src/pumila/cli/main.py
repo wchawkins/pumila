@@ -302,6 +302,8 @@ def _eval(args: argparse.Namespace) -> int:
         why = "" if r.reason == "complete" else f" [yellow]({r.reason})[/]"
         if r.turns:
             why += f"  requests {sum(t['passed'] for t in r.turns)}/{len(r.turns)}"
+            if all("own_tests_passed" in t for t in r.turns):
+                why += f" (own tests {sum(t['own_tests_passed'] for t in r.turns)})"
         console.print(f"  {r.model}  T{r.tier or '-'} {r.task:<{width}}  {mark}  {r.steps:>2} steps  "
                       f"{r.seconds:>5.0f} s{why}")
 

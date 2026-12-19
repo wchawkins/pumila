@@ -55,8 +55,12 @@ turn_tests() {
   "$PYTHON" -m unittest $mods 2>&1 || fail "this request's hidden tests failed"
 }
 
-# Run the repo's own tests (tests/test_*.py) with unittest.
-repo_tests() { "$PYTHON" -m unittest discover -s tests -t . 2>&1 || fail "the repo's tests failed"; }
+# Run the repo's own tests (tests/test_*.py) with unittest. The runner sets EVALS_SKIP_REPO_TESTS
+# only to check a session request's own tests apart from them ("own tests" in the report).
+repo_tests() {
+  if [ -n "${EVALS_SKIP_REPO_TESTS:-}" ]; then return 0; fi
+  "$PYTHON" -m unittest discover -s tests -t . 2>&1 || fail "the repo's tests failed"
+}
 
 # The agent's text answer must match this extended regex (case-insensitive).
 answer_has() { grep -qiE -- "$1" "$ANSWER_FILE" || fail "the answer doesn't match /$1/"; }

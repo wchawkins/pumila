@@ -9,6 +9,7 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 - Evals: a task can start from a real open-source project at a given commit, with the commit that fixed it as the reference (`[source]` in `meta.toml`). `pumila eval --fetch` puts each project, the fix's files and a venv for its dependencies in a cache; runs then work offline and never see the fix's history. It's the groundwork for a suite of real work, kept apart from the ladder.
 - Evals: each run records quality signals, shown under "Change size and habits": lines changed against the reference solution's, files it changed that the reference doesn't, tests edited, whether it ran the tests, and the largest prompt it sent.
 - Evals: sessions, several related requests sent one after another to the same agent, as over a morning's work (`evals/sessions`, kept apart from the ladder). Each request has its own check, run on a copy so its hidden tests never reach the agent, and the report scores sessions request by request, recall requests (those that refer back to earlier work) on their own. The first two sessions are eight requests each, on `ledger` and on `pagekit`.
+- Evals: a session request whose check fails has its own tests run again without the project's, recorded as `own_tests_passed` and in the report's "Own tests passed" column, so a bug left by an earlier request no longer hides whether a later one built its feature.
 - Evals: each run records how many times the context was trimmed and summarised to fit.
 
 ## [0.7.0] - 2026-12-18
