@@ -262,6 +262,8 @@ def _eval(args: argparse.Namespace) -> int:
             evals.fill_tiers(rs, known)
         if args.compare:
             md = evals.compare_markdown(*runs)
+            note = evals.ollama_note(evals.run_ollama(Path(args.compare)), evals.run_ollama(Path(args.report)))
+            md += f"\n{note}" if note else ""
             if console.is_terminal:
                 console.print(Markdown(md))
             else:

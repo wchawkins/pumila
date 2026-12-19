@@ -771,6 +771,33 @@ async def _session_request(turn: Turn, agent: Agent, meter: PromptMeter, task: E
         "error": res.error, "check_output": out[-600:]})
 
 
+async def _ollama_version(backend: OllamaBackend) -> str:
+    """Ollama's version, recorded with each run: a new Ollama can change speed (and output) on its own."""
+    try:
+        return await backend.version()
+    except (OllamaError, httpx.HTTPError, ValueError):
+        return ""
+
+
+def run_ollama(results_file: Path) -> str:
+    """The Ollama version a run recorded in its run.json, or "" (older runs didn't record it)."""
+    try:
+        return str(json.loads((results_file.parent / "run.json").read_text(encoding="utf-8")).get("ollama") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def ollama_note(before: str, after: str) -> str:
+    """A warning for --compare when the two runs may have used different Ollama versions."""
+    if before and after and before != after:
+        return (f"Note: these runs used different Ollama versions ({before} before, {after} after), so "
+                "differences may come from Ollama as well as from the change being measured.\n")
+    if bool(before) != bool(after):
+        return (f"Note: only the {'after' if after else 'before'} run records its Ollama version "
+                f"({after or before}), so check that the other used the same one.\n")
+    return ""
+
+
 async def _ollama_size_gb(backend: OllamaBackend, model: str) -> float:
     try:
         running = await backend.running_models()
@@ -973,12 +1000,14 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     out_dir.mkdir(parents=True, exist_ok=True)
     code = Path(__file__).resolve().parent
     tasks_dir = tasks[0].dir.parent if tasks else None
+    ollama = await _ollama_version(backend)
+    say(f"Ollama {ollama or '(version unknown)'} at {backend.host}")
     # Where the code, prompts and tasks came from: long runs use a frozen worktree, and this shows it.
     header = {"pumila": __version__, "prompts": prompts_fingerprint(), "started": datetime.now().isoformat(),
               "options": asdict(opts), "tasks": [t.id for t in tasks],
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
-              "lib": str(lib) if lib else "", "machine": machine_info(),
+              "lib": str(lib) if lib else "", "machine": machine_info(), "ollama": ollama,
               "sources": {t.id: t.source.spec() for t in tasks if t.source}}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
     work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))

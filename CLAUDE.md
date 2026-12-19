@@ -176,7 +176,7 @@ python -m build && python tests/package_smoke.py dist   # build, then install th
 - Fixture repos use stdlib `unittest` only. `ruff` excludes `evals/tasks` and `evals/projects`, because fixtures contain deliberate bugs.
 - **Don't edit prompts or tasks while an eval is running.** They're read at run time, so the results would mix two versions.
   - Long runs use a git worktree of the measured commit, so later edits can't change a run in progress: `PYTHONPATH=<wt>/src … eval --tasks <wt>/evals/tasks --out evals/results/<name>`.
-  - `run.json` records the code and tasks folders and their commits, and the machine (OS, memory, chip).
+  - `run.json` records the code and tasks folders and their commits, the machine (OS, memory, chip) and the Ollama version; `--compare` warns when two runs used different Ollama versions (a new Ollama changes speed on its own).
 - **The report also shows:**
   - pass rates per tier;
   - a "By seed" table, whose spread is the noise band;
