@@ -179,7 +179,8 @@ def _coerce(cfg: Config, data: dict[str, Any], source: str, allowed: set[str] | 
 
 
 def _for_this_mac(cfg: Config) -> Config:
-    """The tested settings for this Mac's memory, where they differ from the built-in defaults."""
+    """The tested context size for this Mac's memory, where it differs from the built-in default. Not the
+    tier's model: it may not be installed, and `pumila setup` offers it (and sets it after a yes)."""
     from . import system
     from .models.catalog import tier_for
 
@@ -189,7 +190,7 @@ def _for_this_mac(cfg: Config) -> Config:
     tier = tier_for(ram)
     if not tier.tested:
         return cfg
-    data = {k: v for k, v in (("model", tier.model), ("num_ctx", tier.num_ctx)) if getattr(cfg, k) != v}
+    data = {"num_ctx": tier.num_ctx} if cfg.num_ctx != tier.num_ctx else {}
     return _coerce(cfg, data, f"this Mac ({ram:.0f} GB)", None) if data else cfg
 
 

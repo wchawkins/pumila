@@ -47,8 +47,10 @@ def test_memory_warning_follows_the_measured_tiers():
     assert memory_warning(16384, 16) == ""                       # what's measured to work on 16 GB
     note = memory_warning(32768, 16)
     assert "16K is the largest size measured to work on a Mac with 16 GB" in note and "steps back down" in note
-    assert "haven't been measured on a Mac with 64 GB" in memory_warning(131072, 64)
-    assert memory_warning(32768, 64) == ""                       # the 24 GB+ tier's size
+    assert "haven't been measured on a Mac with 32 GB" in memory_warning(65536, 32)
+    assert memory_warning(32768, 32) == ""                       # the 24–48 GB tier's size
+    assert memory_warning(131072, 64) == ""                      # 128K was measured on 64 GB, past its 64K default
+    assert "128K is the largest size measured to work on a Mac with 64 GB or more" in memory_warning(262144, 64)
     assert memory_warning(1_048_576, None) == ""                 # not Apple Silicon: nothing to go on
 
 

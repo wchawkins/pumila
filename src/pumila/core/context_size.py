@@ -53,10 +53,11 @@ def memory_warning(n: int, ram_gb: float | None) -> str:
     from .models.catalog import tier_for
 
     tier = tier_for(ram_gb)
-    if n <= tier.num_ctx:
+    largest = tier.largest_ctx or tier.num_ctx
+    if n <= largest:
         return ""
     if tier.tested:
-        known = f"{label(tier.num_ctx)} is the largest size measured to work on a Mac with {tier.label}"
+        known = f"{label(largest)} is the largest size measured to work on a Mac with {tier.label}"
     else:
-        known = f"sizes above {label(tier.num_ctx)} haven't been measured on a Mac with {ram_gb:.0f} GB"
+        known = f"sizes above {label(largest)} haven't been measured on a Mac with {ram_gb:.0f} GB"
     return f"Note: {known}. If the model runs out of GPU memory, pumila steps back down and carries on."
