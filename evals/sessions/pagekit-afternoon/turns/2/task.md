@@ -1,0 +1,1 @@
+Add a `tags` command: `python3 -m pagekit tags` prints one line per tag, in the same order as the tag pages are built, like `python (3 posts)` or `meta (1 post)`. Count only the posts a build publishes.

@@ -10,6 +10,9 @@ pumila eval -m qwen3.5:9b --tasks evals/sessions --num-ctx 32768 --out evals/res
 | Session | Project | Requests | Recall requests |
 |---|---|---|---|
 | `ledger-morning` | `evals/projects/ledger` | 8: an `edit` command, tags, tags in `edit`, a bank file that won't import, tags in the web API, tags in the CSV files, no future dates in `edit`, tags on the web page | 3, 7, 8 |
+| `pagekit-afternoon` | `evals/projects/pagekit` (about 1,800 lines, three times ledger) | 8: drafts, a `tags` command, `status: draft`, a post missing from its tag page, a feed per tag, related posts, a limit for the tag feeds, `check --drafts` | 3, 7, 8 |
+
+Both projects were written for the eval suite, so no session copies code from a real project. Sessions built from real projects' merged history may come later.
 
 **Recall requests** only make sense with the earlier conversation: "the command you added first", "the same way `list` shows them". They test whether the model keeps track of earlier work as the conversation grows, gets trimmed or is summarised.
 

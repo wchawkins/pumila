@@ -1,0 +1,1 @@
+The feeds you added for each tag should have their own limit: a new `tag_feed_items` setting in the `[build]` table of site.toml, 5 when it isn't set, instead of `feed_items`. The main feed keeps using `feed_items`.
