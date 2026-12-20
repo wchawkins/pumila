@@ -1,0 +1,1 @@
+Implemented correct pagination logic by adjusting the start index calculation to `(page - 1) * per_page`. All tests now pass.

@@ -4,6 +4,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
 ### Changed
 - On a Mac with 64 GB or more, pumila uses a 64K context by default, and `pumila setup` suggests `qwen4:35b-a3b-nvfp4` (a 35.9 GB download) and offers to make it the default. In sessions of eight requests on a 64 GB Mac, 64K passed about as many as 32K and 128K and finished about twice as fast as 32K. Your config, `/context` and `/model` still decide.
 - `pumila setup` and the web page suggest only models that fit this Mac's memory. `/context` notes a size only above the largest measured on Macs like yours (128K on 64 GB).
@@ -16,6 +18,9 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 - Evals: a session request whose check fails has its own tests run again without the project's, recorded as `own_tests_passed` and in the report's "Own tests passed" column, so a bug left by an earlier request no longer hides whether a later one built its feature.
 - Evals: each run records how many times the context was trimmed and summarised to fit.
 - Evals: each run records the Ollama version in `run.json` and prints it at the start, and `--compare` warns when the two runs used different versions, since a new Ollama can change speed on its own.
+
+### Fixed
+- Evals: the peak memory of models that Ollama runs with its llama.cpp server (GGUF models such as `gpt-oss:20b`) was recorded as 0. It's now measured like the others.
 
 ## [0.7.0] - 2026-12-18
 
@@ -221,7 +226,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/wchawkins/pumila/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wchawkins/pumila/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wchawkins/pumila/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wchawkins/pumila/compare/v0.4.0...v0.5.0

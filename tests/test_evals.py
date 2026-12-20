@@ -320,6 +320,14 @@ def test_footprint_is_read_from_its_header():
     assert evals.parse_footprint("footprint: no such process") is None
 
 
+def test_the_memory_probe_finds_both_of_ollamas_runners():
+    # gpt-oss on Ollama 0.40.24 ran as llama-server, and its peak was recorded as 0.
+    assert evals.is_model_runner("812 /Applications/Ollama.app/Contents/Resources/ollama runner --model x --port 5")
+    assert evals.is_model_runner("24571 /Applications/Ollama.app/Contents/Resources/llama-server --model /m --port 5")
+    assert not evals.is_model_runner("900 /opt/homebrew/bin/llama-server --model m.gguf")
+    assert not evals.is_model_runner("56605 /Applications/Ollama.app/Contents/Resources/ollama serve")
+
+
 async def test_a_run_records_its_peak_memory(mock_ollama_host, mock, tmp_path, monkeypatch):
     samples = iter([9.8, None, 8.0])
     monkeypatch.setattr(evals, "memory_probe", lambda: next(samples, 7.5))

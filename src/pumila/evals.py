@@ -388,6 +388,14 @@ def parse_footprint(text: str) -> float | None:
     return float(m.group(1)) * _UNITS[m.group(2)] if m else None
 
 
+def is_model_runner(ps_line: str) -> bool:
+    """Whether a `ps` command line is one of Ollama's model runners: `ollama runner` (the MLX and
+    older engines), or the `llama-server` Ollama ships for GGUF models such as gpt-oss (not some
+    other llama.cpp server the user runs)."""
+    line = ps_line.lower()
+    return "ollama runner" in line or ("llama-server" in line and "ollama" in line.split("llama-server")[0])
+
+
 def runner_footprint_gb() -> float | None:
     """The memory Ollama's model runners hold now, GPU memory included, or None where it can't be read.
     macOS only: on Apple Silicon the GPU's memory is the system's, and `footprint` counts it; the
@@ -397,7 +405,7 @@ def runner_footprint_gb() -> float | None:
     try:
         ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True,  # noqa: S603, S607
                             encoding="utf-8", timeout=10, check=True).stdout
-        pids = [line.split(None, 1)[0] for line in ps.splitlines() if "ollama runner" in line]
+        pids = [line.split(None, 1)[0] for line in ps.splitlines() if is_model_runner(line)]
         sizes = []
         for pid in pids:
             out = subprocess.run(["footprint", pid], capture_output=True, text=True,  # noqa: S603, S607
