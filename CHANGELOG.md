@@ -17,6 +17,9 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 - Evals: each run records how many times the context was trimmed and summarised to fit.
 - Evals: each run records the Ollama version in `run.json` and prints it at the start, and `--compare` warns when the two runs used different versions, since a new Ollama can change speed on its own.
 
+### Fixed
+- Evals: the peak memory of models that Ollama runs with its llama.cpp server (GGUF models such as `gpt-oss:20b`) was recorded as 0. It's now measured like the others.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed

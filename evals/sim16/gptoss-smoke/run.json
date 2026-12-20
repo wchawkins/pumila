@@ -1,0 +1,32 @@
+{
+  "pumila": "0.7.0",
+  "prompts": "5b8f2aafbd",
+  "started": "2026-12-20T07:43:58.917922",
+  "options": {
+    "models": [
+      "gpt-oss:20b"
+    ],
+    "trials": 1,
+    "seed": 1,
+    "think": false,
+    "num_ctx": 16384,
+    "temperature": 0.2,
+    "ollama_host": null,
+    "tier_trials": {}
+  },
+  "tasks": [
+    "fix-pagination"
+  ],
+  "code": "/private/tmp/claude-501/s/647507293059/scratchpad/wt-q38/src/pumila",
+  "code_commit": "31aa686",
+  "tasks_dir": "/private/tmp/claude-501/s/647507293059/scratchpad/wt-q38/evals/tasks",
+  "tasks_commit": "31aa686",
+  "lib": "/private/tmp/claude-501/s/647507293059/scratchpad/wt-q38/evals/lib.sh",
+  "machine": {
+    "os": "macOS",
+    "memory_gb": 16.0,
+    "chip": "Apple M4"
+  },
+  "ollama": "0.40.24",
+  "sources": {}
+}
