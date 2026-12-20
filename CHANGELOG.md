@@ -4,6 +4,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
 ### Changed
 - On a Mac with 64 GB or more, pumila uses a 64K context by default, and `pumila setup` suggests `qwen4:35b-a3b-nvfp4` (a 35.9 GB download) and offers to make it the default. In sessions of eight requests on a 64 GB Mac, 64K passed about as many as 32K and 128K and finished about twice as fast as 32K. Your config, `/context` and `/model` still decide.
 - `pumila setup` and the web page suggest only models that fit this Mac's memory. `/context` notes a size only above the largest measured on Macs like yours (128K on 64 GB).
@@ -224,7 +226,8 @@ The first public release.
 - Stopping a reply early now closes the connection, so Ollama stops generating it.
 - `AGENTS.md` or `SMOLCODER.md` is loaded only if it's a file inside the project. Before, a symlink in a cloned repo could pull another file, outside the project, into the system prompt.
 
-[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/wchawkins/pumila/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/wchawkins/pumila/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wchawkins/pumila/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wchawkins/pumila/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/wchawkins/pumila/compare/v0.4.0...v0.5.0
