@@ -153,17 +153,21 @@ A measured row's context is used by itself. Its model isn't, since it may not be
 
 ### Bigger Macs
 
-Measured on a 64 GB Mac (Apple M5 Pro) in December 2026, thinking off. Tiers 1–3 ran at 16K with the same seeds as the 16 GB run, three trials each; tiers 4–5 ran at 128K, three trials each. On a Mac with 64 GB or more, `pumila setup` suggests `qwen4:35b-a3b-nvfp4`; for the others, set `model` in your config.
+Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24, thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `qwen4:35b-a3b-nvfp4`; for the others, set `model` in your config.
 
-| Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed | Time, tiers 1–3 |
-|---|---|---|---|---|---|---|
-| `qwen4:35b-a3b-nvfp4` | 35 GB | 66/69 | 11/12 | 8/15 | 73 tokens/s | 24 min |
-| `qwen3-coder-next`, NVFP4 (see below) | 45 GB | 66/69 | 10/12 | 7/15 | 65 tokens/s | 24 min |
-| `qwen3.5:9b` | 7.6 GB | 58/69 | 5/12 | tier 4: 1/3 (one trial) | 69 tokens/s | 37 min |
+| Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed |
+|---|---|---|---|---|---|
+| `qwen4:35b-a3b-nvfp4` | 35.9 GB | 66/69 | 12/12 | 15/30 | 77 tokens/s |
+| `qwen3-coder-next`, NVFP4 (see below) | 45.5 GB | 67/69 | 10/12 | 12/30 | 68 tokens/s |
+| `qwen3.8:27b-mxfp8` | 30.4 GB | 66/69 | 12/12 | 13/30 | 35 tokens/s |
+| `qwen3.5:9b` | 7.6 GB | 60/69 | 8/12 | 4/30 | 76 tokens/s |
+| `flint-1.1:40b-a2b-nvfp4` | 23.6 GB | 57/69 | 6/12 | 2/30 | 23 tokens/s |
+| `gpt-oss:20b` | 13.8 GB | 49/69 | 3/12 | 3/30 | 65 tokens/s |
 
 - **64K is the default context on 64 GB.** In sessions of eight requests to one agent (`evals/sessions`, three tries each), `qwen4:35b-a3b-nvfp4` passed about as many requests at 32K, 64K and 128K, and finished them about twice as fast at 64K as at 32K, which trims the conversation far more often.
-- **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 all three pass nearly everything. It's the model, not the memory: `qwen3.5:9b` at 128K scored the same on tiers 1–3 as at 16K (58/69).
-- **`qwen3.5:9b` scores the same on either Mac** (59/69 on 16 GB, 58/69 on 64 GB); the 64 GB Mac runs it more than twice as fast (37 min against 97 min for tiers 1–3).
+- **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 the top four pass nearly everything. It's the model, not the memory: `qwen3.5:9b` scored about the same on tiers 1–3 at 16K, 64K and 128K (58, 60 and 58 of 69).
+- **`qwen4:35b-a3b-nvfp4` is the pick:** as accurate as the best and the fastest. `qwen3.8:27b-mxfp8` matches it on accuracy at half the speed. `flint-1.1` and `gpt-oss:20b` fall behind: the repeat guard stopped flint 10 times, and gpt-oss often ends a task before it's done.
+- **`qwen3.5:9b` scores the same on either Mac** (59/69 on 16 GB, 58/69 on 64 GB, both at 16K); the 64 GB Mac runs it more than twice as fast (37 min against 97 min for tiers 1–3).
 - **`qwen3-coder-next` was measured as an NVFP4 build made with `ollama create --quantize nvfp4`** from Qwen's own weights. The library's `qwen3-coder-next` tag is another build and hasn't been measured. Loading it on the 64 GB Mac needed a larger GPU memory limit: `sudo sysctl iogpu.wired_limit_mb=58000`, which resets at reboot.
 - **Thinking on didn't help:** `qwen4:35b-a3b-nvfp4` scored 11/12 and 10/12 on tier 3 at two thinking levels (tried with a test build: pumila has no level setting), against 11/12 with it off, and took 17–24 minutes against 13. Not final: pumila's loop guard sometimes cuts off long reasoning, an open issue.
 - **Not measured yet:** Macs with 24–48 GB, and how much memory each model needs. On the 64 GB Mac, Ollama's MLX runner grows its cache into the memory it has, so its peak there (up to 82 GB reported) says nothing about a smaller Mac.
@@ -175,9 +179,9 @@ On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps k
 | Model | Size | Notes |
 |---|---|---|
 | `qwen3.5:9b` | 7.6 GB | **Default.** Tools, thinking, vision, 256K context; reliable native tool calls in our tests |
-| `gemma4:12b-it-qat` | 7.2 GB | Stronger on some coding benchmarks; about half the speed of qwen3.5:9b on a 16 GB Mac |
-| `gemma4:e4b` | 9.5 GB | Fast everyday chat |
-| `qwen3.5:4b` | 4.0 GB | Lightweight; for 8 GB machines |
+| `gemma4:12b-it-qat` | 7.2 GB | Passed 47 of 69 tier 1–3 runs on a 16 GB Mac, at less than half the speed of qwen3.5:9b |
+| `gemma4:e4b` | 9.5 GB | The fastest on a 16 GB Mac (56 tokens/s), but passed only 34 of 69 tier 1–3 runs |
+| `qwen3.5:4b` | 4.0 GB | Lightweight, for 8 GB machines. Passed 40 of 69 tier 1–3 runs, measured on a 16 GB Mac |
 
 Measured on a Mac with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
@@ -210,22 +214,32 @@ roles = { debug = ["gemma4:12b-it-qat", "qwen3.5:9b"] }   # best first, per cate
 
 ## Evals
 
-`pumila eval` runs the agent on a ladder of 26 realistic tasks in five tiers, from one-file fixes to apps built from scratch. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/pumila/blob/main/evals/README.md) for the tasks and [evals/ISSUES.md](https://github.com/wchawkins/pumila/blob/main/evals/ISSUES.md) for what still fails.
+`pumila eval` runs the agent on a ladder of 28 realistic tasks in five tiers, from one-file fixes to apps built from scratch. Hidden tests score each one, and the model's claims don't count. See [evals/README.md](https://github.com/wchawkins/pumila/blob/main/evals/README.md) for the tasks and [evals/ISSUES.md](https://github.com/wchawkins/pumila/blob/main/evals/ISSUES.md) for what still fails.
 
-Results on a Mac with 16 GB, thinking off, 16K context (December 2026):
+The tiers:
 
-| Tier | What it tests | `qwen3.5:9b` | `gemma4:12b-it-qat` |
-|---|---|---|---|
-| 1 | One file, and the task says where | 20/21 | 6/7 |
-| 2 | Find and fix in a small project | 27/30 | 10/10 |
-| 3 | Changes across a 650-line project | 8/12 | 0/4 |
-| 4 | A project too big to read whole, or a web app from scratch | 2/3 | 1/3 |
-| 5 | Long tasks with many requirements | 0/2 | 1/2 |
+1. One file, and the task says where.
+2. Find and fix in a small project.
+3. Changes across a 650-line project.
+4. A project too big to read whole, or a web app from scratch.
+5. Long tasks with many requirements.
 
-qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial of everything. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
+Results on a Mac with 16 GB, thinking off, 16K context, three trials of each task (December 2026):
 
-- **Tiers 1–2 are where pumila should be dependable.** qwen's misses there are one task, `traceback-keyerror`, where it drops a required conversion and reports success, plus one timeout.
-- **`qwen3.5:9b` is the default:** about as accurate as gemma4 on the easy tiers, and it generates over twice as fast (about 32 tokens/s against 13). gemma4 runs out of time first: five of its eight failures are timeouts.
+| Model | Tier 1 | Tier 2 | Tier 3 | Tiers 1–3 | Speed |
+|---|---|---|---|---|---|
+| `qwen3.5:9b` | 26/27 | 27/30 | 6/12 | 59/69 | 31 tokens/s |
+| `ornith:9b` | 20/27 | 28/30 | 6/12 | 54/69 | 18 tokens/s |
+| `mimo-v2.6:9b` | 20/27 | 25/30 | 6/12 | 51/69 | 15 tokens/s |
+| `gpt-oss:20b` | 21/27 | 22/30 | 4/12 | 47/69 | 24 tokens/s |
+| `gemma4:12b-it-qat` | 21/27 | 25/30 | 1/12 | 47/69 | 13 tokens/s |
+| `qwen3.5:4b` | 17/27 | 22/30 | 1/12 | 40/69 | 25 tokens/s |
+| `gemma4:e4b` | 17/27 | 17/30 | 0/12 | 34/69 | 56 tokens/s |
+
+On tiers 4–5 at 32K, `qwen3.5:9b` passed 2 of 15. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
+
+- **Tiers 1–2 are where pumila should be dependable.** `qwen3.5:9b`'s misses there are mostly one task, `traceback-keyerror`, where it drops a required conversion and reports success.
+- **`qwen3.5:9b` is the default:** the most accurate on a 16 GB Mac, and faster than every model but `gemma4:e4b`, which passes far fewer tasks. gemma4:12b runs out of time first: 13 of its 22 failures are timeouts.
 - **Tiers 4–5 mark the ceiling** of a small local model; they aren't tuned for.
 
 ## Roadmap
@@ -247,7 +261,7 @@ qwen ran three trials of tiers 1–3 and one of tiers 4–5; gemma ran one trial
    - **Relative paths in commands.** Stop the model prefixing commands with `cd <absolute path>`, which costs time and sometimes points at the wrong folder.
    - **A right-sized reply reserve.** Hold back less of the context for the model's reply, for fewer trims and summaries.
    - **Runtime settings in `pumila setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
-9. Larger Macs: measure a 32K context and bigger models on a Mac with 64 GB, and mark each memory row in [Which model for your Mac?](https://github.com/wchawkins/pumila#which-model-for-your-mac) measured once it is.
+9. ~~Larger Macs: measure context sizes and bigger models on a Mac with 64 GB~~ Done: the 64 GB row is measured (64K, `qwen4:35b-a3b-nvfp4`). Macs with 24–48 GB aren't measured yet.
 
 ## Contributing
 
