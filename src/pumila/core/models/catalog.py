@@ -2,7 +2,7 @@
 
 Sizes are the download sizes on ollama.com/library (checked December 2026; recheck at each release). Where a tag
 shows a range, the larger one: a Mac gets the MLX build, which is the larger, and setup checks disk space with it.
-qwen4:35b-a3b-nvfp4's size is the sum of its layers in Ollama's registry.
+The sizes of qwen4:35b-a3b-nvfp4 and muse-glimmer-1.5:30b-nvfp4 are the sums of their layers in Ollama's registry.
 "tested" means measured on the eval ladder (evals/ISSUES.md); the others are reasonable picks that
 haven't been.
 """
@@ -28,7 +28,11 @@ SUGGESTED: tuple[SuggestedModel, ...] = (
     SuggestedModel("qwen3.5:9b", 7.6, 16, "best all-rounder", tested=True, default=True),
     SuggestedModel("gemma4:12b-it-qat", 7.2, 16, "less accurate and slower than qwen3.5:9b in our tests", tested=True),
     SuggestedModel("qwen3.5:4b", 4.0, 8, "lightweight, for 8 GB machines"),
-    SuggestedModel("qwen4:35b-a3b-nvfp4", 35.9, 64, "for 64 GB Macs: passes more of the bigger tasks", tested=True),
+    SuggestedModel("muse-glimmer-1.5:30b-nvfp4", 19.3, 64,
+                   "for 64 GB Macs: the most accurate in our tests, slower in long sessions; always thinks",
+                   tested=True),
+    SuggestedModel("qwen4:35b-a3b-nvfp4", 35.9, 64, "for 64 GB Macs: faster than muse-glimmer-1.5, less accurate",
+                   tested=True),
 )
 
 
@@ -62,9 +66,10 @@ TIERS: tuple[MachineTier, ...] = (
     MachineTier(15, "16 GB", "qwen3.5:9b", 16384, True,
                 "measured on a 16 GB Mac; a 32K context ran it out of GPU memory"),
     MachineTier(23, "24–48 GB", "qwen3.5:9b", 32768, False, "a 32K context means fewer trims of earlier steps"),
-    MachineTier(63, "64 GB or more", "qwen4:35b-a3b-nvfp4", 65536, True,
-                "measured on a 64 GB Mac: in long sessions 64K was as accurate as 32K and 128K, "
-                "and about twice as fast as 32K", largest_ctx=131072),
+    MachineTier(63, "64 GB or more", "muse-glimmer-1.5:30b-nvfp4", 65536, True,
+                "measured on a 64 GB Mac: muse-glimmer-1.5 passed all 48 requests of the long sessions at 64K "
+                "(qwen4: 21 to 35), and in qwen4's sessions 64K was as accurate as 32K and 128K and about "
+                "twice as fast as 32K", largest_ctx=131072),
 )
 
 

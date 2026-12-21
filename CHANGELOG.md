@@ -5,6 +5,7 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 ## [Unreleased]
 
 ### Changed
+- On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` (a 19.3 GB download) in place of `qwen4:35b-a3b-nvfp4`, which it still offers as the faster choice. In long sessions of eight requests at 64K, muse passed all 48 requests in three tries, against 21 to 35 for qwen4, and it passed all 30 runs of tiers 4–5 against 15. It took about twice as long or more, and it always thinks. Your config is unchanged.
 - Model suggestions follow the measurements on a 16 GB Mac. The web UI no longer lists `gemma4:e4b`: fast, but it passed 34 of 69 tier 1–3 runs, against 59 for `qwen3.5:9b`. `gemma4:12b-it-qat` is no longer described as higher quality: it passed 47 of 69, more slowly.
 
 ## [0.8.0] - 2026-12-20
