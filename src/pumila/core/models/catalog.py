@@ -26,8 +26,7 @@ class SuggestedModel:
 
 SUGGESTED: tuple[SuggestedModel, ...] = (
     SuggestedModel("qwen3.5:9b", 7.6, 16, "best all-rounder", tested=True, default=True),
-    SuggestedModel("gemma4:e4b", 9.5, 16, "fast"),
-    SuggestedModel("gemma4:12b-it-qat", 7.2, 16, "higher quality, about half the speed", tested=True),
+    SuggestedModel("gemma4:12b-it-qat", 7.2, 16, "less accurate and slower than qwen3.5:9b in our tests", tested=True),
     SuggestedModel("qwen3.5:4b", 4.0, 8, "lightweight, for 8 GB machines"),
     SuggestedModel("qwen4:35b-a3b-nvfp4", 35.9, 64, "for 64 GB Macs: passes more of the bigger tasks", tested=True),
 )

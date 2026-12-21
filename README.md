@@ -180,7 +180,6 @@ On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps k
 |---|---|---|
 | `qwen3.5:9b` | 7.6 GB | **Default.** Tools, thinking, vision, 256K context; reliable native tool calls in our tests |
 | `gemma4:12b-it-qat` | 7.2 GB | Passed 47 of 69 tier 1–3 runs on a 16 GB Mac, at less than half the speed of qwen3.5:9b |
-| `gemma4:e4b` | 9.5 GB | The fastest on a 16 GB Mac (56 tokens/s), but passed only 34 of 69 tier 1–3 runs |
 | `qwen3.5:4b` | 4.0 GB | Lightweight, for 8 GB machines. Passed 40 of 69 tier 1–3 runs, measured on a 16 GB Mac |
 
 Measured on a Mac with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
