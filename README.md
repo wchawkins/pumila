@@ -145,7 +145,7 @@ On an Apple Silicon Mac the GPU shares the system memory, so memory decides the 
 | 8 GB | `qwen3.5:4b` | 8K | No |
 | 16 GB | `qwen3.5:9b` | 16K | Yes, on the eval ladder |
 | 24–48 GB | `qwen3.5:9b` | 32K | No |
-| 64 GB or more | `qwen4:35b-a3b-nvfp4` | 64K | Yes, on a 64 GB Mac |
+| 64 GB or more | `muse-glimmer-1.5:30b-nvfp4` | 64K | Yes, on a 64 GB Mac |
 
 A measured row's context is used by itself. Its model isn't, since it may not be installed: `pumila setup` offers to download it and make it your default. For the other rows, `pumila setup` suggests the row's model and context size and changes your config only after a yes. Your config and flags always win, and `/context` changes the size for a session.
 
@@ -153,10 +153,11 @@ A measured row's context is used by itself. Its model isn't, since it may not be
 
 ### Bigger Macs
 
-Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24, thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `qwen4:35b-a3b-nvfp4`; for the others, set `model` in your config.
+Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`muse-glimmer-1.5`: 0.40.25), thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` and offers `qwen4:35b-a3b-nvfp4` too; for the others, set `model` in your config.
 
 | Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed |
 |---|---|---|---|---|---|
+| `muse-glimmer-1.5:30b-nvfp4` | 19.3 GB | 66/69 | 12/12 | 30/30 | 53 tokens/s |
 | `qwen4:35b-a3b-nvfp4` | 35.9 GB | 66/69 | 12/12 | 15/30 | 77 tokens/s |
 | `qwen3-coder-next`, NVFP4 (see below) | 45.5 GB | 67/69 | 10/12 | 12/30 | 68 tokens/s |
 | `qwen3.8:27b-mxfp8` | 30.4 GB | 66/69 | 12/12 | 13/30 | 35 tokens/s |
@@ -166,10 +167,12 @@ Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24, thi
 
 - **64K is the default context on 64 GB.** In sessions of eight requests to one agent (`evals/sessions`, three tries each), `qwen4:35b-a3b-nvfp4` passed about as many requests at 32K, 64K and 128K, and finished them about twice as fast at 64K as at 32K, which trims the conversation far more often.
 - **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 the top four pass nearly everything. It's the model, not the memory: `qwen3.5:9b` scored about the same on tiers 1–3 at 16K, 64K and 128K (58, 60 and 58 of 69).
-- **`qwen4:35b-a3b-nvfp4` is the pick:** as accurate as the best and the fastest. `qwen3.8:27b-mxfp8` matches it on accuracy at half the speed. `flint-1.1` and `gpt-oss:20b` fall behind: the repeat guard stopped flint 10 times, and gpt-oss often ends a task before it's done.
+- **`muse-glimmer-1.5:30b-nvfp4` is the pick:** it passed every tier 4–5 run and, in the long sessions at 64K, all 48 requests in three tries; `qwen4:35b-a3b-nvfp4` passed 21 to 35 of 48 in four such tests, and `qwen3.8:27b-mxfp8` 28 in one. One more try at macOS's standard GPU memory limit (without the `sysctl` below) passed all 16 requests, peaking at 50 GB, with no step-down.
+- **It's slower:** the sessions took it 124 minutes against 23 to 54 for `qwen4`. Most of that is Ollama 0.40.25 reading the whole prompt again when it fails to restore its prompt cache, which happened in every `muse` run and in none of the other models' runs on 0.40.24; we don't yet know which of the two causes it. `qwen4:35b-a3b-nvfp4` stays on the list as the faster choice: as accurate on tiers 1–3 and the fastest. `qwen3.8:27b-mxfp8` matches it on accuracy at half the speed. `flint-1.1` and `gpt-oss:20b` fall behind: the repeat guard stopped flint 10 times, and gpt-oss often ends a task before it's done.
 - **`qwen3.5:9b` scores the same on either Mac** (59/69 on 16 GB, 58/69 on 64 GB, both at 16K); the 64 GB Mac runs it more than twice as fast (37 min against 97 min for tiers 1–3).
 - **`qwen3-coder-next` was measured as an NVFP4 build made with `ollama create --quantize nvfp4`** from Qwen's own weights. The library's `qwen3-coder-next` tag is another build and hasn't been measured. Loading it on the 64 GB Mac needed a larger GPU memory limit: `sudo sysctl iogpu.wired_limit_mb=58000`, which resets at reboot.
-- **Thinking on didn't help:** `qwen4:35b-a3b-nvfp4` scored 11/12 and 10/12 on tier 3 at two thinking levels (tried with a test build: pumila has no level setting), against 11/12 with it off, and took 17–24 minutes against 13. Not final: pumila's loop guard sometimes cuts off long reasoning, an open issue.
+- **`muse-glimmer-1.5` always thinks:** Ollama can't turn it off, so all its runs had thinking on.
+- **Thinking on didn't help `qwen4`:** `qwen4:35b-a3b-nvfp4` scored 11/12 and 10/12 on tier 3 at two thinking levels (tried with a test build: pumila has no level setting), against 11/12 with it off, and took 17–24 minutes against 13. Not final: pumila's loop guard sometimes cuts off long reasoning, an open issue.
 - **Not measured yet:** Macs with 24–48 GB, and how much memory each model needs. On the 64 GB Mac, Ollama's MLX runner grows its cache into the memory it has, so its peak there (up to 82 GB reported) says nothing about a smaller Mac.
 
 ### Suggested models
@@ -260,7 +263,7 @@ On tiers 4–5 at 32K, `qwen3.5:9b` passed 2 of 15. Every run, and results from 
    - **Relative paths in commands.** Stop the model prefixing commands with `cd <absolute path>`, which costs time and sometimes points at the wrong folder.
    - **A right-sized reply reserve.** Hold back less of the context for the model's reply, for fewer trims and summaries.
    - **Runtime settings in `pumila setup --check`.** Report whether Ollama's flash attention and KV-cache settings are on (matters most for gemma).
-9. ~~Larger Macs: measure context sizes and bigger models on a Mac with 64 GB~~ Done: the 64 GB row is measured (64K, `qwen4:35b-a3b-nvfp4`). Macs with 24–48 GB aren't measured yet.
+9. ~~Larger Macs: measure context sizes and bigger models on a Mac with 64 GB~~ Done: the 64 GB row is measured (64K, `muse-glimmer-1.5:30b-nvfp4`). Macs with 24–48 GB aren't measured yet.
 
 ## Contributing
 
