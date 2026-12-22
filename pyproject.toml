@@ -57,7 +57,8 @@ packages = ["src/pumila"]
 # The source archive: what's needed to build, test and run the evals. Listed explicitly, so local files
 # (eval results, data/, .venv, notes) can never slip in, whatever .gitignore says.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "evals/README.md", "evals/ISSUES.md", "evals/lib.sh", "evals/tasks", "evals/projects", "README.md", "CHANGELOG.md",
+only-include = ["src", "tests", "evals/README.md", "evals/ISSUES.md", "evals/lib.sh", "evals/tasks", "evals/projects",
+                "evals/sessions", "evals/realwork", "README.md", "CHANGELOG.md",
                 "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "NOTICE", "pyproject.toml", ".gitattributes",
                 "install.sh", "install.ps1", "run.sh", "run.ps1"]
 

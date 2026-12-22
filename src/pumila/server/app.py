@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..core import store, system
+from ..core.config import load_config
 from ..core.llm import OllamaBackend, OllamaError
 from ..core.models import ModelManager
 from ..core.models.catalog import suggested_for
@@ -157,8 +158,11 @@ def create_app(backend: OllamaBackend | None = None, token: str | None = None,
 
     @app.post("/api/models/activate")
     async def activate(req: ActivateReq):
+        # Without a size: the one the agent will ask for (this Mac's tier, the user's config), or Ollama
+        # would load the model a second time when a project is opened.
+        num_ctx = req.num_ctx if req.num_ctx is not None else load_config().num_ctx
         try:
-            return await models.activate(req.name, req.num_ctx)
+            return await models.activate(req.name, num_ctx)
         except OllamaError as e:
             raise HTTPException(e.status, e.message) from e
         except httpx.HTTPError as e:

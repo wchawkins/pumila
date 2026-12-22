@@ -6,6 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from pumila.core import system
 from pumila.core.llm import OllamaBackend
 from pumila.server.app import UNREACHABLE, create_app
 
@@ -64,6 +65,14 @@ def test_activate_reloads_a_model_left_at_another_context(client, mock):
     r = client.post("/api/models/activate", json={"name": "qwen3.5:9b", "num_ctx": 16384}).json()
     assert "reloaded_from_ctx" not in r
     assert mock.LOADS == [("qwen3.5:9b", 16384)]
+
+
+@pytest.mark.parametrize(("ram", "ctx"), [(16.0, 16384), (64.0, 65536)])
+def test_activate_without_a_size_loads_at_the_agents_context(client, mock, monkeypatch, ram, ctx):
+    # The web page's Load button with no project open: on a 64 GB Mac the agent runs at 64K.
+    monkeypatch.setattr(system, "unified_memory_gb", lambda: ram)
+    client.post("/api/models/activate", json={"name": "qwen3.5:9b"})
+    assert mock.LOADS == [("qwen3.5:9b", ctx)]
 
 
 def test_activate_missing_model_gives_readable_404(client):
