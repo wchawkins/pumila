@@ -240,7 +240,7 @@ Results on a Mac with 16 GB, thinking off, 16K context, three trials of each tas
 | `qwen3.5:4b` | 17/27 | 22/30 | 1/12 | 40/69 | 25 tokens/s |
 | `gemma4:e4b` | 17/27 | 17/30 | 0/12 | 34/69 | 57 tokens/s |
 
-On tiers 4–5 at 32K, `gemma4:12b-it-qat` passed 4 of 15, `qwen3.5:9b` 2, and `ornith:9b` and `gpt-oss:20b` 1 each. `mimo-v2.6:9b` ran out of GPU memory in 3 of its 15 runs, so it has no score there. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
+On tiers 4–5 at 32K, `gemma4:12b-it-qat` passed 4 of 15, `qwen3.5:9b` 2, `ornith:9b` and `gpt-oss:20b` 1 each, and `qwen3.5:4b` and `gemma4:e4b` none. `mimo-v2.6:9b` ran out of GPU memory in 3 of its 15 runs, so it has no score there. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
 
 - **Tiers 1–2 are where pumila should be dependable.** `qwen3.5:9b`'s misses there are mostly one task, `traceback-keyerror`, where it drops a required conversion and reports success.
 - **`qwen3.5:9b` is the default:** the most accurate on tiers 1–3 on a 16 GB Mac, and faster than every model but `gemma4:e4b`, which passes far fewer tasks. gemma4:12b runs out of time first: 13 of its 22 failures are timeouts.
