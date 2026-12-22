@@ -6,7 +6,7 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 
 ## Setup
 
-You need Python 3.11+, git and [Ollama](https://ollama.com). Ollama is only needed for live runs; the tests use a fake.
+You need Python 3.11+, git and [Ollama](https://ollama.com). Ollama is only needed for live runs; the tests use a fake. The `python3` that comes with macOS is older: check with `python3 --version`, and get a newer one from [python.org](https://www.python.org/downloads/).
 
 **macOS and Linux:**
 

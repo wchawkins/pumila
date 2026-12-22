@@ -2,7 +2,6 @@
 
 // Preferred model when a chat has none and nothing was picked before (if installed).
 const DEFAULT_MODEL = "qwen3.5:9b";
-const AGENT_NUM_CTX = 16384;     // core/config.py's default: what a model loaded for the agent should use
 
 // Suggested models come from the server (core/models/catalog.py), the same list `pumila setup` uses.
 let SUGGESTED = [];
@@ -432,7 +431,7 @@ async function loadModelHere(name) {
     } else if (!agent) {
       await setConvModel(name);
     } else {
-      await api("/api/models/activate", { method: "POST", body: { name, num_ctx: AGENT_NUM_CTX } });
+      await api("/api/models/activate", { method: "POST", body: { name } });    // the server knows the agent's context
     }
   } catch (e) { alertInline(e.message); }
   state.loading = null;

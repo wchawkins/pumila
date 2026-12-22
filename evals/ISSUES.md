@@ -1,6 +1,6 @@
 # Issues
 
-What stops smolcoder from finishing tasks, from the eval ladder and from hands-on use. Each issue says where it was seen and how often. Fixes follow the cycle in [README.md](README.md#measuring-a-change): at most 5 per cycle, each measured on the same seeds.
+What stops pumila (smolcoder until 0.4.0) from finishing tasks, from the eval ladder and from hands-on use. Each issue says where it was seen and how often. Fixes follow the cycle in [README.md](README.md#measuring-a-change): at most 5 per cycle, each measured on the same seeds.
 
 **Cause classes:** **T**, a tool, guard or runner problem (fixable in code); **P**, a prompt problem (fixable, measured carefully); **M**, the model's ceiling (recorded, not worked on).
 

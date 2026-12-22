@@ -3,7 +3,7 @@
 **An on-prem code agent built for small local models on Apple Silicon Macs: the Mac mini and the smaller Mac Studio.**
 
 pumila runs entirely on your own hardware through [Ollama](https://ollama.com). No cloud API, no telemetry.
-It's designed around what small models (roughly 4–14B parameters) can do reliably in a Mac's shared memory, and it's measured on a 16 GB Mac. It also runs on Linux and Windows:
+It's designed around what small models (roughly 4–35B parameters) can do reliably in a Mac's shared memory, and it's measured on 16 GB and 64 GB Macs. It also runs on Linux and Windows:
 
 - **One model in memory at a time.** Switching models unloads the others first, so they never compete for GPU memory.
 - **Edits small models get right:** search/replace edits that tolerate indentation slips and quote the closest lines when they miss, line-windowed file reads, trimmed tool output, and a cheap repo map.
@@ -153,7 +153,7 @@ A measured row's context is used by itself. Its model isn't, since it may not be
 
 ### Bigger Macs
 
-Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`muse-glimmer-1.5`: 0.40.25), thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` and offers `qwen4:35b-a3b-nvfp4` too; for the others, set `model` in your config.
+Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`muse-glimmer-1.5`: 0.40.25; tiers 4–5 of `qwen4` and `qwen3-coder-next`: 0.40.22), thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` and offers `qwen4:35b-a3b-nvfp4` too; for the others, set `model` in your config.
 
 | Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed |
 |---|---|---|---|---|---|
@@ -168,7 +168,7 @@ Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`mu
 - **64K is the default context on 64 GB.** In sessions of eight requests to one agent (`evals/sessions`, three tries each), `qwen4:35b-a3b-nvfp4` passed about as many requests at 32K, 64K and 128K, and finished them about twice as fast at 64K as at 32K, which trims the conversation far more often.
 - **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 the top four pass nearly everything. It's the model, not the memory: `qwen3.5:9b` scored about the same on tiers 1–3 at 16K, 64K and 128K (58, 60 and 58 of 69).
 - **`muse-glimmer-1.5:30b-nvfp4` is the pick:** it passed every tier 4–5 run and, in the long sessions at 64K, all 48 requests in three tries; `qwen4:35b-a3b-nvfp4` passed 21 to 35 of 48 in four such tests, and `qwen3.8:27b-mxfp8` 28 in one. One more try at macOS's standard GPU memory limit (without the `sysctl` below) passed all 16 requests, peaking at 50 GB, with no step-down.
-- **It's slower:** the sessions took it 124 minutes against 23 to 54 for `qwen4`. Most of that is Ollama 0.40.25 reading the whole prompt again when it fails to restore its prompt cache, which happened in every `muse` run and in none of the other models' runs on 0.40.24; we don't yet know which of the two causes it. `qwen4:35b-a3b-nvfp4` stays on the list as the faster choice: as accurate on tiers 1–3 and the fastest. `qwen3.8:27b-mxfp8` matches it on accuracy at half the speed. `flint-1.1` and `gpt-oss:20b` fall behind: the repeat guard stopped flint 10 times, and gpt-oss often ends a task before it's done.
+- **It's slower:** the sessions took it 124 minutes against 23 to 54 for `qwen4`. Most of that is Ollama reading the whole prompt again when it fails to restore its prompt cache. That happened in every `muse` run and in no other model's we logged, `qwen3.8:27b-mxfp8` on the same Ollama 0.40.25 included, so it's specific to `muse`. `qwen4:35b-a3b-nvfp4` stays on the list as the faster choice: as accurate on tiers 1–3 and the fastest. `qwen3.8:27b-mxfp8` matches it on accuracy at half the speed. `flint-1.1` and `gpt-oss:20b` fall behind: the repeat guard stopped flint 10 times, and gpt-oss often ends a task before it's done.
 - **`qwen3.5:9b` scores the same on either Mac** (59/69 on 16 GB, 58/69 on 64 GB, both at 16K); the 64 GB Mac runs it more than twice as fast (37 min against 97 min for tiers 1–3).
 - **`qwen3-coder-next` was measured as an NVFP4 build made with `ollama create --quantize nvfp4`** from Qwen's own weights. The library's `qwen3-coder-next` tag is another build and hasn't been measured. Loading it on the 64 GB Mac needed a larger GPU memory limit: `sudo sysctl iogpu.wired_limit_mb=58000`, which resets at reboot.
 - **`muse-glimmer-1.5` always thinks:** Ollama can't turn it off, so all its runs had thinking on.
@@ -177,13 +177,15 @@ Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`mu
 
 ### Suggested models
 
-On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest these (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026; where a tag lists a range, this is the larger size, the build a Mac downloads:
+On a 16 GB Mac, keep the model file at or under ~10 GB so the OS and your apps keep enough memory. `pumila setup` and the web UI suggest the ones that fit your Mac (the list lives in `core/models/catalog.py`). Sizes are from ollama.com/library, checked December 2026; where a tag lists a range, this is the larger size, the build a Mac downloads:
 
 | Model | Size | Notes |
 |---|---|---|
 | `qwen3.5:9b` | 7.6 GB | **Default.** Tools, thinking, vision, 256K context; reliable native tool calls in our tests |
 | `gemma4:12b-it-qat` | 7.2 GB | Passed 47 of 69 tier 1–3 runs on a 16 GB Mac, at less than half the speed of qwen3.5:9b |
 | `qwen3.5:4b` | 4.0 GB | Lightweight, for 8 GB machines. Passed 40 of 69 tier 1–3 runs, measured on a 16 GB Mac |
+| `muse-glimmer-1.5:30b-nvfp4` | 19.3 GB | For 64 GB Macs, and the pick there: the most accurate in our tests, slower in long sessions; always thinks |
+| `qwen4:35b-a3b-nvfp4` | 35.9 GB | For 64 GB Macs: faster than `muse-glimmer-1.5`, passes fewer of the hardest tasks |
 
 Measured on a Mac with 16 GB: `qwen3.5:9b` generates about 30 tokens/s and loads in about 5 s; `gemma4:12b-it-qat` generates about 13 tokens/s.
 
@@ -236,12 +238,12 @@ Results on a Mac with 16 GB, thinking off, 16K context, three trials of each tas
 | `gpt-oss:20b` | 21/27 | 22/30 | 4/12 | 47/69 | 24 tokens/s |
 | `gemma4:12b-it-qat` | 21/27 | 25/30 | 1/12 | 47/69 | 13 tokens/s |
 | `qwen3.5:4b` | 17/27 | 22/30 | 1/12 | 40/69 | 25 tokens/s |
-| `gemma4:e4b` | 17/27 | 17/30 | 0/12 | 34/69 | 56 tokens/s |
+| `gemma4:e4b` | 17/27 | 17/30 | 0/12 | 34/69 | 57 tokens/s |
 
-On tiers 4–5 at 32K, `qwen3.5:9b` passed 2 of 15. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
+On tiers 4–5 at 32K, `gemma4:12b-it-qat` passed 4 of 15, `qwen3.5:9b` 2, and `ornith:9b` and `gpt-oss:20b` 1 each. `mimo-v2.6:9b` ran out of GPU memory in 3 of its 15 runs, so it has no score there. Every run, and results from Macs with more memory, are on [pumila.dev/benchmarks](https://pumila.dev/benchmarks/).
 
 - **Tiers 1–2 are where pumila should be dependable.** `qwen3.5:9b`'s misses there are mostly one task, `traceback-keyerror`, where it drops a required conversion and reports success.
-- **`qwen3.5:9b` is the default:** the most accurate on a 16 GB Mac, and faster than every model but `gemma4:e4b`, which passes far fewer tasks. gemma4:12b runs out of time first: 13 of its 22 failures are timeouts.
+- **`qwen3.5:9b` is the default:** the most accurate on tiers 1–3 on a 16 GB Mac, and faster than every model but `gemma4:e4b`, which passes far fewer tasks. gemma4:12b runs out of time first: 13 of its 22 failures are timeouts.
 - **Tiers 4–5 mark the ceiling** of a small local model; they aren't tuned for.
 
 ## Roadmap
