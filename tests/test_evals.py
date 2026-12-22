@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import platform
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -186,6 +188,47 @@ async def test_relative_paths_and_a_replaced_results_file(mock_ollama_host, mock
     with pytest.raises(evals.TaskError, match="already has results"):
         (tmp_path / "results" / "results.jsonl").write_text("{}\n")
         await evals.run_suite(tasks, opts, out, LIB, lambda s: None, lambda r: None)
+
+
+async def test_commands_use_the_checks_python(mock_ollama_host, mock, tmp_path, monkeypatch):
+    """E15: the 64 GB Mac's own python3 is 3.9, which couldn't import pagekit's tomllib."""
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "python3").write_text("#!/bin/sh\necho 'Python 2.7'\n", newline="\n")
+    (old / "python3").chmod(0o755)
+    monkeypatch.setenv("PATH", str(old) + os.pathsep + os.environ["PATH"])
+    before = os.environ["PATH"]
+    version = platform.python_version()
+    task = make_task(tmp_path / "tasks", category="explain", check=f'answer_has "{version}"')
+    mock.SCRIPT[:] = [tc("run_command", command="python3 -V"), say(f"Python {version}")]
+    out = tmp_path / "results"
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    [res] = await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert res.passed, res.check_output
+    transcript = (out / "transcripts" / "fix-add--qwen3.5_9b--0.jsonl").read_text(encoding="utf-8")
+    assert transcript.count(f"Python {version}") == 2 and "2.7" not in transcript      # the command and the answer
+    assert json.loads((out / "run.json").read_text())["python"] == version
+    assert os.environ["PATH"] == before
+
+
+async def test_a_run_stops_when_a_shared_project_fails_its_own_tests(mock_ollama_host, mock, tmp_path):
+    project = tmp_path / "projects" / "shop"
+    (project / "tests").mkdir(parents=True)
+    (project / "calc.py").write_text("import no_such_module\n")
+    (project / "tests" / "__init__.py").write_text("")
+    (project / "tests" / "test_calc.py").write_text(HIDDEN)
+    task = make_task(tmp_path / "tasks", files={"calc.py": BUGGY, "tests/__init__.py": ""}, meta='base = "shop"\n')
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    out = tmp_path / "results"
+    with pytest.raises(evals.TaskError, match="(?s)shop's own tests fail.*no_such_module"):
+        await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert not out.exists() and not mock.LOADS and not mock.REQUESTS       # before anything started
+
+    (project / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    mock.SCRIPT[:] = [tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"),
+                      say("Fixed.")]
+    [res] = await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert res.passed, res.check_output            # the task's own bug doesn't count
 
 
 async def test_a_server_started_in_an_eval_run_is_stopped(mock_ollama_host, mock, tmp_path, monkeypatch):

@@ -20,7 +20,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 - **Settings:** every model gets the same ones. Mode is `full-auto`, `num_ctx` is 16384, thinking is off (`--think` turns it on) and temperature is 0.2.
 - **Trials:** each trial uses a fixed seed (`--seed`, plus the trial number), so a rerun with the same prompts is comparable. `--trials 2` runs every task twice with different seeds. Use it before trusting a small gap.
 - **Output** goes to `evals/results/<time>/`, which git ignores:
-  - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), the machine (OS, memory, chip) and the Ollama version.
+  - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), the machine (OS, memory, chip), the Ollama version and the version of the agent's `python3`.
   - `results.jsonl`: one line per run.
   - `summary.md`: the report.
   - `transcripts/`: every event the agent produced.
@@ -114,7 +114,7 @@ evals/tasks/<id>/
 **Shared projects** (`evals/projects/`) are healthy code: their own tests pass, which `tests/test_eval_tasks.py` checks. A task adds its bug, data or test changes on top through its own `repo/` files.
 
 **Rules for task repos:**
-- Use only the standard library. Tests use `unittest`, because the agent runs `python3` from your PATH, whatever that is.
+- Use only the standard library. Tests use `unittest`, because the agent's `python3` is the Python pumila runs on, without the packages of its virtual environment. Before a run starts, each shared project's own tests must pass with it.
 - No Node, and no network access.
 - A task that builds something from scratch spells out every interface its hidden tests use: module and function names, routes, output formats and exit codes. Otherwise a failure measures guessing, not skill.
 - Time limits grow with the tier: 300 s and 30 steps by default, then 600 s and 40 steps for tier 3, 900 s and 50 for tier 4, and 1200 s and 60 for tier 5.
