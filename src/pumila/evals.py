@@ -1005,6 +1005,27 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     results_file = out_dir / "results.jsonl"
     if results_file.exists() and results_file.stat().st_size:
         raise TaskError(f"{out_dir} already has results; choose another --out")
+    work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))
+    results: list[EvalResult] = []
+    with _same_python(work_root):
+        try:
+            python = await check_projects(tasks, work_root)
+        except BaseException:
+            _remove_tree(work_root)
+            raise
+        await _record_run(tasks, opts, out_dir, lib, backend, python, say)
+        await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
+                          say, on_result)
+    if any(not r.passed for r in results):
+        say(f"Working copies of failed runs are in {work_root}")
+    else:
+        _remove_tree(work_root)
+    return results
+
+
+async def _record_run(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib: Path | None,
+                      backend: OllamaBackend, python: str, say: Callable[[str], None]) -> None:
+    """Write run.json: what was measured, and on what."""
     out_dir.mkdir(parents=True, exist_ok=True)
     code = Path(__file__).resolve().parent
     tasks_dir = tasks[0].dir.parent if tasks else None
@@ -1016,37 +1037,59 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
               "lib": str(lib) if lib else "", "machine": machine_info(), "ollama": ollama,
+              "python": python,
               "sources": {t.id: t.source.spec() for t in tasks if t.source}}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
-    work_root = Path(tempfile.mkdtemp(prefix="pumila-eval-"))
-    results: list[EvalResult] = []
-    with _python3_on_windows(work_root):
-        await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
-                          say, on_result)
-    if any(not r.passed for r in results):
-        say(f"Working copies of failed runs are in {work_root}")
-    else:
-        _remove_tree(work_root)
-    return results
+
+
+def _base_python() -> Path:
+    """The Python this one runs on, outside its virtual environment: tasks use the standard library only."""
+    return Path(getattr(sys, "_base_executable", None) or sys.executable).resolve()
 
 
 @contextlib.contextmanager
-def _python3_on_windows(work_root: Path):
-    """Tasks say `python3`, which on Windows is at best the Microsoft Store's stub: during the run, a
-    `python3` on PATH runs `python`. The frozen tasks stay as they are."""
-    if sys.platform != "win32":
-        yield
-        return
-    shim = work_root / "_bin"
-    shim.mkdir()
-    (shim / "python3").write_text('#!/bin/sh\nexec python "$@"\n', encoding="utf-8", newline="\n")
-    (shim / "python3.cmd").write_text("@python %*\r\n", encoding="utf-8", newline="")
+def _same_python(work_root: Path):
+    """During the run, `python3` in the agent's commands is the Python the checks use, on every machine.
+    A Mac's own is 3.9, which can't even import pagekit (E15). On Windows `python3` is at best the
+    Microsoft Store's stub, so a `python3` of ours runs that Python. The frozen tasks stay as they are."""
+    python = _base_python()
+    dirs = [str(python.parent)]
+    if sys.platform == "win32":
+        shim = work_root / "_bin"
+        shim.mkdir()
+        (shim / "python3").write_text(f'#!/bin/sh\nexec "{_sh(python)}" "$@"\n', encoding="utf-8", newline="\n")
+        (shim / "python3.cmd").write_text(f'@"{python}" %*\r\n', encoding="utf-8", newline="")
+        dirs.insert(0, str(shim))
     old = os.environ.get("PATH", "")
-    os.environ["PATH"] = str(shim) + os.pathsep + old
+    os.environ["PATH"] = os.pathsep.join([*dirs, old])
     try:
         yield
     finally:
         os.environ["PATH"] = old
+
+
+async def check_projects(tasks: list[EvalTask], work_root: Path) -> str:
+    """Before a run: the version of the agent's `python3`. Refuses to start when a shared project's own
+    tests fail with it, since every task on that project would then be harder than it's meant to be."""
+    folder = work_root / "_check"
+    folder.mkdir()
+    try:
+        asked = await Workspace(folder).run("python3 -c 'import platform; print(platform.python_version())'", 60)
+        version = asked.output.strip()
+        if asked.exit_code != 0:
+            raise TaskError(f"The agent's commands can't run python3: {version[-300:] or 'no output'}")
+        for project in sorted({t.base for t in tasks if t.base}):
+            copy = folder / project.name
+            shutil.copytree(project, copy, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"))
+            if not (copy / "tests").is_dir():
+                continue
+            res = await Workspace(copy).run("python3 -m unittest discover -s tests -t .", 120)
+            if res.exit_code != 0:
+                raise TaskError(f"{project.name}'s own tests fail with the agent's python3 ({version}), so its tasks "
+                                f"can't be measured here:\n{res.output.strip()[-600:]}")
+        return version
+    finally:
+        _remove_tree(folder)
 
 
 async def _run_models(tasks: list[EvalTask], opts: EvalOptions, backend: OllamaBackend, models: ModelManager,

@@ -4,6 +4,9 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `pumila eval`: the agent's `python3` is now the Python that pumila runs on, on every machine. On a Mac whose own `python3` is 3.9, the agent couldn't run the `pagekit` project or its tests, so tier 4–5 scores measured there may be too low. A run now stops before it starts if a shared project's own tests fail, and `run.json` records the version.
+
 ## [0.9.0] - 2026-12-21
 
 ### Changed
