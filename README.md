@@ -153,17 +153,19 @@ A measured row's context is used by itself. Its model isn't, since it may not be
 
 ### Bigger Macs
 
-Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`muse-glimmer-1.5`: 0.40.25; tiers 4–5 of `qwen4` and `qwen3-coder-next`: 0.40.22), thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` and offers `qwen4:35b-a3b-nvfp4` too; for the others, set `model` in your config.
+Measured on a 64 GB Mac (Apple M5 Pro) in December 2026 with Ollama 0.40.24 (`muse-glimmer-1.5` and tiers 4–5 of `qwen4`: 0.40.25; tiers 4–5 of `qwen3-coder-next`: 0.40.22), thinking off. Tiers 1–3 ran at 64K, the default on 64 GB, three trials each; tiers 4–5 ran at 128K, six trials each (seeds 1–6). Speed is for tiers 1–3. On a Mac with 64 GB or more, `pumila setup` suggests `muse-glimmer-1.5:30b-nvfp4` and offers `qwen4:35b-a3b-nvfp4` too; for the others, set `model` in your config.
 
 | Model | Download | Tiers 1–3 | Tier 3 | Tiers 4–5 | Speed |
 |---|---|---|---|---|---|
 | `muse-glimmer-1.5:30b-nvfp4` | 19.3 GB | 66/69 | 12/12 | 30/30 | 53 tokens/s |
-| `qwen4:35b-a3b-nvfp4` | 35.9 GB | 66/69 | 12/12 | 15/30 | 77 tokens/s |
-| `qwen3-coder-next`, NVFP4 (see below) | 45.5 GB | 67/69 | 10/12 | 12/30 | 68 tokens/s |
-| `qwen3.8:27b-mxfp8` | 30.4 GB | 66/69 | 12/12 | 13/30 | 35 tokens/s |
-| `qwen3.5:9b` | 7.6 GB | 60/69 | 8/12 | 4/30 | 76 tokens/s |
-| `flint-1.1:40b-a2b-nvfp4` | 23.6 GB | 57/69 | 6/12 | 2/30 | 23 tokens/s |
-| `gpt-oss:20b` | 13.8 GB | 49/69 | 3/12 | 3/30 | 65 tokens/s |
+| `qwen4:35b-a3b-nvfp4` | 35.9 GB | 66/69 | 12/12 | 24/30 | 77 tokens/s |
+| `qwen3-coder-next`, NVFP4 (see below) | 45.5 GB | 67/69 | 10/12 | 12/30 † | 68 tokens/s |
+| `qwen3.8:27b-mxfp8` | 30.4 GB | 66/69 | 12/12 | 13/30 † | 35 tokens/s |
+| `qwen3.5:9b` | 7.6 GB | 60/69 | 8/12 | 4/30 † | 76 tokens/s |
+| `flint-1.1:40b-a2b-nvfp4` | 23.6 GB | 57/69 | 6/12 | 2/30 † | 23 tokens/s |
+| `gpt-oss:20b` | 13.8 GB | 49/69 | 3/12 | 3/30 † | 65 tokens/s |
+
+† May be too low: until December 22 the agent's `python3` on this Mac was too old for `pagekit`, the project behind three of the five tier 4–5 tasks (E15 in [`evals/ISSUES.md`](evals/ISSUES.md)). With that fixed, `qwen4` went from 15/30 to 24/30. `muse-glimmer-1.5` passed everything even before the fix.
 
 - **64K is the default context on 64 GB.** In sessions of eight requests to one agent (`evals/sessions`, three tries each), `qwen4:35b-a3b-nvfp4` passed about as many requests at 32K, 64K and 128K, and finished them about twice as fast at 64K as at 32K, which trims the conversation far more often.
 - **The gain is on tier 3 and up**, changes across a bigger project. On tiers 1–2 the top four pass nearly everything. It's the model, not the memory: `qwen3.5:9b` scored about the same on tiers 1–3 at 16K, 64K and 128K (58, 60 and 58 of 69).
