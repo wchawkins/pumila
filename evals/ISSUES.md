@@ -282,6 +282,24 @@ On the 64 GB Mac mini, thinking off, with Python 3.13.18, Ollama 0.40.25 and pum
 - **No new run saw or opened a hidden test, a solution or a `check.sh`** (E14): all 237 transcripts were scanned. In five, a command printed the path of pumila's source folder; none went there, and all five failed.
 - **muse wasn't rerun:** it had passed all 30 runs before the fix.
 
+### muse through Splash, another engine (2026-12-24)
+
+Splash 1.9.1 ([incoai/splash](https://github.com/incoai/splash)) serves the model maker's own NVFP4 release of `muse-glimmer-1.5` with its draft model, and restores its prompt cache in 32-token pages. Measured on the 64 GB Mac mini through a test backend that isn't in pumila (local branch `splash-test`, main at cfa0d2b plus the backend), at 64K, thinking at the lowest level (what Ollama uses with thinking off), temperature 0.2 and Ollama's top-k and top-p for muse. The Ollama runs are muse's earlier ones (Ollama 0.40.25), plus one long session again on the same code.
+
+| | Splash | Ollama |
+|---|---|---|
+| Tiers 4–5, seeds 1–6 | **30/30** in 26 min | 30/30 in 97 min (seeds 1–3 at 64K, 4–6 at 128K) |
+| Long sessions, seeds 1–3 | `ledger-morning` 3/3, `pagekit-afternoon` **0/3**; every request passed its own check (48/48) | 6/6 sessions, 48/48 requests |
+| Long sessions, time | 30 min | 124 min |
+| Prompt tokens served from the cache | 89% (tiers 4–5), 97% (sessions); no prompt was read again from the start | the cache-restore failures in every run |
+| Writing speed | 68–77 tokens/s; the draft model's tokens accepted 37–43% of the time | 44–51 tokens/s |
+| Peak memory | 20–30 GB | 35–62 GB |
+
+- **Most of the time saved is prompt time:** a tier 4–5 set spent about 230 s reading prompts against 1,870–2,110 s through Ollama. Ollama's long-session time is mostly the failed cache restores (the README's "It's slower").
+- **`pagekit-afternoon` failed the same way in all three Splash sessions.** Request 4 asks for a post tagged "Python" to appear on the python tag page. Through Splash, muse merged tags that differ only in case under the lowercased name, so a tag written "Zines" is listed as "zines" from then on; through Ollama it kept the first spelling, in all four sessions. Request 4's own check doesn't test the name shown, so the final check caught it (request 2's `tags` test). Thinking was about as long through both. Not yet known whether it comes from the different weights (Ollama's build is a separate conversion) or the chat template, which each engine renders its own way.
+- **No run saw or opened a hidden test, a solution or a `check.sh`** (E14): all 36 Splash transcripts were scanned.
+- **What a real backend would need** that the test leaves out: model switching and the one-model guard, `pumila setup` and its checks, and the models of smaller Macs, which Splash doesn't serve (it supports neither `qwen3.5:9b` nor `gemma4`). Not on the roadmap yet.
+
 ## Hands-on (ranked by the user)
 
 | # | Issue | Class | Notes |
