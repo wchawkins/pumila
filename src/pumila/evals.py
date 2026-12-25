@@ -575,7 +575,20 @@ def _project_env(src: Source, work: Path) -> dict[str, str]:
             "PYTHONPATH": str((work / src.python_path).resolve())}
 
 
-class ProjectWorkspace(Workspace):
+# The runner's own Python settings: a frozen worktree's src on PYTHONPATH, pumila's venv. They name the
+# checkout that holds evals/, so `sys.path` or an import error would show the model where the hidden
+# tests are (E14). The agent's commands get the environment a user's would, without them.
+_RUNNER_ENV = ("PYTHONPATH", "VIRTUAL_ENV")
+
+
+class EvalWorkspace(Workspace):
+    """The agent's workspace in an eval: commands don't inherit the runner's Python settings."""
+
+    def command_env(self) -> dict[str, str]:
+        return {k: v for k, v in super().command_env().items() if k.upper() not in _RUNNER_ENV}
+
+
+class ProjectWorkspace(EvalWorkspace):
     """The agent's workspace for a [source] task: commands find the project's dependencies."""
 
     def __init__(self, root: Path, source: Source):
@@ -684,7 +697,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     seed = None if base.seed is None else base.seed + trial
     cfg = replace(base, model=model, max_steps=task.max_steps, seed=seed)
     meter = PromptMeter(backend)
-    space = ProjectWorkspace(work, task.source) if task.source else Workspace(work)
+    space = ProjectWorkspace(work, task.source) if task.source else EvalWorkspace(work)
     agent = Agent(meter, models, space, cfg)    # full-auto: nothing waits for approval
     res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier)
     answer: list[str] = []
@@ -1074,7 +1087,7 @@ async def check_projects(tasks: list[EvalTask], work_root: Path) -> str:
     folder = work_root / "_check"
     folder.mkdir()
     try:
-        asked = await Workspace(folder).run("python3 -c 'import platform; print(platform.python_version())'", 60)
+        asked = await EvalWorkspace(folder).run("python3 -c 'import platform; print(platform.python_version())'", 60)
         version = asked.output.strip()
         if asked.exit_code != 0:
             raise TaskError(f"The agent's commands can't run python3: {version[-300:] or 'no output'}")
@@ -1083,7 +1096,7 @@ async def check_projects(tasks: list[EvalTask], work_root: Path) -> str:
             shutil.copytree(project, copy, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"))
             if not (copy / "tests").is_dir():
                 continue
-            res = await Workspace(copy).run("python3 -m unittest discover -s tests -t .", 120)
+            res = await EvalWorkspace(copy).run("python3 -m unittest discover -s tests -t .", 120)
             if res.exit_code != 0:
                 raise TaskError(f"{project.name}'s own tests fail with the agent's python3 ({version}), so its tasks "
                                 f"can't be measured here:\n{res.output.strip()[-600:]}")

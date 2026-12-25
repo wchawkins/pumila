@@ -211,6 +211,30 @@ async def test_commands_use_the_checks_python(mock_ollama_host, mock, tmp_path, 
     assert os.environ["PATH"] == before
 
 
+def test_commands_dont_inherit_the_runners_python_settings(tmp_path, monkeypatch):
+    """E14: a frozen worktree's src on PYTHONPATH named the checkout that holds the hidden tests."""
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "wt" / "src"))
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "wt" / ".venv"))
+    env = evals.EvalWorkspace(tmp_path).command_env()
+    assert not {"PYTHONPATH", "VIRTUAL_ENV"} & {k.upper() for k in env}
+    assert env["PATH"] == os.environ["PATH"]
+    user = evals.Workspace(tmp_path).command_env()       # outside evals, a user's settings still pass
+    assert user["PYTHONPATH"] == str(tmp_path / "wt" / "src")
+
+
+async def test_an_eval_runs_commands_without_the_runners_pythonpath(mock_ollama_host, mock, tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "runner-checkout" / "src"))
+    task = make_task(tmp_path / "tasks", category="explain", check='answer_has "unset"')
+    show = "python3 -c \"import os; print(os.environ.get('PYTHONPATH', 'unset'))\""
+    mock.SCRIPT[:] = [tc("run_command", command=show), say("It is unset.")]
+    out = tmp_path / "results"
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    [res] = await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert res.passed, res.check_output
+    transcript = (out / "transcripts" / "fix-add--qwen3.5_9b--0.jsonl").read_text(encoding="utf-8")
+    assert "runner-checkout" not in transcript and "unset" in transcript
+
+
 async def test_a_run_stops_when_a_shared_project_fails_its_own_tests(mock_ollama_host, mock, tmp_path):
     project = tmp_path / "projects" / "shop"
     (project / "tests").mkdir(parents=True)
