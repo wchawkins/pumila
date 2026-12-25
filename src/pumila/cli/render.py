@@ -52,8 +52,10 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
                  or (first.startswith("Invalid ") and " takes: " in first))      # see Tool.validate
     if malformed:
         return "The model made a malformed request and was asked to try again", "dim"
-    target = {"run_command": _shorten(str(args.get("command", "")), 60)}.get(name, path or name)
-    verb = {"run_command": "run", "edit_file": "edit", "write_file": "write"}.get(name, f"use {name} on")
+    target = {"run_command": _shorten(str(args.get("command", "")), 60),
+              "browser": "the browser"}.get(name, path or name)
+    verb = {"run_command": "run", "edit_file": "edit", "write_file": "write",
+            "browser": "use"}.get(name, f"use {name} on")
     if "No one is available to approve" in output:          # agent/loop.py and AutoDeny
         return f"Didn't {verb} {target}: it needed approval, and there was no one to ask", "yellow"
     if first.startswith("The user declined"):
@@ -126,7 +128,28 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
         if ok:
             return f"Ran {cmd}{last}", "dim"
         return f"Ran {cmd}, which failed (exit code {m.group(1)}){last}", "yellow"
+    if name == "browser":
+        return _browser_line(args, ok, output)
     return f"Used {name}" + ("" if ok else f": {_shorten(first, 70)}"), "dim" if ok else "yellow"
+
+
+def _browser_line(args: dict, ok: bool, output: str) -> tuple[str, str]:
+    """activity_line for the browser tool (the wording is in core/tools/browser.py)."""
+    first = output.splitlines()[0] if output else ""
+    action, ref = args.get("action"), args.get("ref") or "the page"
+    did, didnt = {"open": (f"Opened {_shorten(str(args.get('url') or ''), 60)}", "open the page"),
+                  "click": (f"Clicked {ref} in the browser", f"click {ref}"),
+                  "type": (f"Typed into {ref} in the browser", f"type into {ref}")}.get(
+                      str(action), ("Read the page in the browser", "read the page"))
+    status = re.search(r" · HTTP (\d+)$", first)
+    if not ok and not status:
+        return f"Couldn't {didnt}: {_shorten(first, 80)}", "yellow"
+    head = output.split("\n\n", 1)[0].splitlines()             # the page's text comes after a blank line
+    found = [what for title, what in (("Console errors:", "console errors"), ("Failed requests:", "failed requests"))
+             if title in head]
+    if status and not ok:
+        found.insert(0, f"HTTP {status.group(1)}")
+    return did + (f": {', '.join(found)}" if found else ""), "yellow" if found else "dim"
 
 
 class _LeftHeading(Heading):
@@ -202,6 +225,9 @@ def working_label(name: str, args: dict) -> str:
         return "Searching the code"
     if name in ("list_dir", "repo_map"):
         return "Looking around the project"
+    if name == "browser":
+        return f"Opening {_shorten(str(args.get('url') or ''), 50)}" if args.get("action") == "open" \
+            else "Using the browser"
     return f"Running {name}"
 
 
@@ -427,13 +453,15 @@ class Renderer:
             preview = "\n".join(lines[:PREVIEW_MAX_LINES]) + f"\n… {len(lines) - PREVIEW_MAX_LINES} more lines"
         body = Syntax(preview, "diff" if req.name != "run_command" else "bash", theme="ansi_dark",
                       word_wrap=True) if preview else ""
-        title = "Command" if req.name == "run_command" else req.summary   # the body already shows the command
+        # The body already shows the command, or what the browser would do.
+        title = {"run_command": "Command", "browser": "Browser"}.get(req.name, req.summary)
         self.console.print(Panel(body, title=f"[bold]{escape(title)}[/]", title_align="left",
                                  border_style="yellow"))
 
 
 # What "don't ask again" covers: every later call of that tool in this session, not just this one.
-_ALWAYS = {"run_command": "commands", "edit_file": "edits", "write_file": "file writes"}
+_ALWAYS = {"run_command": "commands", "edit_file": "edits", "write_file": "file writes",
+           "browser": "the browser (local pages only)"}
 
 
 def approval_question(req: ApprovalRequest) -> str:
@@ -441,7 +469,7 @@ def approval_question(req: ApprovalRequest) -> str:
     if req.name == "run_command" and req.args.get("background"):
         return "Start this in the background? It keeps running until you stop it or quit."
     return {"run_command": "Run this command?", "edit_file": f"Make this change to {path}?",
-            "write_file": f"Write {path}?"}.get(req.name, f"Allow {req.name}?")
+            "write_file": f"Write {path}?", "browser": "Do this in the browser?"}.get(req.name, f"Allow {req.name}?")
 
 
 def approval_options(req: ApprovalRequest) -> list[tuple[str, str]]:

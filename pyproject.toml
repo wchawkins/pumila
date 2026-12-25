@@ -34,7 +34,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.2", "pytest-asyncio>=0.23", "ruff>=0.5"]
+browser = ["playwright>=1.66"]      # the optional browser tool; it uses the installed Chrome
+dev = ["playwright>=1.66", "pytest>=8.2", "pytest-asyncio>=0.23", "ruff>=0.5"]
 
 [project.scripts]
 pumila = "pumila.cli.main:main"

@@ -625,7 +625,12 @@ def _check_removals(command: str, ws: Workspace) -> None:
 BUILTIN_TOOLS = [READ_FILE, LIST_DIR, SEARCH, REPO_MAP, EDIT_FILE, WRITE_FILE, RUN_COMMAND]
 
 
-def default_registry() -> ToolRegistry:
+def default_registry(browser: bool = False) -> ToolRegistry:
+    """The built-in tools, plus the browser tool for users who switched it on: every extra tool costs
+    prompt tokens and makes a small model's choice harder."""
+    if browser:
+        from .browser import BROWSER  # it imports this module
+        return ToolRegistry([*BUILTIN_TOOLS, BROWSER])
     return ToolRegistry(BUILTIN_TOOLS)
 
 

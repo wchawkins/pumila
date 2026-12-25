@@ -109,7 +109,7 @@ class Agent:
         self.config = config
         self.start_config = config          # as loaded, for /status: what this session has changed since
         self.approver = approver
-        self.registry = registry or default_registry()
+        self.registry = registry or default_registry(browser=config.browser)
         self.permissions = Permissions(config.mode)  # type: ignore[arg-type]
         self.checkpoints = Checkpointer(workspace.root)
         # "auto": the router picks a model at the start of each task; self.model is the last pick.

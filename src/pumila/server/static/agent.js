@@ -584,6 +584,7 @@ function diffHtml(text) {
 
 function shortArgs(name, a) {
   if (name === "run_command") return a.command || "";
+  if (name === "browser") return [a.action, a.url || a.ref, a.text && JSON.stringify(a.text)].filter(Boolean).join(" ").slice(0, 100);
   if (a.path && name !== "search") return a.path + (a.start_line ? ` :${a.start_line}-${a.end_line || ""}` : "");
   if (name === "search") return `/${a.pattern || ""}/` + (a.path ? ` in ${a.path}` : "");
   return Object.keys(a).length ? JSON.stringify(a).slice(0, 100) : "";
