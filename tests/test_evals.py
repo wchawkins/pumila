@@ -266,6 +266,27 @@ async def test_an_eval_s_commands_cant_read_the_task_folders(mock_ollama_host, m
     assert json.loads((out / "run.json").read_text())["isolation"] == "sandbox-exec"
 
 
+@pytest.mark.skipif(not _sandbox_works(), reason="macOS sandbox-exec")
+async def test_an_eval_s_commands_cant_read_the_tasks_from_git(mock_ollama_host, mock, tmp_path):
+    root = tmp_path / "checkout"
+    task = make_task(root / "tasks")
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git[:3], "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "tasks"], check=True)
+    mock.SCRIPT[:] = [tc("run_command", command=f"git -C '{root}' show HEAD:tasks/fix-add/hidden/test_add.py"),
+                      tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"),
+                      say("Fixed.")]
+    out = tmp_path / "results"
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    [res] = await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert res.passed, res.check_output
+    shown = next(json.loads(x)["output"] for x in
+                 (out / "transcripts" / "fix-add--qwen3.5_9b--0.jsonl").read_text().splitlines()
+                 if json.loads(x)["type"] == "tool_result")
+    assert "assertEqual" not in shown, shown
+
+
 async def test_without_a_sandbox_the_run_says_so(mock_ollama_host, mock, tmp_path, monkeypatch):
     monkeypatch.setattr(evals, "SANDBOX_EXEC", str(tmp_path / "no-such-program"))
     task = make_task(tmp_path / "tasks")

@@ -606,10 +606,22 @@ def _sbpl(path: Path) -> str:
 def sandbox_profile(tasks: list[EvalTask], out_dir: Path) -> str:
     """A macOS sandbox profile that lets commands do anything but read or write the tasks (hidden
     tests, solutions, checks), a fetched project's fix, or results with earlier runs' answers (E14)."""
-    deny = {t.dir.parent.resolve() for t in tasks} | {out_dir.resolve()}
-    deny |= {t.source.solution.resolve() for t in tasks if t.source}
+    roots = {t.dir.parent.resolve() for t in tasks}
+    deny = roots | {out_dir.resolve()} | {t.source.solution.resolve() for t in tasks if t.source}
+    deny |= {g for r in roots if (g := _git_store(r))}    # `git show HEAD:…/hidden/…` reads the history
     rules = " ".join(f'(subpath "{_sbpl(p)}")' for p in sorted(deny))
     return f'(version 1)(allow default)(deny file-read* file-write* {rules} (regex #"{_EVAL_DIRS}"))'
+
+
+def _git_store(folder: Path) -> Path | None:
+    """The git folder that holds this checkout's history, shared by all its worktrees; None outside git."""
+    try:
+        p = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute",  # noqa: S603, S607
+                            "--git-common-dir"], capture_output=True, text=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return Path(p.stdout.strip()).resolve() if p.returncode == 0 and p.stdout.strip() else None
 
 
 @contextlib.contextmanager
