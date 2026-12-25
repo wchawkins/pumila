@@ -118,7 +118,8 @@ class BrowserSession:
         self._forget()
 
     def _forget(self) -> None:
-        """Start a new list of what happened, for one call."""
+        """Start new lists of what happened: once the model has been told, or for another page. Not at the start
+        of each call, which would lose what went wrong since the last one (a slow request, a hot reload)."""
         self.errors: list[str] = []
         self.failed: list[str] = []
         self.blocked: list[str] = []
@@ -228,7 +229,7 @@ class BrowserSession:
             await dialog.dismiss()
 
     async def _on_page(self, page: Any) -> None:
-        if self.page is None:                      # ours: _new_page is making it
+        if self.page is None or page is self.page:     # ours, from _new_page
             return
         self._note(self.happened, "It opened a new tab, which is now the page shown here.")
         self.page = page
@@ -280,6 +281,7 @@ class BrowserSession:
         if self.page is None or self.page.is_closed():
             await self._new_page()
         self._inflight.clear()
+        self._forget()
         status = None
         try:
             resp = await self.page.goto(url, wait_until="domcontentloaded", timeout=OPEN_SECONDS * 1000)
@@ -344,6 +346,7 @@ class BrowserSession:
             why = "isn't on this computer, so the browser can't open it" if self.blocked else "couldn't be loaded"
             await self._new_page()
             self.snapshot = ""
+            self._forget()
             return ToolOutput(False, f"That led to a page that {why}: {where}\nOpen a local address to go on.")
         body = part if part is not None else await self._snap()
         out = [f"{_clip(await self.page.title(), 100) or '(no title)'} · {_clip(self.page.url, 300)}"
@@ -357,6 +360,7 @@ class BrowserSession:
                 out += [title, *(f"- {n}" for n in notes[:MAX_PROBLEMS])]
                 if len(notes) > MAX_PROBLEMS:
                     out.append(f"- and {len(notes) - MAX_PROBLEMS} more")
+        self._forget()
         out += ["", cut_snapshot(body) or "(the page is empty)"]
         return ToolOutput(status is None or status < 400, "\n".join(out))
 
@@ -410,7 +414,6 @@ async def _browser(args: dict[str, Any], ctx: ToolContext) -> ToolOutput:
 
     async def act() -> ToolOutput:
         await session.ensure()
-        session._forget()
         action = args["action"]
         if action == "open":
             return await session.go_to(args["url"])

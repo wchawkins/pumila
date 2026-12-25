@@ -166,6 +166,7 @@ def site():
     pages = {"/": PAGE.replace("OUTSIDE", outside), "/second": "<title>Second</title><p>The second page",
              "/leaky": f"<title>Leaky</title><img src='{outside}/leak-img'><script>fetch('{outside}/leak-fetch')"
                        ".catch(() => 0)</script><p>Still here",
+             "/late": "<title>Late</title><script>setTimeout(() => console.error('too late'), 1500)</script>",
              "/scripted": "<title>Scripted</title><p id=v></p><script src=/app.js></script>",
              "/app.js": "v.textContent = 'old version'"}
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -236,6 +237,16 @@ async def test_problems_are_reported_first(use, site):
     assert 'dialog (confirm: "Sure?"); it was answered with Cancel' in out.text and "false" in out.text
     out = await use("open", url=f"{site.url}/nope")
     assert not out.ok and "HTTP 404" in out.text and use.line == f"Opened {site.url}/nope: HTTP 404, failed requests"
+
+
+async def test_errors_between_calls_are_told_once(use, site):
+    assert "too late" not in (await use("open", url=f"{site.url}/late")).text
+    await asyncio.sleep(2)
+    assert "too late" in (await use("read")).text
+    assert "too late" not in (await use("read")).text
+    await use("open", url=f"{site.url}/late")
+    await asyncio.sleep(2)
+    assert "too late" not in (await use("open", url=site.url)).text       # another page's problem
 
 
 async def test_an_element_that_is_gone(use, site):
