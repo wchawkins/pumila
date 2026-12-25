@@ -64,8 +64,10 @@ def _call_key(name: str, args: dict) -> tuple | None:
         return ("read", _path(args), args.get("start_line"), args.get("end_line"))
     if name == "run_command":
         return ("run", args.get("command"), bool(args.get("background")))
-    if name in ("search", "list_dir", "repo_map"):
+    if name in ("search", "list_dir", "repo_map", "read_web"):
         return (name, json.dumps(args, sort_keys=True))
+    if name == "browser":
+        return (name,)                   # one page is open at a time: only its latest state is current
     return None
 
 

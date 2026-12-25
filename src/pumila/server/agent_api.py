@@ -211,12 +211,14 @@ def create_agent_router(backend: OllamaBackend, models: ModelManager) -> APIRout
         return {**s.info(), "message": message}
 
     @router.delete("/sessions/{sid}")
-    def delete_session(sid: str):
+    async def delete_session(sid: str):
         s = get(sid)
-        s.stop()
-        s.agent.workspace.kill_jobs_now()        # dev servers it started end with the session
-        s.agent.checkpoints.discard()            # and so do its undo snapshots
         sessions.pop(sid, None)
+        if s.stop():
+            await asyncio.wait({s.task}, timeout=5)
+        s.agent.workspace.kill_jobs_now()        # dev servers it started end with the session
+        await s.agent.workspace.stop_all_jobs()  # and its browser
+        await asyncio.to_thread(s.agent.checkpoints.discard)     # and its undo snapshots
         return {"ok": True}
 
     @router.post("/sessions/{sid}/run")

@@ -26,7 +26,7 @@ class Permissions:
         if mode not in MODES:
             raise ValueError(f"Unknown mode {mode!r}; choose one of {', '.join(MODES)}")
         self.mode: Mode = mode
-        self.always_allowed: set[str] = set()   # tool names the user allowed for this session
+        self.always_allowed: set[str] = set()   # tools (or "tool site") allowed for this session
 
     def check(self, tool_name: str, risk: Risk) -> Verdict:
         if risk == "read":

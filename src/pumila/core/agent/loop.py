@@ -109,7 +109,7 @@ class Agent:
         self.config = config
         self.start_config = config          # as loaded, for /status: what this session has changed since
         self.approver = approver
-        self.registry = registry or default_registry()
+        self.registry = registry or default_registry(browser=config.browser, read_web=config.read_web)
         self.permissions = Permissions(config.mode)  # type: ignore[arg-type]
         self.checkpoints = Checkpointer(workspace.root)
         # "auto": the router picks a model at the start of each task; self.model is the last pick.
@@ -625,12 +625,14 @@ class Agent:
             except (ToolFailure, SandboxError, OSError) as e:
                 yield result(False, str(e))           # e.g. old_text not found: no need to ask the user
                 return
-            if verdict == "ask":
+            scope = tool.always_for(args) if tool.always_for else ""      # the preview has checked the args
+            key = f"{name} {scope}" if scope else name
+            if verdict == "ask" and self.permissions.check(key, tool.risk) == "ask":
                 if self.approver is None:
                     yield result(False, "No one is available to approve this action, so it was not run.")
                     return
                 # Announce the request first so the interface can show the diff, then wait.
-                req = ApprovalRequest(call_id, tool.name, args, tool.summary(args), preview)
+                req = ApprovalRequest(call_id, tool.name, args, tool.summary(args), preview, scope)
                 yield req
                 decision = await self.approver(req)
                 if not decision.allow:
@@ -639,7 +641,7 @@ class Agent:
                                         "Adjust your approach or ask what they'd like.")
                     return
                 if decision.always:
-                    self.permissions.allow_always(name)
+                    self.permissions.allow_always(key)
             async for ev in self._checkpoint(tool, args):
                 yield ev
 

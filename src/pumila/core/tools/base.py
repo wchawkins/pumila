@@ -39,6 +39,7 @@ class Tool:
     run: RunFn
     summary: SummaryFn            # one line for approval prompts and logs
     preview: PreviewFn | None = None
+    always_for: SummaryFn | None = None    # what "don't ask again" covers (a website), if not the whole tool
 
     def schema_for_model(self) -> dict[str, Any]:
         """The Ollama/OpenAI `tools` entry."""

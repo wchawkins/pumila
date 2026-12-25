@@ -19,6 +19,7 @@ Settings of the wrong type or out of range are ignored with a note, from any sou
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -70,6 +71,8 @@ CHECKS: dict[str, tuple[type | tuple[type, ...], Any]] = {
     "command_timeout": (_NUM, lambda v: 0 < v <= 86_400),
     "test_command": (str, None),
     "allow_secrets": (bool, None),
+    "browser": (bool, None),
+    "read_web": (bool, None),
     "ollama_host": (str, None),
     "router": (dict, None),
 }
@@ -92,6 +95,8 @@ class Config:
     command_timeout: float = 120.0
     test_command: str | None = None
     allow_secrets: bool = False
+    browser: bool = False               # offer the browser tool (needs the `browser` extra)
+    read_web: bool = False              # offer the tool that reads public web pages
     ollama_host: str | None = None
     # [router] table: roles = {category = [models, best first]}, switch_margin, model (optional classifier)
     router: dict[str, Any] = field(default_factory=dict, compare=False)
@@ -203,4 +208,7 @@ def load_config(workspace: Path | None = None, overrides: dict[str, Any] | None 
         cfg = _coerce(cfg, data, "project config", PROJECT_KEYS, problem)
     if overrides:
         cfg = _coerce(cfg, {k: v for k, v in overrides.items() if v is not None}, "command line", None)
+    if cfg.browser and importlib.util.find_spec("playwright") is None:
+        cfg = replace(cfg, browser=False, notes=[*cfg.notes, "browser = true, but Playwright isn't installed, so the "
+                      "browser tool is off. Install pumila with it: uv tool install 'pumila-ai[browser]'"])
     return cfg

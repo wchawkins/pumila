@@ -73,7 +73,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
       - run: ruff check src tests
-      - run: pytest -q
+      - run: pytest -q --durations=20
 
   # Build the package and install it the way users do (install.sh / install.ps1 into a clean uv tool
   # folder), then run it against the fake Ollama. macOS joins as above: pushes to main, or any PR once public.

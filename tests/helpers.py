@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socketserver
 import sys
 import tempfile
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -75,3 +77,12 @@ async def stopped(marker: Path, within: float = 5.0) -> bool:
         if _size(marker) == before:
             return True
     return False
+
+
+class LocalServer(ThreadingHTTPServer):
+    """An HTTP server that starts at once. HTTPServer looks up the computer's full name when it binds, which
+    nothing here needs and which took 35 s for each server on GitHub's Macs."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]

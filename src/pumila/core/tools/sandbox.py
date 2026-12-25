@@ -22,9 +22,13 @@ import time
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .checkpoint import discard_all
 from .procs import WINDOWS, ProcessGroup
+
+if TYPE_CHECKING:
+    from .browser import BrowserSession
 
 # Files the agent may not read or write unless the user explicitly allows them.
 SECRET_PATTERNS = (
@@ -216,6 +220,7 @@ class Workspace:
         self.started = time.time()            # files older than this were here before the session (H29)
         self.jobs: dict[int, BackgroundJob] = {}
         self._next_job = 1
+        self.browser: BrowserSession | None = None    # set by the browser tool on first use
 
     # ---- paths ----
 
@@ -383,7 +388,10 @@ class Workspace:
         self.jobs.pop(job.id, None)
 
     async def stop_all_jobs(self) -> list[BackgroundJob]:
-        """Stop every background job. Returns the ones that were still running."""
+        """Stop every background job, and the browser. Returns the jobs that were still running."""
+        browser, self.browser = self.browser, None
+        if browser is not None:
+            await browser.close()
         running = [j for j in self.jobs.values() if j.running]
         for job in list(self.jobs.values()):
             await self.stop_job(job)
