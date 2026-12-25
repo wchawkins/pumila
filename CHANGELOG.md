@@ -6,6 +6,7 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ### Fixed
 - `pumila eval`: the agent's `python3` is now the Python that pumila runs on, on every machine. On a Mac whose own `python3` is 3.9, the agent couldn't run the `pagekit` project or its tests, so tier 4–5 scores measured there may be too low. A run now stops before it starts if a shared project's own tests fail, and `run.json` records the version.
+- `pumila eval`: the agent's commands could reach the hidden tests and reference solutions, which lie on the same disk (no recorded run opened one). They no longer inherit the runner's `PYTHONPATH`, which named the checkout that holds them, and on macOS they now run in a sandbox (`sandbox-exec`) that can't read or write the task folders or the results. `run.json` records whether the sandbox was in place; on other systems the run says that it wasn't.
 
 ## [0.9.0] - 2026-12-21
 

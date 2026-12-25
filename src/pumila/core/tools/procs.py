@@ -17,6 +17,7 @@ import os
 import shutil
 import signal
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -105,7 +106,9 @@ class ProcessGroup:
             self._job = _win.job_for(proc.pid)
 
     @classmethod
-    async def start(cls, command: str, cwd: Path, env: dict[str, str]) -> ProcessGroup:
+    async def start(cls, command: str, cwd: Path, env: dict[str, str],
+                    prefix: Sequence[str] = ()) -> ProcessGroup:
+        """`prefix` runs the shell through another program that then becomes it (evals: `sandbox-exec`)."""
         sh = shell()
         kwargs: dict = {}
         if WINDOWS:
@@ -117,7 +120,7 @@ class ProcessGroup:
         else:
             kwargs["start_new_session"] = True
         proc = await asyncio.create_subprocess_exec(
-            *sh.argv(command), cwd=cwd, env={**env, **sh.env(command)},
+            *prefix, *sh.argv(command), cwd=cwd, env={**env, **sh.env(command)},
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             **kwargs,

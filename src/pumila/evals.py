@@ -54,6 +54,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import statistics
@@ -575,7 +576,90 @@ def _project_env(src: Source, work: Path) -> dict[str, str]:
             "PYTHONPATH": str((work / src.python_path).resolve())}
 
 
-class ProjectWorkspace(Workspace):
+# The runner's own Python settings: a frozen worktree's src on PYTHONPATH, pumila's venv. They name the
+# checkout that holds evals/, so `sys.path` or an import error would show the model where the hidden
+# tests are (E14). The agent's commands get the environment a user's would, without them.
+_RUNNER_ENV = ("PYTHONPATH", "VIRTUAL_ENV")
+
+
+class EvalWorkspace(Workspace):
+    """The agent's workspace in an eval: commands don't inherit the runner's Python settings, and on
+    macOS they run in a sandbox that can't read the task folders (`_isolated`)."""
+    sandbox: tuple[str, ...] = ()
+
+    def command_env(self) -> dict[str, str]:
+        return {k: v for k, v in super().command_env().items() if k.upper() not in _RUNNER_ENV}
+
+    def command_prefix(self) -> list[str]:
+        return list(self.sandbox)
+
+
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+# Every checkout's task folders and results, wherever it is: a frozen worktree's and the main one's.
+_EVAL_DIRS = r"/evals/(tasks|sessions|realwork|held|results)(/|$)"
+
+
+def _sbpl(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def sandbox_profile(tasks: list[EvalTask], out_dir: Path) -> str:
+    """A macOS sandbox profile that lets commands do anything but read or write the tasks (hidden
+    tests, solutions, checks), a fetched project's fix, or results with earlier runs' answers (E14)."""
+    roots = {t.dir.parent.resolve() for t in tasks}
+    deny = roots | {out_dir.resolve()} | {t.source.solution.resolve() for t in tasks if t.source}
+    deny |= {g for r in roots if (g := _git_store(r))}    # `git show HEAD:…/hidden/…` reads the history
+    rules = " ".join(f'(subpath "{_sbpl(p)}")' for p in sorted(deny))
+    return f'(version 1)(allow default)(deny file-read* file-write* {rules} (regex #"{_EVAL_DIRS}"))'
+
+
+def _git_store(folder: Path) -> Path | None:
+    """The git folder that holds this checkout's history, shared by all its worktrees; None outside git."""
+    try:
+        p = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute",  # noqa: S603, S607
+                            "--git-common-dir"], capture_output=True, text=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return Path(p.stdout.strip()).resolve() if p.returncode == 0 and p.stdout.strip() else None
+
+
+@contextlib.contextmanager
+def _sandboxed(prefix: tuple[str, ...]):
+    old = EvalWorkspace.sandbox
+    EvalWorkspace.sandbox = prefix
+    try:
+        yield
+    finally:
+        EvalWorkspace.sandbox = old
+
+
+async def _isolated(tasks: list[EvalTask], out_dir: Path, work_root: Path) -> tuple[tuple[str, ...], str]:
+    """The sandbox for the agent's commands, and what run.json records about it. Only macOS has one
+    (`sandbox-exec`); elsewhere, and if it doesn't work here (inside another sandbox), commands can still
+    reach the task folders, so scan the transcripts before publishing a run."""
+    if sys.platform != "darwin" or not tasks:
+        return (), "none: no sandbox on this OS"
+    if not Path(SANDBOX_EXEC).is_file():
+        return (), f"none: no {SANDBOX_EXEC}"
+    prefix = (SANDBOX_EXEC, "-p", sandbox_profile(tasks, out_dir))
+    folder = work_root / "_sandbox"
+    folder.mkdir()
+    try:
+        with _sandboxed(prefix):
+            space = EvalWorkspace(folder)
+            ok = await space.run("true", 60)
+            if ok.exit_code != 0:
+                return (), f"none: sandbox-exec failed: {ok.output.strip()[-200:]}"
+            probe = await space.run(f"cat {shlex.quote(str(tasks[0].dir / 'task.md'))}", 60)
+    finally:
+        _remove_tree(folder)
+    if probe.exit_code == 0:
+        return (), "none: the sandbox didn't keep the task folders out"
+    return prefix, "sandbox-exec"
+
+
+class ProjectWorkspace(EvalWorkspace):
     """The agent's workspace for a [source] task: commands find the project's dependencies."""
 
     def __init__(self, root: Path, source: Source):
@@ -684,7 +768,7 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     seed = None if base.seed is None else base.seed + trial
     cfg = replace(base, model=model, max_steps=task.max_steps, seed=seed)
     meter = PromptMeter(backend)
-    space = ProjectWorkspace(work, task.source) if task.source else Workspace(work)
+    space = ProjectWorkspace(work, task.source) if task.source else EvalWorkspace(work)
     agent = Agent(meter, models, space, cfg)    # full-auto: nothing waits for approval
     res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier)
     answer: list[str] = []
@@ -1009,13 +1093,18 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     results: list[EvalResult] = []
     with _same_python(work_root):
         try:
-            python = await check_projects(tasks, work_root)
+            sandbox, isolation = await _isolated(tasks, out_dir, work_root)
+            with _sandboxed(sandbox):
+                python = await check_projects(tasks, work_root)
         except BaseException:
             _remove_tree(work_root)
             raise
-        await _record_run(tasks, opts, out_dir, lib, backend, python, say)
-        await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
-                          say, on_result)
+        if not sandbox:
+            say(f"Commands can reach the task folders ({isolation}): scan the transcripts before publishing.")
+        await _record_run(tasks, opts, out_dir, lib, backend, python, isolation, say)
+        with _sandboxed(sandbox):
+            await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
+                              say, on_result)
     if any(not r.passed for r in results):
         say(f"Working copies of failed runs are in {work_root}")
     else:
@@ -1024,7 +1113,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
 
 
 async def _record_run(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib: Path | None,
-                      backend: OllamaBackend, python: str, say: Callable[[str], None]) -> None:
+                      backend: OllamaBackend, python: str, isolation: str, say: Callable[[str], None]) -> None:
     """Write run.json: what was measured, and on what."""
     out_dir.mkdir(parents=True, exist_ok=True)
     code = Path(__file__).resolve().parent
@@ -1037,7 +1126,7 @@ async def _record_run(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, l
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
               "lib": str(lib) if lib else "", "machine": machine_info(), "ollama": ollama,
-              "python": python,
+              "python": python, "isolation": isolation,
               "sources": {t.id: t.source.spec() for t in tasks if t.source}}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
 
@@ -1074,7 +1163,7 @@ async def check_projects(tasks: list[EvalTask], work_root: Path) -> str:
     folder = work_root / "_check"
     folder.mkdir()
     try:
-        asked = await Workspace(folder).run("python3 -c 'import platform; print(platform.python_version())'", 60)
+        asked = await EvalWorkspace(folder).run("python3 -c 'import platform; print(platform.python_version())'", 60)
         version = asked.output.strip()
         if asked.exit_code != 0:
             raise TaskError(f"The agent's commands can't run python3: {version[-300:] or 'no output'}")
@@ -1083,7 +1172,7 @@ async def check_projects(tasks: list[EvalTask], work_root: Path) -> str:
             shutil.copytree(project, copy, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"))
             if not (copy / "tests").is_dir():
                 continue
-            res = await Workspace(copy).run("python3 -m unittest discover -s tests -t .", 120)
+            res = await EvalWorkspace(copy).run("python3 -m unittest discover -s tests -t .", 120)
             if res.exit_code != 0:
                 raise TaskError(f"{project.name}'s own tests fail with the agent's python3 ({version}), so its tasks "
                                 f"can't be measured here:\n{res.output.strip()[-600:]}")
