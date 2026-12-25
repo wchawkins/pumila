@@ -271,6 +271,10 @@ class Workspace:
             env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
         return env
 
+    def command_prefix(self) -> list[str]:
+        """A program the shell runs under (evals put it in a sandbox); none by default."""
+        return []
+
     async def run(self, command: str, timeout: float = 120.0, max_bytes: int = 2_000_000) -> CommandResult:
         """Run a shell command in the workspace root.
 
@@ -278,7 +282,7 @@ class Workspace:
         out or is stopped, everything still in that group is killed, so
         nothing it started (`server &`) outlives it or holds its output open.
         """
-        group = await ProcessGroup.start(command, self.root, self.command_env())
+        group = await ProcessGroup.start(command, self.root, self.command_env(), self.command_prefix())
         proc = group.proc
         chunks: list[bytes] = []
         size = 0
@@ -331,7 +335,7 @@ class Workspace:
         if sum(j.running for j in self.jobs.values()) >= MAX_JOBS:
             raise SandboxError(f"{MAX_JOBS} background commands are already running. Stop one first "
                                "(the user can with /jobs), or reuse one that's running.")
-        group = await ProcessGroup.start(command, self.root, self.command_env())
+        group = await ProcessGroup.start(command, self.root, self.command_env(), self.command_prefix())
         proc = group.proc
         job = BackgroundJob(self._next_job, command, proc, group=group)
 

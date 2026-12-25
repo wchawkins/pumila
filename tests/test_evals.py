@@ -5,6 +5,8 @@ import asyncio
 import json
 import os
 import platform
+import subprocess
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -16,6 +18,7 @@ from pumila.cli.main import main
 from pumila.core.config import Config
 from pumila.core.llm import OllamaBackend
 from pumila.core.models import ModelManager
+from tests.helpers import posix_only
 
 LIB = Path(__file__).resolve().parent.parent / "evals" / "lib.sh"
 BUGGY = "def add(a, b):\n    return a - b\n"
@@ -233,6 +236,58 @@ async def test_an_eval_runs_commands_without_the_runners_pythonpath(mock_ollama_
     assert res.passed, res.check_output
     transcript = (out / "transcripts" / "fix-add--qwen3.5_9b--0.jsonl").read_text(encoding="utf-8")
     assert "runner-checkout" not in transcript and "unset" in transcript
+
+
+def _sandbox_works() -> bool:
+    if sys.platform != "darwin" or not Path(evals.SANDBOX_EXEC).is_file():
+        return False
+    return subprocess.run([evals.SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                          capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _sandbox_works(), reason="macOS sandbox-exec")
+async def test_an_eval_s_commands_cant_read_the_task_folders(mock_ollama_host, mock, tmp_path):
+    """E14: hidden tests, solutions and checks lie on the same disk as the agent's working copy."""
+    task = make_task(tmp_path / "tasks")
+    out = tmp_path / "results"
+    hidden = task.dir / "hidden" / "test_add.py"
+    mock.SCRIPT[:] = [tc("run_command", command=f"cat '{hidden}'; cat '{task.dir / 'check.sh'}'; ls '{tmp_path}'"),
+                      tc("run_command", command="cat calc.py && echo made > new.txt && cat new.txt"),
+                      tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"),
+                      say("Fixed.")]
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    [res] = await evals.run_suite([task], opts, out, LIB, lambda s: None, lambda r: None)
+    assert res.passed, res.check_output                    # the check itself still reads hidden/
+    results = [json.loads(x) for x in (out / "transcripts" / "fix-add--qwen3.5_9b--0.jsonl").read_text().splitlines()
+               if json.loads(x)["type"] == "tool_result"]
+    blocked, own = results[0]["output"], results[1]["output"]
+    assert blocked.count("Operation not permitted") == 2 and "assertEqual" not in blocked and "set -e" not in blocked
+    assert "return a - b" in own and "made" in own         # its own working copy is as before
+    assert json.loads((out / "run.json").read_text())["isolation"] == "sandbox-exec"
+
+
+async def test_without_a_sandbox_the_run_says_so(mock_ollama_host, mock, tmp_path, monkeypatch):
+    monkeypatch.setattr(evals, "SANDBOX_EXEC", str(tmp_path / "no-such-program"))
+    task = make_task(tmp_path / "tasks")
+    mock.SCRIPT[:] = [tc("edit_file", path="calc.py", old_text="return a - b", new_text="return a + b"), say("Fixed.")]
+    out = tmp_path / "results"
+    said = []
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host)
+    [res] = await evals.run_suite([task], opts, out, LIB, said.append, lambda r: None)
+    assert res.passed, res.check_output
+    assert json.loads((out / "run.json").read_text())["isolation"].startswith("none: no ")
+    assert any("scan the transcripts" in s for s in said)
+    assert evals.EvalWorkspace.sandbox == ()
+
+
+@posix_only     # Windows file names can't hold a quote
+def test_the_sandbox_profile_names_the_task_folders_and_results(tmp_path):
+    task = make_task(tmp_path / 'my "tasks"')
+    profile = evals.sandbox_profile([task], tmp_path / "out")
+    assert profile.startswith("(version 1)(allow default)(deny file-read* file-write* ")
+    assert f'(subpath "{tmp_path.resolve()}/my \\"tasks\\"")' in profile
+    assert f'(subpath "{(tmp_path / "out").resolve()}")' in profile
+    assert '(regex #"/evals/(tasks|sessions|realwork|held|results)(/|$)")' in profile
 
 
 async def test_a_run_stops_when_a_shared_project_fails_its_own_tests(mock_ollama_host, mock, tmp_path):

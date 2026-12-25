@@ -54,6 +54,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import statistics
@@ -582,10 +583,68 @@ _RUNNER_ENV = ("PYTHONPATH", "VIRTUAL_ENV")
 
 
 class EvalWorkspace(Workspace):
-    """The agent's workspace in an eval: commands don't inherit the runner's Python settings."""
+    """The agent's workspace in an eval: commands don't inherit the runner's Python settings, and on
+    macOS they run in a sandbox that can't read the task folders (`_isolated`)."""
+    sandbox: tuple[str, ...] = ()
 
     def command_env(self) -> dict[str, str]:
         return {k: v for k, v in super().command_env().items() if k.upper() not in _RUNNER_ENV}
+
+    def command_prefix(self) -> list[str]:
+        return list(self.sandbox)
+
+
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+# Every checkout's task folders and results, wherever it is: a frozen worktree's and the main one's.
+_EVAL_DIRS = r"/evals/(tasks|sessions|realwork|held|results)(/|$)"
+
+
+def _sbpl(path: Path) -> str:
+    return str(path).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def sandbox_profile(tasks: list[EvalTask], out_dir: Path) -> str:
+    """A macOS sandbox profile that lets commands do anything but read or write the tasks (hidden
+    tests, solutions, checks), a fetched project's fix, or results with earlier runs' answers (E14)."""
+    deny = {t.dir.parent.resolve() for t in tasks} | {out_dir.resolve()}
+    deny |= {t.source.solution.resolve() for t in tasks if t.source}
+    rules = " ".join(f'(subpath "{_sbpl(p)}")' for p in sorted(deny))
+    return f'(version 1)(allow default)(deny file-read* file-write* {rules} (regex #"{_EVAL_DIRS}"))'
+
+
+@contextlib.contextmanager
+def _sandboxed(prefix: tuple[str, ...]):
+    old = EvalWorkspace.sandbox
+    EvalWorkspace.sandbox = prefix
+    try:
+        yield
+    finally:
+        EvalWorkspace.sandbox = old
+
+
+async def _isolated(tasks: list[EvalTask], out_dir: Path, work_root: Path) -> tuple[tuple[str, ...], str]:
+    """The sandbox for the agent's commands, and what run.json records about it. Only macOS has one
+    (`sandbox-exec`); elsewhere, and if it doesn't work here (inside another sandbox), commands can still
+    reach the task folders, so scan the transcripts before publishing a run."""
+    if sys.platform != "darwin" or not tasks:
+        return (), "none: no sandbox on this OS"
+    if not Path(SANDBOX_EXEC).is_file():
+        return (), f"none: no {SANDBOX_EXEC}"
+    prefix = (SANDBOX_EXEC, "-p", sandbox_profile(tasks, out_dir))
+    folder = work_root / "_sandbox"
+    folder.mkdir()
+    try:
+        with _sandboxed(prefix):
+            space = EvalWorkspace(folder)
+            ok = await space.run("true", 60)
+            if ok.exit_code != 0:
+                return (), f"none: sandbox-exec failed: {ok.output.strip()[-200:]}"
+            probe = await space.run(f"cat {shlex.quote(str(tasks[0].dir / 'task.md'))}", 60)
+    finally:
+        _remove_tree(folder)
+    if probe.exit_code == 0:
+        return (), "none: the sandbox didn't keep the task folders out"
+    return prefix, "sandbox-exec"
 
 
 class ProjectWorkspace(EvalWorkspace):
@@ -1022,13 +1081,18 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     results: list[EvalResult] = []
     with _same_python(work_root):
         try:
-            python = await check_projects(tasks, work_root)
+            sandbox, isolation = await _isolated(tasks, out_dir, work_root)
+            with _sandboxed(sandbox):
+                python = await check_projects(tasks, work_root)
         except BaseException:
             _remove_tree(work_root)
             raise
-        await _record_run(tasks, opts, out_dir, lib, backend, python, say)
-        await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
-                          say, on_result)
+        if not sandbox:
+            say(f"Commands can reach the task folders ({isolation}): scan the transcripts before publishing.")
+        await _record_run(tasks, opts, out_dir, lib, backend, python, isolation, say)
+        with _sandboxed(sandbox):
+            await _run_models(tasks, opts, backend, models, base, work_root, out_dir, lib, results_file, results,
+                              say, on_result)
     if any(not r.passed for r in results):
         say(f"Working copies of failed runs are in {work_root}")
     else:
@@ -1037,7 +1101,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
 
 
 async def _record_run(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib: Path | None,
-                      backend: OllamaBackend, python: str, say: Callable[[str], None]) -> None:
+                      backend: OllamaBackend, python: str, isolation: str, say: Callable[[str], None]) -> None:
     """Write run.json: what was measured, and on what."""
     out_dir.mkdir(parents=True, exist_ok=True)
     code = Path(__file__).resolve().parent
@@ -1050,7 +1114,7 @@ async def _record_run(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, l
               "code": str(code), "code_commit": _commit(code),
               "tasks_dir": str(tasks_dir), "tasks_commit": _commit(tasks_dir) if tasks_dir else "",
               "lib": str(lib) if lib else "", "machine": machine_info(), "ollama": ollama,
-              "python": python,
+              "python": python, "isolation": isolation,
               "sources": {t.id: t.source.spec() for t in tasks if t.source}}
     (out_dir / "run.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8")
 
