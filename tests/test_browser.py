@@ -6,7 +6,7 @@ import asyncio
 import json
 import socket
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 
@@ -20,6 +20,7 @@ from pumila.core.tools import browser as browser_module
 from pumila.core.tools.base import ToolContext
 from pumila.core.tools.browser import BROWSER, SNAPSHOT_MAX_CHARS, BrowserSession, cut_snapshot, local_url
 from pumila.core.tools.builtin import ToolFailure
+from tests.helpers import LocalServer
 from tests.test_agent import collect, make_agent, say, tc
 
 # ---------------------------------------------------------------- without a browser
@@ -160,7 +161,7 @@ def site():
             pass
 
     hits: list[tuple[str, str]] = []
-    server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)  # noqa: S104 - see the docstring
+    server = LocalServer(("0.0.0.0", 0), Handler)  # noqa: S104 - see the docstring
     port = server.server_port
     outside = f"http://{_lan_address() or '192.0.2.1'}:{port}"
     pages = {"/": PAGE.replace("OUTSIDE", outside), "/second": "<title>Second</title><p>The second page",

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import httpx
 import pytest
@@ -14,6 +14,7 @@ from pumila.core.tools import Workspace, default_registry, run_tool, web
 from pumila.core.tools.base import ToolContext
 from pumila.core.tools.builtin import ToolFailure
 from pumila.core.tools.web import PART_CHARS, READ_WEB, is_public, page_text, parts_of, site, web_url
+from tests.helpers import LocalServer
 from tests.test_agent import collect, make_agent, say, tc
 
 
@@ -110,7 +111,7 @@ def internet(monkeypatch):
             pass
 
     hits: list[tuple[str, str, str]] = []
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LocalServer(("127.0.0.1", 0), Handler)
     port = server.server_port
     pages = {"/": (200, "<title>Home</title><p>Welcome</p>", {}),
              "/long": (200, "".join(f"<p>line {i}</p>" for i in range(2000)), {}),
