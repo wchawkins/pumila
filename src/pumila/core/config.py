@@ -72,6 +72,7 @@ CHECKS: dict[str, tuple[type | tuple[type, ...], Any]] = {
     "test_command": (str, None),
     "allow_secrets": (bool, None),
     "browser": (bool, None),
+    "read_web": (bool, None),
     "ollama_host": (str, None),
     "router": (dict, None),
 }
@@ -95,6 +96,7 @@ class Config:
     test_command: str | None = None
     allow_secrets: bool = False
     browser: bool = False               # offer the browser tool (needs the `browser` extra)
+    read_web: bool = False              # offer the tool that reads public web pages
     ollama_host: str | None = None
     # [router] table: roles = {category = [models, best first]}, switch_margin, model (optional classifier)
     router: dict[str, Any] = field(default_factory=dict, compare=False)

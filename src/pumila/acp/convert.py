@@ -13,7 +13,8 @@ ATTACHED_MAX_CHARS = 6000
 ATTACHED_MAX_LINES = 200
 
 TOOL_KINDS = {"read_file": "read", "list_dir": "read", "repo_map": "read", "search": "search",
-              "edit_file": "edit", "write_file": "edit", "run_command": "execute", "browser": "execute"}
+              "edit_file": "edit", "write_file": "edit", "run_command": "execute", "browser": "execute",
+              "read_web": "fetch"}
 
 STOP_REASONS = {"complete": "end_turn", "denied": "end_turn", "error": "end_turn",
                 "step_limit": "max_turn_requests", "stopped": "cancelled"}

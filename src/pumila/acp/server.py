@@ -295,13 +295,14 @@ class AcpSession:
         if not content and req.preview:
             content.append(convert.text_content(convert.fenced(req.preview, "diff" if req.name in FILE_TOOLS
                                                                 else "sh")))
+        what = f"{req.name} on {req.always_for}" if req.always_for else req.name
         params = {
             "sessionId": self.id,
             "toolCall": {"toolCallId": req.id, "title": req.summary, "kind": convert.tool_kind(req.name),
                          "status": "pending", "content": content, "rawInput": req.args},
             "options": [
                 {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                {"optionId": "always", "name": f"Always allow {req.name} in this session", "kind": "allow_always"},
+                {"optionId": "always", "name": f"Always allow {what} in this session", "kind": "allow_always"},
                 {"optionId": "deny", "name": "Deny", "kind": "reject_once"},
             ],
         }

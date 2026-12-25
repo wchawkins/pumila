@@ -584,6 +584,7 @@ function diffHtml(text) {
 
 function shortArgs(name, a) {
   if (name === "run_command") return a.command || "";
+  if (name === "read_web") return (a.url || "") + (a.part ? ` (part ${a.part})` : "");
   if (name === "browser") return [a.action, a.url || a.ref, a.text && JSON.stringify(a.text)].filter(Boolean).join(" ").slice(0, 100);
   if (a.path && name !== "search") return a.path + (a.start_line ? ` :${a.start_line}-${a.end_line || ""}` : "");
   if (name === "search") return `/${a.pattern || ""}/` + (a.path ? ` in ${a.path}` : "");
@@ -631,7 +632,7 @@ function renderEvent(ev) {
         ${ev.preview ? `<pre class="diff">${diffHtml(ev.preview)}</pre>` : ""}
         <div class="approval-actions">
           <button class="primary" data-d="allow" disabled>Allow</button>
-          <button data-d="always" disabled>Always allow ${esc(ev.name)}</button>
+          <button data-d="always" disabled>Always allow ${esc(ev.name)}${ev.always_for ? ` on ${esc(ev.always_for)}` : ""}</button>
           <button data-d="deny" disabled>Deny</button>
           <input class="feedback" placeholder="Optional: why not / what to do instead">
         </div>`;

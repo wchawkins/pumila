@@ -53,9 +53,9 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
     if malformed:
         return "The model made a malformed request and was asked to try again", "dim"
     target = {"run_command": _shorten(str(args.get("command", "")), 60),
-              "browser": "the browser"}.get(name, path or name)
+              "browser": "the browser", "read_web": _shorten(str(args.get("url", "")), 60)}.get(name, path or name)
     verb = {"run_command": "run", "edit_file": "edit", "write_file": "write",
-            "browser": "use"}.get(name, f"use {name} on")
+            "browser": "use", "read_web": "read"}.get(name, f"use {name} on")
     if "No one is available to approve" in output:          # agent/loop.py and AutoDeny
         return f"Didn't {verb} {target}: it needed approval, and there was no one to ask", "yellow"
     if first.startswith("The user declined"):
@@ -130,6 +130,11 @@ def activity_line(name: str, args: dict, ok: bool, output: str) -> tuple[str, st
         return f"Ran {cmd}, which failed (exit code {m.group(1)}){last}", "yellow"
     if name == "browser":
         return _browser_line(args, ok, output)
+    if name == "read_web":
+        status = re.search(r" · HTTP (\d+)$", first)
+        why = "" if ok else f": HTTP {status.group(1)}" if status else f": {_shorten(first, 80)}"
+        part = f" (part {args['part']})" if args.get("part") else ""
+        return (f"Read {target}{part}", "dim") if ok else (f"Couldn't read {target}{why}", "yellow")
     return f"Used {name}" + ("" if ok else f": {_shorten(first, 70)}"), "dim" if ok else "yellow"
 
 
@@ -228,6 +233,8 @@ def working_label(name: str, args: dict) -> str:
     if name == "browser":
         return f"Opening {_shorten(str(args.get('url') or ''), 50)}" if args.get("action") == "open" \
             else "Using the browser"
+    if name == "read_web":
+        return f"Reading {_shorten(str(args.get('url') or ''), 60)}"
     return f"Running {name}"
 
 
@@ -454,7 +461,7 @@ class Renderer:
         body = Syntax(preview, "diff" if req.name != "run_command" else "bash", theme="ansi_dark",
                       word_wrap=True) if preview else ""
         # The body already shows the command, or what the browser would do.
-        title = {"run_command": "Command", "browser": "Browser"}.get(req.name, req.summary)
+        title = {"run_command": "Command", "browser": "Browser", "read_web": "Web page"}.get(req.name, req.summary)
         self.console.print(Panel(body, title=f"[bold]{escape(title)}[/]", title_align="left",
                                  border_style="yellow"))
 
@@ -469,11 +476,12 @@ def approval_question(req: ApprovalRequest) -> str:
     if req.name == "run_command" and req.args.get("background"):
         return "Start this in the background? It keeps running until you stop it or quit."
     return {"run_command": "Run this command?", "edit_file": f"Make this change to {path}?",
-            "write_file": f"Write {path}?", "browser": "Do this in the browser?"}.get(req.name, f"Allow {req.name}?")
+            "write_file": f"Write {path}?", "browser": "Do this in the browser?",
+            "read_web": "Read this web page?"}.get(req.name, f"Allow {req.name}?")
 
 
 def approval_options(req: ApprovalRequest) -> list[tuple[str, str]]:
-    kind = _ALWAYS.get(req.name, f"{req.name} calls")
+    kind = f"pages on {req.always_for}" if req.always_for else _ALWAYS.get(req.name, f"{req.name} calls")
     return [("yes", "Yes"), ("always", f"Yes, and don't ask again for {kind} this session"),
             ("no", "No, and tell it what to do instead"), ("stop", "Stop the task")]
 

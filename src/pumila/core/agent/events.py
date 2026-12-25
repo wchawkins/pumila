@@ -48,6 +48,7 @@ class ApprovalRequest(Event):
     args: dict[str, Any]
     summary: str          # one line, e.g. "Edit src/app.py" or "Run: pytest -q"
     preview: str = ""     # unified diff for edits, the command for run_command
+    always_for: str = ""  # "always allow" covers only this (a website), not every call of the tool
     type: str = field(default="approval_request", init=False)
 
 

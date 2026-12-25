@@ -6,6 +6,7 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 
 ### Added
 - An optional browser tool: the agent opens a page of the app it's working on in headless Chrome, reads it as text with its console errors and failed requests, clicks and types. It reaches only servers on this computer. It's off by default: install `pumila-ai[browser]` and set `browser = true` in your own config (a project's config can't). It hasn't been measured on the eval ladder yet.
+- An optional tool that reads public web pages as text (`read_web = true` in your own config). It asks for each page, or once per site, and refuses addresses on your computer or network.
 
 ### Fixed
 - `pumila eval`: the agent's `python3` is now the Python that pumila runs on, on every machine. On a Mac whose own `python3` is 3.9, the agent couldn't run the `pagekit` project or its tests, so tier 4–5 scores measured there may be too low. A run now stops before it starts if a shared project's own tests fail, and `run.json` records the version.

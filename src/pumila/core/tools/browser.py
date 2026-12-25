@@ -60,7 +60,8 @@ def local_url(url: str) -> str:
         url = f"http://{url}"                      # localhost:5000
     refused = ToolFailure(f"Not opened: {url[:200]} isn't an http address on this computer. The browser only "
                           "opens local servers, such as http://localhost:8000. To see a file, serve its folder "
-                          "with run_command and background: true (python3 -m http.server 8765 --bind 127.0.0.1).")
+                          "with run_command and background: true (python3 -m http.server 8765 --bind 127.0.0.1). "
+                          "For a public website, use read_web if you have it.")
     # Chrome reads a backslash as a slash, so what follows it isn't the host Python sees.
     if "\\" in url or any(c.isspace() or ord(c) < 32 for c in url):
         raise refused
