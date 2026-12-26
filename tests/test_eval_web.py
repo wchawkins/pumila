@@ -17,7 +17,8 @@ from pumila.core.tools import Workspace, web
 from pumila.core.tools import browser as browser_module
 from pumila.core.tools.browser import BrowserSession
 from pumila.core.tools.builtin import ToolFailure
-from tests.test_evals import LIB, make_task, say, tc
+from tests.helpers import requires_bash
+from tests.test_evals import LIB, _sandbox_works, make_task, say, tc
 
 TASKS = {t.id: t for t in evals.load_tasks(LIB.parent / "web")}
 SPEC = "https://tidemark.example/docs/tdx"
@@ -49,7 +50,7 @@ async def test_check_fails_at_start_and_passes_with_solution(task, tmp_path):
     assert ok, out
 
 
-async def test_hiding_an_item_the_obvious_way_doesnt_pass(tmp_path):
+async def test_hiding_an_item_with_the_hidden_attribute_doesnt_pass(tmp_path):
     """`hidden` loses to the row's own `display: flex`: the page has to be looked at."""
     await need_browser(tmp_path)
     task = TASKS["packing-hide-packed"]
@@ -98,18 +99,24 @@ async def test_read_web_finds_only_the_tasks_pages(mock_ollama_host, mock, tmp_p
     assert web._get is real
 
 
-async def test_the_browser_tool_in_an_eval(mock_ollama_host, mock, tmp_path):
+@requires_bash
+async def test_the_browser_tool_in_a_real_run(mock_ollama_host, mock, tmp_path):
+    """The whole path: the server runs in the commands' sandbox (macOS), the browser outside it."""
     await need_browser(tmp_path)
     mock.SCRIPT[:] = [tc("run_command", command="PORT=8439 python3 server.py", background=True),
                       tc("browser", action="open", url="http://127.0.0.1:8439"),
                       tc("edit_file", path="server.py", old_text='    ".json"',
                          new_text='    ".mjs": "text/javascript",\n    ".json"'),
                       say("Fixed.")]
-    res = await run(mock_ollama_host, TASKS["reading-list-loading"], tmp_path, browser=True)
+    opts = evals.EvalOptions(models=["qwen3.5:9b"], ollama_host=mock_ollama_host, tools=["browser"])
+    [res] = await evals.run_suite([TASKS["reading-list-loading"]], opts, tmp_path / "out", LIB, lambda s: None,
+                                  lambda r: None)
     page = outputs(tmp_path)[1]
     assert "Loading…" in page and "MIME type" in page       # the console says what the code doesn't
     assert res.passed, res.check_output
     assert res.optional_tools == {"browser": [1, 0]}
+    if _sandbox_works():
+        assert json.loads((tmp_path / "out" / "run.json").read_text())["isolation"] == "sandbox-exec"
 
 
 async def test_tools_are_offered_only_when_asked_for(mock_ollama_host, mock, tmp_path):
