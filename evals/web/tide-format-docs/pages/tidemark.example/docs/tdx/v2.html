@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>TDX version 2</title></head>
+<body>
+<nav><a href="/">Tidemark</a> <a href="/docs/tdx">TDX</a></nav>
+<main>
+<h1>TDX version 2</h1>
+<p>A report is UTF-8 text. Each line is a record: a letter, then fields separated by one or more spaces. Blank lines and lines that start with <code>#</code> are ignored anywhere.</p>
+<h2>Records</h2>
+<table>
+<tr><th>Record</th><th>Fields</th><th>Meaning</th></tr>
+<tr><td><code>TDX 2</code></td><td></td><td>The first record of every report.</td></tr>
+<tr><td><code>S</code></td><td>station, offset</td><td>The readings that follow are from this station. The offset is its clock's difference from UTC, as <code>+hhmm</code> or <code>-hhmm</code>.</td></tr>
+<tr><td><code>D</code></td><td>date</td><td>The local date of the readings that follow, as <code>yyyy-mm-dd</code>. It stays in force until the next <code>D</code>, also across an <code>S</code>.</td></tr>
+<tr><td><code>R</code></td><td>time, height</td><td>A reading: the station's local time as <code>hhmm</code>, and the height.</td></tr>
+<tr><td><code>Z</code></td><td>count, checksum</td><td>The last record. See <a href="/docs/tdx/validation">Validation</a>.</td></tr>
+</table>
+<h2>Heights</h2>
+<p>A height is a whole number of millimetres above chart datum, and may be negative. An <code>e</code> straight after the number marks an estimated height. A missing reading is written <code>----</code>; it is still a reading, and is never estimated.</p>
+<h2>Midnight</h2>
+<p>A time of <code>2400</code> is allowed, and means midnight at the end of the date in force.</p>
+</main>
+<footer>Tidemark documentation</footer>
+</body>
+</html>

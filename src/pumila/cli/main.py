@@ -263,6 +263,7 @@ def _eval(args: argparse.Namespace) -> int:
         if args.compare:
             md = evals.compare_markdown(*runs)
             note = evals.ollama_note(evals.run_ollama(Path(args.compare)), evals.run_ollama(Path(args.report)))
+            note += evals.tools_note(evals.run_tools(Path(args.compare)), evals.run_tools(Path(args.report)))
             md += f"\n{note}" if note else ""
             if console.is_terminal:
                 console.print(Markdown(md))
@@ -279,6 +280,7 @@ def _eval(args: argparse.Namespace) -> int:
     try:
         tiers = evals.parse_tiers(args.tiers) if args.tiers else None
         tier_trials = _tier_trials(args.tier_trials)
+        tools = evals.parse_tools(args.tools)
         tasks = evals.load_tasks(tasks_dir, _split(args.only) or None, tiers)
     except evals.TaskError as e:
         print(e, file=sys.stderr)
@@ -314,7 +316,7 @@ def _eval(args: argparse.Namespace) -> int:
         if names == ["all"]:
             names = await evals.tool_models(OllamaBackend())
         opts = evals.EvalOptions(models=names, trials=args.trials, seed=args.seed, think=args.think,
-                                 num_ctx=args.num_ctx, tier_trials=tier_trials)
+                                 num_ctx=args.num_ctx, tier_trials=tier_trials, tools=tools)
         runs = sum(opts.trials_for(t) for t in tasks)
         console.print(f"{len(tasks)} tasks, {runs} runs per model × {len(names)} model(s) → {out}")
         return await evals.run_suite(tasks, opts, out, lib if lib.is_file() else None, console.print, on_result)
@@ -373,6 +375,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--seed", type=int, default=1, help="sampling seed for the first trial (default 1)")
     e.add_argument("--think", action=argparse.BooleanOptionalAction, default=False, help="let models reason")
     e.add_argument("--num-ctx", type=int, default=16384, help="context window in tokens (default 16384)")
+    e.add_argument("--tools", metavar="LIST",
+                   help="optional tools to offer the agent: browser, read_web or both (default: none)")
     e.add_argument("--out", metavar="DIR", help="results folder (default: evals/results/<time>)")
     e.add_argument("--fetch", action="store_true",
                    help="download the real projects the tasks start from, into a cache, then stop (no GPU)")

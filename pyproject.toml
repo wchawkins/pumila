@@ -59,7 +59,7 @@ packages = ["src/pumila"]
 # (eval results, data/, .venv, notes) can never slip in, whatever .gitignore says.
 [tool.hatch.build.targets.sdist]
 only-include = ["src", "tests", "evals/README.md", "evals/ISSUES.md", "evals/lib.sh", "evals/tasks", "evals/projects",
-                "evals/sessions", "evals/realwork", "legacy/smolcoder", "README.md", "CHANGELOG.md",
+                "evals/sessions", "evals/realwork", "evals/web", "legacy/smolcoder", "README.md", "CHANGELOG.md",
                 "CONTRIBUTING.md", "SECURITY.md", "LICENSE", "NOTICE", "pyproject.toml", ".gitattributes",
                 "install.sh", "install.ps1", "run.sh", "run.ps1"]
 
@@ -73,7 +73,7 @@ markers = ["live: needs a running Ollama with qwen3.5:9b (skipped unless PUMILA_
 line-length = 120
 target-version = "py311"
 src = ["src", "tests"]
-extend-exclude = ["evals/tasks", "evals/projects", "evals/sessions"]   # fixture repos, some with deliberate bugs
+extend-exclude = ["evals/tasks", "evals/projects", "evals/sessions", "evals/web"]   # fixture repos, some with deliberate bugs
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "A"]

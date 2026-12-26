@@ -1,0 +1,7 @@
+[
+  {"name": "Passport", "packed": true},
+  {"name": "Toothbrush", "packed": false},
+  {"name": "Rain jacket", "packed": false},
+  {"name": "Phone charger", "packed": true},
+  {"name": "Walking boots", "packed": false}
+]

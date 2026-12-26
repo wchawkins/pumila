@@ -1,0 +1,6 @@
+# The documentation is in pages/, served to read_web by the runner (evals never read the real web).
+# Without --tools read_web this can't be done: the sample alone doesn't show the format's rules.
+category = "code_edit"
+tier = 2
+timeout = 600
+max_steps = 40

@@ -1,0 +1,4 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; }
+#books { list-style: none; padding: 0; }
+#books li { padding: .5rem 0; border-bottom: 1px solid #ddd; }
+.when { color: #666; }

@@ -34,6 +34,7 @@ WHEEL_NEEDS = ("pumila/core/prompts/agent.md", "pumila/server/static/app.js",
                "pumila/CHANGELOG.md")
 SDIST_NEEDS = ("pyproject.toml", "README.md", "LICENSE", "install.sh", "install.ps1", "evals/lib.sh",
                "evals/sessions/README.md", "evals/realwork/README.md",     # their tests are in the archive too
+               "evals/web/README.md",
                "legacy/smolcoder/pyproject.toml",
                "src/pumila/__init__.py", "tests/fixtures/mock_ollama.py")
 SDIST_NEVER = ("evals/results", "data/", ".venv", ".github", ".claude", "CLAUDE.md")
