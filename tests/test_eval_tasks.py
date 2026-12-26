@@ -31,7 +31,7 @@ def test_every_fixture_file_is_in_git():
     if not (root / ".git").exists():
         pytest.skip("not a git checkout")
     cmd = ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "evals/tasks", "evals/projects",
-           "evals/sessions"]
+           "evals/sessions", "evals/web"]
     out = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
     junk = ("__pycache__/", ".pyc", ".pytest_cache/")
     assert [f for f in out.splitlines() if not any(j in f for j in junk)] == []

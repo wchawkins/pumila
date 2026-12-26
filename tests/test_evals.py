@@ -308,7 +308,7 @@ def test_the_sandbox_profile_names_the_task_folders_and_results(tmp_path):
     assert profile.startswith("(version 1)(allow default)(deny file-read* file-write* ")
     assert f'(subpath "{tmp_path.resolve()}/my \\"tasks\\"")' in profile
     assert f'(subpath "{(tmp_path / "out").resolve()}")' in profile
-    assert '(regex #"/evals/(tasks|sessions|realwork|held|results)(/|$)")' in profile
+    assert '(regex #"/evals/(tasks|sessions|realwork|held|web|results)(/|$)")' in profile
 
 
 async def test_a_run_stops_when_a_shared_project_fails_its_own_tests(mock_ollama_host, mock, tmp_path):

@@ -11,6 +11,7 @@ pumila eval -m qwen3.5:9b,gemma4:12b-it-qat          # every task, both models
 pumila eval -m all --only fix-pagination,json-config  # every installed model with tool calling, two tasks
 pumila eval --tiers 1-3 --trials 3                    # the easier tiers, three seeds
 pumila eval --trials 3 --tier-trials 4=1,5=1          # three seeds, but one for tiers 4 and 5
+pumila eval --tools browser,read_web                  # offer the agent the optional tools too
 pumila eval --report evals/results/<run>/results.jsonl
 pumila eval --report evals/results/<after>/results.jsonl --compare evals/results/<before>/results.jsonl
 ```
@@ -18,6 +19,7 @@ pumila eval --report evals/results/<after>/results.jsonl --compare evals/results
 - **Runtime:** on a 16 GB Mac, tiers 1–2 take about 13 minutes per trial with `qwen3.5:9b` and 25 with `gemma4:12b-it-qat`. Tiers 3–5 take from 15 minutes to over an hour, depending on how many tasks run to their time limit. The GPU is busy the whole time.
 - **Ollama:** don't use it for anything else during a run. Each model is loaded once and reused for all its tasks, and another app loading a model would evict it.
 - **Settings:** every model gets the same ones. Mode is `full-auto`, `num_ctx` is 16384, thinking is off (`--think` turns it on) and temperature is 0.2.
+- **Optional tools:** none, unless `--tools` names them (`browser`, `read_web`). Your own config isn't read. The report then shows how many runs used each. `read_web` finds only pages saved with a task, never the real web.
 - **Trials:** each trial uses a fixed seed (`--seed`, plus the trial number), so a rerun with the same prompts is comparable. `--trials 2` runs every task twice with different seeds. Use it before trusting a small gap.
 - **Output** goes to `evals/results/<time>/`, which git ignores:
   - `run.json`: the options, where the code, prompts and tasks came from (folder and git commit), the machine (OS, memory, chip), the Ollama version and the version of the agent's `python3`.
@@ -151,6 +153,14 @@ python_path = "src"               # put on PYTHONPATH, relative to the working c
   ```
 - **The reference** is the fix: `missed`, `extra_files` and `reference_lines` compare against the files it changed, leaving out its `tests`.
 - `run.json` records each task's `source`.
+
+## The web suite
+
+Three tasks for the optional tools, two of them checked in a real browser, are in [`web/README.md`](web/README.md). They're kept apart from the ladder:
+
+```bash
+pumila eval --tasks evals/web -m qwen3.5:9b --trials 3 --tools browser,read_web
+```
 
 ## Sessions
 

@@ -6,3 +6,4 @@ evals/tasks/** -text
 evals/projects/** -text
 evals/sessions/** -text
 evals/realwork/** -text
+evals/web/** -text

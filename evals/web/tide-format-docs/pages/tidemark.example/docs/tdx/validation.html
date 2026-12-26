@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>TDX validation</title></head>
+<body>
+<nav><a href="/">Tidemark</a> <a href="/docs/tdx">TDX</a></nav>
+<main>
+<h1>Validation</h1>
+<p>A reader must reject a report, not repair it, when any of these is true:</p>
+<ul>
+<li>its first record isn't the version the reader supports;</li>
+<li>a reading comes before any <code>S</code> or before any <code>D</code>;</li>
+<li>the last record isn't <code>Z</code>, or a record follows it;</li>
+<li>the count in <code>Z</code> isn't the number of <code>R</code> records, missing readings included;</li>
+<li>the checksum in <code>Z</code> is wrong.</li>
+</ul>
+<h2>Version 2 checksum</h2>
+<p>Add up all heights in millimetres, negative ones included as negative numbers and missing readings left out. The checksum is the remainder of that sum divided by 97, always from 0 to 96, written with two digits. For a sum of -100 it is <code>94</code>.</p>
+<h2>Unknown records</h2>
+<p>A record with a letter this documentation doesn't list must be ignored, not rejected: later revisions may add some.</p>
+</main>
+<footer>Tidemark documentation</footer>
+</body>
+</html>

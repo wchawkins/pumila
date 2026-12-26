@@ -34,6 +34,10 @@ never reach the agent; it gets TURN_DIR, and ANSWER_FILE holds that request's te
 and max_steps apply to each request. tests/test_eval_sessions.py checks that request n's check
 fails after the reference solutions of requests 1 to n-1 and passes after request n's.
 
+A task may be about the optional tools (the web suite, evals/web; `--tools browser,read_web`):
+    pages/<host>/…  the web pages read_web finds: an eval never reads the real web
+    meta.toml's check_browser = true says that check.sh itself opens the app in a browser
+
 check.sh runs with these environment variables:
     TASK_DIR     the task folder (for hidden/ and the original repo/)
     BASE_DIR     the base project's folder, or empty
@@ -81,12 +85,16 @@ from .core.llm import OllamaBackend, OllamaError
 from .core.models import ModelManager
 from .core.router import CATEGORIES
 from .core.tools import Workspace, default_registry
+from .core.tools import browser as browser_tool
+from .core.tools import web as web_tool
+from .core.tools.builtin import ToolFailure
 from .core.tools.procs import find_git_bash
 
 CHECK_TIMEOUT = 120.0
 # The user's git config may sign commits or run hooks; the fixture repos need neither.
 GIT = ["git", "-c", "user.name=pumila-eval", "-c", "user.email=eval@localhost",
        "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={os.devnull}", "-c", "init.defaultBranch=main"]
+OPTIONAL_TOOLS = ("browser", "read_web")      # what --tools can switch on; both are Config settings
 GIT_EXCLUDE = "__pycache__/\n*.pyc\n.pytest_cache/\n"
 
 
@@ -113,6 +121,7 @@ class EvalTask:
     source: Source | None = None
     check_timeout: float = CHECK_TIMEOUT
     turns: list[Turn] = field(default_factory=list)   # a session's requests, in order; empty for one request
+    check_browser: bool = False                       # check.sh opens the app in a browser
 
     def file(self, rel: str) -> Path | None:
         """A file of the starting repo (repo/ over the base project), or None."""
@@ -295,7 +304,8 @@ def load_task(d: Path) -> EvalTask:
         raise TaskError(f"{d.name}: task.md is empty")
     return EvalTask(d.name, d, prompt, category, float(meta.get("timeout", 300)), int(meta.get("max_steps", 30)),
                     tier, base if source else base.resolve() if base else None, source,
-                    float(meta.get("check_timeout", CHECK_TIMEOUT)), _load_turns(d, prompt, meta))
+                    float(meta.get("check_timeout", CHECK_TIMEOUT)), _load_turns(d, prompt, meta),
+                    meta.get("check_browser") is True)
 
 
 def load_tasks(root: Path, only: list[str] | None = None, tiers: set[int] | None = None) -> list[EvalTask]:
@@ -329,6 +339,14 @@ def parse_tiers(spec: str) -> set[int]:
         except ValueError:
             raise TaskError(f"Tiers look like 1-3 or 1,2,4, not {spec!r}") from None
     return tiers
+
+
+def parse_tools(spec: str | None) -> list[str]:
+    """'browser,read_web' → the optional tools to switch on, in their usual order."""
+    names = {x.strip() for x in (spec or "").split(",")} - {""}
+    if unknown := names - set(OPTIONAL_TOOLS):
+        raise TaskError(f"--tools takes {' and '.join(OPTIONAL_TOOLS)}, not {', '.join(sorted(unknown))}")
+    return [t for t in OPTIONAL_TOOLS if t in names]
 
 
 # ---------------------------------------------------------------- one run
@@ -374,6 +392,8 @@ class EvalResult:
     trims: int = 0                 # times old tool outputs were cut to fit the context
     summaries: int = 0             # times the middle of the conversation was summarised to fit
     turns: list[dict[str, Any]] = field(default_factory=list)   # a session's requests, one dict each
+    # The optional tools the agent was offered → [calls, failed calls]; [0, 0] when it never used one.
+    optional_tools: dict[str, list[int]] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- memory
@@ -596,7 +616,7 @@ class EvalWorkspace(Workspace):
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # Every checkout's task folders and results, wherever it is: a frozen worktree's and the main one's.
-_EVAL_DIRS = r"/evals/(tasks|sessions|realwork|held|results)(/|$)"
+_EVAL_DIRS = r"/evals/(tasks|sessions|realwork|held|web|results)(/|$)"
 
 
 def _sbpl(path: Path) -> str:
@@ -657,6 +677,60 @@ async def _isolated(tasks: list[EvalTask], out_dir: Path, work_root: Path) -> tu
     if probe.exit_code == 0:
         return (), "none: the sandbox didn't keep the task folders out"
     return prefix, "sandbox-exec"
+
+
+async def check_browser(tasks: list[EvalTask], opts: EvalOptions, work_root: Path) -> None:
+    """Before a run that needs a browser, for the tool or for a check: start one. Without it every call
+    or check would fail, and the results would look like the model's."""
+    why = "--tools browser" if "browser" in opts.tools else next(
+        (f"{t.id}'s check" for t in tasks if t.check_browser), "")
+    if not why:
+        return
+    if not browser_tool.available():
+        raise TaskError(f"{why} needs Playwright: pip install 'pumila-ai[browser]' (from a clone: "
+                        "pip install -e '.[browser]').")
+    folder = work_root / "_browser"
+    folder.mkdir()
+    session = browser_tool.BrowserSession(EvalWorkspace(folder))
+    try:
+        await session.ensure()
+    except ToolFailure:
+        raise TaskError(f"{why} needs a browser, and none could be started: install Google Chrome, or "
+                        "Playwright's Chromium (playwright install chromium).") from None
+    finally:
+        await session.close()
+        _remove_tree(folder)
+
+
+@contextlib.contextmanager
+def _saved_web(task: EvalTask):
+    """read_web finds only the task's saved pages: the real web changes, and holds this repository's
+    hidden tests. Addresses, redirects and parsing stay read_web's own; only the request is replaced."""
+    root = task.dir / "pages"
+    pages = {}
+    for p in root.rglob("*") if root.is_dir() else []:
+        if p.is_file():
+            rel = p.relative_to(root).as_posix()
+            pages[rel.removesuffix(".html").removesuffix("/index")] = p
+    hosts = {key.split("/")[0] for key in pages}
+
+    async def get(_client: httpx.AsyncClient, url: httpx.URL) -> tuple[httpx.Response, bytes]:
+        host = web_tool.site(url)
+        if host not in hosts:
+            raise ToolFailure(f"There's no website at {host} (or no internet connection).")
+        path = url.path.rstrip("/").removesuffix(".html").removesuffix("/index")
+        page = pages.get(host + path)
+        if page is None:
+            return httpx.Response(404, headers={"content-type": "text/html"}), b"<title>Not found</title>Not found"
+        kind = "text/html" if page.suffix == ".html" else "text/plain"
+        return httpx.Response(200, headers={"content-type": f"{kind}; charset=utf-8"}), page.read_bytes()
+
+    real = web_tool._get
+    web_tool._get = get
+    try:
+        yield
+    finally:
+        web_tool._get = real
 
 
 class ProjectWorkspace(EvalWorkspace):
@@ -770,7 +844,8 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     meter = PromptMeter(backend)
     space = ProjectWorkspace(work, task.source) if task.source else EvalWorkspace(work)
     agent = Agent(meter, models, space, cfg)    # full-auto: nothing waits for approval
-    res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier)
+    res = EvalResult(task.id, task.category, model, trial, seed=seed, tier=task.tier,
+                     optional_tools={t: [0, 0] for t in OPTIONAL_TOOLS if getattr(base, t)})
     answer: list[str] = []
     edits = _Edits()
     transcript = Transcript(out_dir / "transcripts" / f"{slug}.jsonl")
@@ -778,12 +853,13 @@ async def run_one(task: EvalTask, model: str, trial: int, backend: OllamaBackend
     answers.mkdir(parents=True, exist_ok=True)
     memory = MemoryPeak()
     try:
-        async with memory:
-            if not task.turns:
-                res.seconds = await _send(agent, task.prompt, task.timeout, transcript, res, answer, task, edits)
-            for turn in task.turns:
-                await _session_request(turn, agent, meter, task, work, work_root, slug, answers, lib,
-                                       transcript, res, answer, edits)
+        with _saved_web(task):
+            async with memory:
+                if not task.turns:
+                    res.seconds = await _send(agent, task.prompt, task.timeout, transcript, res, answer, task, edits)
+                for turn in task.turns:
+                    await _session_request(turn, agent, meter, task, work, work_root, slug, answers, lib,
+                                           transcript, res, answer, edits)
     finally:
         await agent.workspace.stop_all_jobs()    # a server started by one run mustn't hold a port for the next
         transcript.close()
@@ -871,12 +947,29 @@ async def _ollama_version(backend: OllamaBackend) -> str:
         return ""
 
 
+def _run_json(results_file: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((results_file.parent / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def run_ollama(results_file: Path) -> str:
     """The Ollama version a run recorded in its run.json, or "" (older runs didn't record it)."""
-    try:
-        return str(json.loads((results_file.parent / "run.json").read_text(encoding="utf-8")).get("ollama") or "")
-    except (OSError, ValueError, AttributeError):
+    return str(_run_json(results_file).get("ollama") or "")
+
+
+def run_tools(results_file: Path) -> list[str]:
+    """The optional tools a run switched on (runs from before --tools had none)."""
+    return (_run_json(results_file).get("options") or {}).get("tools") or []
+
+
+def tools_note(before: list[str], after: list[str]) -> str:
+    """For --compare: which optional tools each run had, when they differ."""
+    if before == after:
         return ""
+    return f"Optional tools: {', '.join(before) or 'none'} before, {', '.join(after) or 'none'} after.\n"
 
 
 def ollama_note(before: str, after: str) -> str:
@@ -1007,6 +1100,9 @@ def _tally(res: EvalResult, ev: Event, answer: list[str], task: EvalTask, edits:
         if ev.name == "run_command" and isinstance(command, str) and _TEST_COMMAND.search(command):  # type: ignore[attr-defined]
             res.ran_tests = True
     elif kind == "tool_result":
+        if used := res.optional_tools.get(ev.name):  # type: ignore[attr-defined]
+            used[0] += 1
+            used[1] += not ev.ok  # type: ignore[attr-defined]
         edit = edits.pending.pop(ev.id, None)  # type: ignore[attr-defined]
         if edit is None:
             return
@@ -1040,6 +1136,7 @@ class EvalOptions:
     temperature: float = 0.2
     ollama_host: str | None = None
     tier_trials: dict[int, int] = field(default_factory=dict)   # tier → trials, overriding `trials`
+    tools: list[str] = field(default_factory=list)              # optional tools to offer (OPTIONAL_TOOLS)
 
     def trials_for(self, task: EvalTask) -> int:
         return self.tier_trials.get(task.tier, self.trials)
@@ -1083,7 +1180,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     backend = OllamaBackend(opts.ollama_host)
     models = ModelManager(backend)
     base = Config(mode="full-auto", num_ctx=opts.num_ctx, think=opts.think, temperature=opts.temperature,
-                  seed=opts.seed, ollama_host=opts.ollama_host)
+                  seed=opts.seed, ollama_host=opts.ollama_host, **dict.fromkeys(opts.tools, True))
     check_fetched(tasks)
     out_dir = out_dir.resolve()   # ANSWER_FILE is read from inside each working copy
     results_file = out_dir / "results.jsonl"
@@ -1093,6 +1190,7 @@ async def run_suite(tasks: list[EvalTask], opts: EvalOptions, out_dir: Path, lib
     results: list[EvalResult] = []
     with _same_python(work_root):
         try:
+            await check_browser(tasks, opts, work_root)
             sandbox, isolation = await _isolated(tasks, out_dir, work_root)
             with _sandboxed(sandbox):
                 python = await check_projects(tasks, work_root)
@@ -1342,11 +1440,30 @@ def report_markdown(results: list[EvalResult]) -> str:
             rs = [r for r in results if r.task == t and r.model == m]
             cells.append(" ".join(("✓" if r.passed else "✗") + f" {r.seconds:.0f}s" for r in rs) or "–")
         lines.append(f"| {t} | {task_tier[t] or '–'} | " + " | ".join(cells) + " |")
+    lines += _optional_tools(results)
     lines += _quality(results)
     lines += _sessions(results)
     lines += _by_seed(results)
     lines += _triage(results)
     return "\n".join(lines) + "\n"
+
+
+def _optional_tools(results: list[EvalResult]) -> list[str]:
+    """How much each model used the optional tools it was offered; nothing when none was."""
+    rows = []
+    for model in dict.fromkeys(r.model for r in results):
+        for tool in OPTIONAL_TOOLS:
+            rs = [r for r in results if r.model == model and tool in r.optional_tools]
+            if rs:
+                used = [r for r in rs if r.optional_tools[tool][0]]
+                rows.append(f"| {model} | {tool} | {len(used)}/{len(rs)} | {sum(r.passed for r in used)}/{len(used)} "
+                            f"| {sum(r.optional_tools[tool][0] for r in used)} "
+                            f"| {sum(r.optional_tools[tool][1] for r in used)} |")
+    if not rows:
+        return []
+    return ["", "**Optional tools** (`--tools`).", "",
+            "| Model | Tool | Runs that used it | Of those, passed | Calls | Failed calls |",
+            "|---|---|---|---|---|---|", *rows]
 
 
 def _quality(results: list[EvalResult]) -> list[str]:
