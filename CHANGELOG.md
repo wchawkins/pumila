@@ -5,8 +5,8 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 ## [Unreleased]
 
 ### Added
-- An optional browser tool: the agent opens a page of the app it's working on in headless Chrome, reads it as text with its console errors and failed requests, clicks and types. It reaches only servers on this computer. It's off by default: install `pumila-ai[browser]` and set `browser = true` in your own config (a project's config can't). It hasn't been measured on the eval ladder yet.
-- An optional tool that reads public web pages as text (`read_web = true` in your own config). It asks for each page, or once per site, and refuses addresses on your computer or network. It hasn't been measured on the eval ladder yet either.
+- An optional browser tool: the agent opens a page of the app it's working on in headless Chrome, reads it as text with its console errors and failed requests, clicks and types. It reaches only servers on this computer. It's off by default: install `pumila-ai[browser]` and set `browser = true` in your own config (a project's config can't). Offered it and `read_web`, `muse-glimmer-1.5:30b-nvfp4` passed all 15 tier 4–5 runs, as it did without them. No other model has been measured with them.
+- An optional tool that reads public web pages as text (`read_web = true` in your own config). It asks for each page, or once per site, and refuses addresses on your computer or network.
 - `pumila eval --tools browser,read_web` offers the agent the optional tools, so a run with them can be compared with one without. The report shows how many runs used each and how many calls failed, and `--compare` says which tools each run had. In an eval, `read_web` finds only pages saved with the task, never the real web.
 - Evals: a small suite for those tools, `evals/web`, kept apart from the ladder: a page stuck on "Loading…", a small feature with a trap that shows only in a browser, and a parser for a format described on linked web pages.
 
