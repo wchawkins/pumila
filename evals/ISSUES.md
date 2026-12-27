@@ -300,6 +300,33 @@ Splash 1.9.1 ([incoai/splash](https://github.com/incoai/splash)) serves the mode
 - **No run saw or opened a hidden test, a solution or a `check.sh`** (E14): all 36 Splash transcripts were scanned.
 - **What a real backend would need** that the test leaves out: model switching and the one-model guard, `pumila setup` and its checks, and the models of smaller Macs, which Splash doesn't serve (it supports neither `qwen3.5:9b` nor `gemma4`). Not on the roadmap yet.
 
+### The optional tools with muse (2026-12-26)
+
+`muse-glimmer-1.5:30b-nvfp4` on the 64 GB Mac mini, 64K, seeds 1–3, pumila at e96420e, Ollama 0.40.26. "With" means `--tools browser,read_web`. The tier 4–5 runs without the tools are the earlier `muse-t45-64k` (2026-12-21, Ollama 0.40.25, before the E15 fix); the web suite ran both ways on the same day and versions.
+
+| | Without | With |
+|---|---|---|
+| Tiers 4–5 | 15/15 | 15/15 |
+| Tiers 4–5, steps | 172 | 156 |
+| Web suite, the two tasks that can be done without the tools | 5/6 | 6/6 |
+| Web suite, `tide-format-docs` (needs `read_web`) | – | 3/3 |
+
+- **Offering the tools did no harm on tiers 4–5.** muse called neither of them in any of the 15 runs. That includes `notes-web-app`, a small web page it could have opened in the browser. It passed everything without the tools too, so only a large drop could have shown.
+- **On the web suite it used them where they fit:** the browser in all 6 runs of the two page tasks, `read_web` in all 3 of `tide-format-docs`; 24 calls, none failed. The one failure without them was `packing-hide-packed` showing "0 of 5 packed" at the start. With the browser, one run saw that same bug and fixed it. A difference of one run is still noise.
+- **Not measured:** tiers 1–3, sessions, and any other model. A smaller one, such as `qwen3.5:9b`, is likelier to be distracted by two more tools, so both stay off by default.
+
+**muse's slow prompt reading is gone with Ollama 0.40.26.** The tier 4–5 runs took 19 minutes against 46, nearly all of it prompt time. From Ollama's own log, over each run:
+
+| Tiers 4–5, seeds 1–3 | Ollama 0.40.25, without the tools | Ollama 0.40.26, with them |
+|---|---|---|
+| "failed to restore cache, freeing all caches" | 72 | 0 |
+| Prompt tokens served from the cache | 48% | 90% |
+| Time reading prompts | 1,869 s | 342 s |
+| Writing speed | 50 tokens/s | 52 tokens/s |
+
+- **The tools aren't the cause:** the web suite without them, also on 0.40.26, had no failed restore either (30 runs in all, with and without).
+- **The Splash comparison above is with 0.40.25.** On tiers 4–5 most of Splash's lead in time came from this fault. The long sessions, where it cost the most, haven't been run again.
+
 ## Hands-on (ranked by the user)
 
 | # | Issue | Class | Notes |
