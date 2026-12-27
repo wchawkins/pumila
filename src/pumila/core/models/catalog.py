@@ -29,7 +29,7 @@ SUGGESTED: tuple[SuggestedModel, ...] = (
     SuggestedModel("gemma4:12b-it-qat", 7.2, 16, "less accurate and slower than qwen3.5:9b in our tests", tested=True),
     SuggestedModel("qwen3.5:4b", 4.0, 8, "lightweight, for 8 GB machines"),
     SuggestedModel("muse-glimmer-1.5:30b-nvfp4", 19.3, 64,
-                   "for 64 GB Macs: the most accurate in our tests, slower in long sessions; always thinks",
+                   "for 64 GB Macs: the most accurate in our tests; use Ollama 0.40.26 or later; always thinks",
                    tested=True),
     SuggestedModel("qwen4:35b-a3b-nvfp4", 35.9, 64, "for 64 GB Macs: faster than muse-glimmer-1.5, less accurate",
                    tested=True),

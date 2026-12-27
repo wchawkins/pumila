@@ -10,6 +10,9 @@ All notable changes to pumila, called smolcoder before 0.4.0. The format follows
 - `pumila eval --tools browser,read_web` offers the agent the optional tools, so a run with them can be compared with one without. The report shows how many runs used each and how many calls failed, and `--compare` says which tools each run had. In an eval, `read_web` finds only pages saved with the task, never the real web.
 - Evals: a small suite for those tools, `evals/web`, kept apart from the ladder: a page stuck on "Loading…", a small feature with a trap that shows only in a browser, and a parser for a format described on linked web pages.
 
+### Changed
+- The README recommends Ollama 0.40.26 or later for `muse-glimmer-1.5:30b-nvfp4`: its long sessions took 44 minutes there against 124 on 0.40.25, which kept losing its prompt cache.
+
 ### Fixed
 - `pumila eval`: the agent's `python3` is now the Python that pumila runs on, on every machine. On a Mac whose own `python3` is 3.9, the agent couldn't run the `pagekit` project or its tests, so tier 4–5 scores measured there may be too low. A run now stops before it starts if a shared project's own tests fail, and `run.json` records the version.
 - `pumila eval`: the agent's commands could reach the hidden tests and reference solutions, which lie on the same disk (no recorded run opened one). They no longer inherit the runner's `PYTHONPATH`, which named the checkout that holds them, and on macOS they now run in a sandbox (`sandbox-exec`) that can't read or write the task folders or the results. `run.json` records whether the sandbox was in place; on other systems the run says that it wasn't.
