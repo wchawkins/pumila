@@ -296,7 +296,7 @@ Splash 1.9.1 ([incoai/splash](https://github.com/incoai/splash)) serves the mode
 | Peak memory | 20–30 GB | 35–62 GB |
 
 - **Most of the time saved is prompt time:** a tier 4–5 set spent about 230 s reading prompts against 1,870–2,110 s through Ollama. Ollama's long-session time is mostly the failed cache restores (the README's "It's slower").
-- **`pagekit-afternoon` failed the same way in all three Splash sessions.** Request 4 asks for a post tagged "Python" to appear on the python tag page. Through Splash, muse merged tags that differ only in case under the lowercased name, so a tag written "Zines" is listed as "zines" from then on; through Ollama it kept the first spelling, in all four sessions. Request 4's own check doesn't test the name shown, so the final check caught it (request 2's `tags` test). Thinking was about as long through both. Not yet known whether it comes from the different weights (Ollama's build is a separate conversion) or the chat template, which each engine renders its own way.
+- **`pagekit-afternoon` failed the same way in all three Splash sessions.** Request 4 asks for a post tagged "Python" to appear on the python tag page. Through Splash, muse merged tags that differ only in case under the lowercased name, so a tag written "Zines" is listed as "zines" from then on; through Ollama it kept the first spelling, in all four sessions. Request 4's own check doesn't test the name shown, so the final check caught it (request 2's `tags` test). Thinking was about as long through both. Not yet known whether it comes from the different weights (Ollama's build is a separate conversion) or the chat template, which each engine renders its own way. **Later:** muse made the same mistake in one of three sessions on Ollama 0.40.26 ([below](#muses-long-sessions-on-ollama-04026-2026-12-26)), so neither is needed for it.
 - **No run saw or opened a hidden test, a solution or a `check.sh`** (E14): all 36 Splash transcripts were scanned.
 - **What a real backend would need** that the test leaves out: model switching and the one-model guard, `pumila setup` and its checks, and the models of smaller Macs, which Splash doesn't serve (it supports neither `qwen3.5:9b` nor `gemma4`). Not on the roadmap yet.
 
@@ -325,7 +325,25 @@ Splash 1.9.1 ([incoai/splash](https://github.com/incoai/splash)) serves the mode
 | Writing speed | 50 tokens/s | 52 tokens/s |
 
 - **The tools aren't the cause:** the web suite without them, also on 0.40.26, had no failed restore either (30 runs in all, with and without).
-- **The Splash comparison above is with 0.40.25.** On tiers 4–5 most of Splash's lead in time came from this fault. The long sessions, where it cost the most, haven't been run again.
+- **The Splash comparison above is with 0.40.25.** On tiers 4–5 most of Splash's lead in time came from this fault. The long sessions, where it cost the most, were run again: see below.
+
+### muse's long sessions on Ollama 0.40.26 (2026-12-26)
+
+The two sessions again, seeds 1–3, 64K, no optional tools, pumila at e96420e, on the 64 GB Mac mini. The earlier set is `sessions-muse-64k` (2026-12-21, Ollama 0.40.25, pumila 0.8.0, before the E15 fix, with the GPU memory limit raised to 58 GB; now macOS's default). The new one is `sessions-muse-64k-o26`.
+
+| | Ollama 0.40.25 | Ollama 0.40.26 |
+|---|---|---|
+| Total time | 124 min | **44 min** |
+| Time reading prompts | 90 min | 11 min |
+| Time writing | 33 min | 33 min |
+| "failed to restore cache, freeing all caches" | 106 | 0 |
+| Prompt tokens served from the cache | 76% | 98% |
+| Requests passed | 48/48 | 48/48 |
+| Sessions that passed the final check | 6/6 | 5/6 |
+
+- **The time saved is prompt time,** as on tiers 4–5. Steps (383 and 379) and tokens written (88,093 and 86,155) hardly changed.
+- **`pagekit-afternoon` seed 3 failed the final check the way the Splash sessions did:** a tag written "Zines" is listed as "zines". So muse can make this mistake through Ollama too, and Splash isn't its only cause. One failure in three tries is too few to say whether the new Ollama makes it likelier. Request 4's own check still doesn't test the name shown.
+- **Splash's lead in the sessions is now 30 minutes against 44,** down from 30 against 124.
 
 ## Hands-on (ranked by the user)
 
